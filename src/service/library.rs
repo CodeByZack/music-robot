@@ -70,7 +70,7 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection};
@@ -236,20 +236,29 @@ impl fmt::Display for ScanReport {
 /// （单线程顺序扫描，不做并发 —— SQLite 写本来就是串行的）。
 pub struct LibraryService {
     pool: Arc<DbPool>,
-    roots: Vec<PathBuf>,
+    /// 生效的库根。用 `RwLock` 是为了支持**运行期改库根**（见
+    /// [`crate::server::library_roots`]）：`scan` 开始时就取一份快照，
+    /// 跑到一半改了根也不影响本轮 —— 旧快照跑完自然释放，与 `ScrapeSlot` 同一个口径。
+    roots: RwLock<Vec<PathBuf>>,
+}
+
+/// 裁两侧空白、丢掉空白项、转 `PathBuf`。
+/// [`LibraryService::new`] 与 [`LibraryService::set_roots`] 共用，
+/// 保证「什么算一个合法的根字符串」只有一处口径。
+fn normalize_roots(roots: Vec<String>) -> Vec<PathBuf> {
+    roots
+        .into_iter()
+        .map(|r| r.trim().to_string())
+        .filter(|r| !r.is_empty())
+        .map(PathBuf::from)
+        .collect()
 }
 
 impl LibraryService {
     /// 用库根字符串构造（与 config 的 storage.library_roots 同形）。
     /// 空白项会被丢掉；一个都不剩时 scan 返回 LibraryError::NoRoots。
     pub fn new(pool: Arc<DbPool>, roots: Vec<String>) -> LibraryService {
-        let roots = roots
-            .into_iter()
-            .map(|r| r.trim().to_string())
-            .filter(|r| !r.is_empty())
-            .map(PathBuf::from)
-            .collect();
-        LibraryService { pool, roots }
+        LibraryService { pool, roots: RwLock::new(normalize_roots(roots)) }
     }
 
     /// 从 storage 配置段构造。
@@ -257,9 +266,27 @@ impl LibraryService {
         LibraryService::new(pool, cfg.library_roots.clone())
     }
 
-    /// 生效的库根列表。
-    pub fn roots(&self) -> &[PathBuf] {
-        &self.roots
+    /// 生效的库根列表（**快照**：拿到之后不会再随后续改动而变）。
+    pub fn roots(&self) -> Vec<PathBuf> {
+        match self.roots.read() {
+            Ok(g) => g.clone(),
+            // 锁中毒不当作故障：里面就是一个 Vec，取出来照样能用（与 ScrapeSlot 同口径）。
+            Err(p) => p.into_inner().clone(),
+        }
+    }
+
+    /// 换掉生效的库根 —— **运行期改根的唯一入口**（启动与路由都走它）。
+    pub fn set_roots(&self, roots: Vec<String>) {
+        let next = normalize_roots(roots);
+        match self.roots.write() {
+            Ok(mut g) => *g = next,
+            Err(p) => *p.into_inner() = next,
+        }
+    }
+
+    /// 生效的库根，**字符串形态**（给要 `&[String]` 的构造器用，如 `FileStorage::new`）。
+    pub fn roots_strings(&self) -> Vec<String> {
+        self.roots().into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
     }
 
     /// 跑一轮扫描。
@@ -267,7 +294,9 @@ impl LibraryService {
     /// 流程：遍历每个库根 → 逐个音频文件与库里比对（新增 / 更新 / 跳过）→
     /// 一个点都不漏地走完后，只有在「扫描可信」时才把磁盘上已消失的行标记软删。
     pub fn scan(&self) -> Result<ScanReport, LibraryError> {
-        if self.roots.is_empty() {
+        // 快照：这一轮扫的根集合从头到尾不变，中途改根不影响本轮。
+        let roots = self.roots();
+        if roots.is_empty() {
             return Err(LibraryError::NoRoots);
         }
 
@@ -276,7 +305,7 @@ impl LibraryService {
         // 收集「本轮不可信」的理由：只要非空，整轮不碰标记删除
         let mut prune_blockers: Vec<String> = Vec::new();
 
-        for root in &self.roots {
+        for root in &roots {
             report.roots_scanned += 1;
 
             let mut walker = match AudioWalker::new(root) {

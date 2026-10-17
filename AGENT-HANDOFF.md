@@ -59,22 +59,50 @@ curl -X POST localhost:8080/api/auth/register -H 'content-type: application/json
 
 ---
 
-## 2. 现状（2026-10-01，commit `63be874`）
+## 2. 现状（**2026-10-16 全部重测**）
+
+> ⚠️ **旧数字一律作废。** 2026-10-16 做了两大批改动（设置页重做 + 库根改 DB 权威 + 删断点续播），
+> 用例数、接口数、代码量全变了。要引用就重测，别抄下面这版以外的任何数字。
 
 | 项 | 实测值 | 怎么复现 |
 |---|---|---|
-| `cargo test --lib` | **524 passed / 0 failed / 1 ignored** | `cargo test` |
+| `cargo test --lib` | **533 passed / 0 failed / 1 ignored** | `cargo test` |
 | `cargo test`（`tests/`，11 个文件） | **131 passed / 0 failed** | 同上 |
-| Rust 合计 | **655 passed / 1 ignored**（另有 3 条 doc test 是 ignored） | 同上 |
+| Rust 合计 | **664 passed / 1 ignored**（另有 3 条 doc test 是 ignored） | 同上 |
 | 编译警告 | **0** | `cargo check --lib --bins` |
-| 端到端 API 脚本 | **262 通过 / 1 失败**（那 1 条是既有的「封面同样认 cookie」） | `node scripts/api_test.mjs` |
-| core 单测（零依赖，node:test） | **34 通过 / 0 失败** | `cd packages/core && node --test src/*.test.ts` |
-| Web 构建 | **137 modules**，JS 394.46 kB（gzip 116.91）· CSS 47.84 kB（gzip 8.98） | `pnpm --filter @music-robot/web build` |
-| HTTP 接口 | **38 条路径 / 47 个操作**（`/api/library/stats` 是 2026-10-02 新增） | `grep -ohE '"/api[^"]*"' src/server/routes/mod.rs \| sort -u` 数路径；再数 `get(handler)` 个数 |
+| 端到端 API 脚本 | **260 通过 / 0 失败** | `node scripts/api_test.mjs` |
+| core 单测（零依赖，node:test） | **23 通过 / 0 失败**（删断点续播时少了 11 个） | `cd packages/core && node --test src/*.test.ts` |
+| Web 构建 | **138 modules**，JS 398.67 kB（gzip 117.53）· CSS 47.87 kB（gzip 9.00） | `pnpm --filter @music-robot/web build` |
+| HTTP 接口 | **41 条路径**（删了 `/api/settings` 那两条） | `grep -ohE '"/api[^"]*"' src/server/routes/mod.rs \| sort -u \| wc -l` |
 | 前端页面 | **15 条路由 = 15 个页面文件**（含 3 个全屏浮层页：`/settings` `/now` `/songs/:id/tags`） | `ls apps/web/src/pages/` |
-| 画布进度 | **26 / 28**（`st_*` 卡里 `backgroundColor === "#bbf7d0"` 的个数）；未绿的是 **S27 文件整理** 与 **S28 集成打包** | `music-server-architecture.excalidraw` |
-| 代码量 | Rust 39864 行 · `apps/web` 2671 行 · `packages/core` 1097 行 | `wc -l` |
+| 画布进度 | **26 / 28**；未绿的仍是 **S27 文件整理** 与 **S28 集成打包** | `music-server-architecture.excalidraw` |
+| 代码量 | Rust 44400 行左右 · `apps/web` 7720 行 · `packages/core` 1500 行（删表后略降） | `wc -l` |
 | 前端测试 | **0 个**（`find apps/web -name '*.test.*'` → 空） | 见 §3.4 |
+
+### 2026-10-16 那两批改了什么
+
+1. **设置页重做**：删「播放」「账号」两节（内容分别是"指向空键的只读面板"和"右上角账号菜单的 100% 重复"）、
+   删「曲库概况」；左栏按标签字数重排。新增 `--text-section: 18px` token，Panel 标题从
+   **11px + 42% 最弱色** 提到 **18px + 主文字色** —— 改 `components/panel.tsx` 一处，**23 处面板**一起受益。
+   侧边栏图标 16→18px、文字 14→15px（只改 `shell.tsx`，没动全站共用的 `--icon-*` 令牌）。
+2. **断点续播整体移除**：用户判定「歌曲做这个没意义，从中间放太奇怪」。core/web 的 `resume.ts` 与单测、
+   player 的全部调用点、后端 `RESUME_KEY_PREFIX` 全删。**最近播放本来就有**（`play_history` + `/api/history`）。
+3. **库根改成「数据库权威」**：`server_settings.library.roots` 有行就听它，没有才用 env/config（**首次种子**）。
+   新增 `PUT /api/library/roots`（全量、仅 admin、逐条校验"存在且是目录"），改完**立即生效**、重启仍在。
+   `GET /api/library/stats` 的 `roots_env` 换成 `roots_source`（`"database" | "config_seed"`）。
+4. **`FileStorage` 不再 fail-closed**：某个库根不存在 → **跳过它**（扫描那条路本来就是这么做的），
+   不再让**整库**的播放与封面一起 500（以前拔掉外接盘就是这个下场）。
+5. **「刮削」搬出「音乐库」**，与「插件」同页（新分节，id `scrape`）；「扫描」与「自动扫描」合并成一块面板。
+6. **e2e 脚本两个真 bug 修掉**：缓存隔离改用 `MR_CACHE_DIR`（原来仓库 `.env` 的 `MR_DATA_DIR` 会盖掉
+   config.json 的 cache_dir，把假 ffmpeg 的垃圾字节写进真实缓存）；封面 cookie 断言改用**真有封面**的那首。
+   顺便清掉了 `tmp/transcode` 里那份 17 字节的假缓存。
+
+### ⚠️ 待定（2026-10-16 没做，等拍板）
+
+* ✅ **`/api/settings` + `user_settings` 已连根删除**（用户 2026-10-16 确认）：接口、repo、
+  core 镜像、e2e 断言全删；迁移 **v6** 做 `DROP TABLE IF EXISTS user_settings`。
+  带数据的旧库与全新库**都实测过**（旧库 v5→v6、songs/users 不受影响；全新库不会有这张表）。
+* `GET /api/library/stats` 的 `counts` 字段：界面上的「曲库概况」已删，字段还在（admin-only 小字段）。
 
 ### 前端依赖（**就这四个**，别乱加）
 
@@ -137,7 +165,7 @@ history / song_requests 一串 CASCADE —— 没有需求就别动。
 | 项 | 说明 |
 |---|---|
 | ~~shadcn/ui 没装~~ | ✅ **已决定：不换（2026-10-02）** —— 用户明确说不需要了。所有 UI 继续手写 Tailwind。见 §3.3 |
-| 设置页的「写文件」开关不持久化 | 内存级（`lib/scrape-prefs.ts`），F5 后回默认的安全档 `false`。要持久化就存进后端 `settings`（通用键值表，`resume:<id>` 就是这么用的） |
+| 设置页的「写文件」开关不持久化 | 内存级（`lib/scrape-prefs.ts`），F5 后回默认的安全档 `false`。要持久化就存进后端 `settings`（通用键值表；**注意它 2026-10-16 之后没有消费者了**，见 §未完成） |
 | 设置页的「音量 / 播放模式」是死 UI | 那两行永远显示「后端没有这个键」—— `volume` / `play_mode` **从来没有被写过**（画布 ④ 要求它们存 `user_settings`）。要么接上、要么把两行删掉 |
 | ~~播放统计没有页面~~ | ✅ **已完成（2026-10-02）**：后端 `GET /api/history/stats`
 （总量 / 歌榜 / 歌手榜 / 按天，带时区切天）+ 前端 `/stats`（入口在首页「最近播放」

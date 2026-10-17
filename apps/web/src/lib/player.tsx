@@ -21,7 +21,6 @@ import {
 } from '@music-robot/core';
 import { createAudioAdapter, type AudioAdapter } from '@/adapters/audio.web.ts';
 import { api, resolveMediaUrl } from '@/lib/client.ts';
-import { createResumeStore, type ResumeStore } from '@/lib/resume.ts';
 
 interface PlayerValue {
   queue: QueueState;
@@ -52,8 +51,8 @@ const MODE_ORDER: PlayMode[] = ['order', 'shuffle', 'repeat-all', 'repeat-one'];
 /**
  * 单次 `timeupdate` 的间隔超过它就算「跳变」，不计入收听时长。
  *
- * `timeupdate` 约 4Hz，正常增量 ~250ms。拖动进度条 / 刚 seek 完的第一帧 /
- * 从续播点起播都会产生一大跳 —— 那些不是「听」出来的时间。
+ * `timeupdate` 约 4Hz，正常增量 ~250ms。拖动进度条 / 刚 seek 完的第一帧
+ * 都会产生一大跳 —— 那些不是「听」出来的时间。
  */
 const LISTEN_JUMP_MS = 1500;
 
@@ -62,10 +61,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // resolveSrc 里那个 blob 绕法的来龙去脉见 lib/client.ts 的注释
   if (!audioRef.current) audioRef.current = createAudioAdapter({ resolveSrc: resolveMediaUrl });
   const audio = audioRef.current;
-
-  const resumeRef = useRef<ResumeStore | null>(null);
-  if (!resumeRef.current) resumeRef.current = createResumeStore();
-  const resume = resumeRef.current;
 
   const [queue, setQueue] = useState<QueueState>(() => createQueue([]));
   const [songs, setSongs] = useState<Map<number, Song>>(() => new Map());
@@ -81,24 +76,22 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   queueRef.current = queue;
 
   /**
-   * 最后一次 `timeupdate` 记下的位置。收尾落盘用它，**不去读 audio 元素**。
+   * 最后一次 `timeupdate` 记下的位置与时长，**只用来算这一次前进了多少** ——
+   * 单次跳变（拖进度条、刚 seek 完的第一帧）不算「听」，见 LISTEN_JUMP_MS。
    *
-   * 原因是卸载顺序：Provider 卸载时上面那个事件 effect 的 cleanup 先跑，
-   * 里面 `audio.destroy()` 会把 `src` 清掉、`currentTime` 归零；
-   * 等换歌 effect 的 cleanup 再去读元素，读到的就是 0 ——
-   * 于是「断点」被当成「刚开始」而**删掉**，用户下次发现进度没了。
+   * ⚠️ 别改用 `audio.currentTime()` 代替它：Provider 卸载时事件 effect 的 cleanup 先跑，
+   * 里面的 `audio.destroy()` 会把 `src` 清掉、`currentTime` 归零，
+   * 那时读到的就是 0。
    */
   const lastPosRef = useRef<{ id: number; ms: number; dur: number } | null>(null);
 
   /**
    * **本次播放实际听了多久**（毫秒），以及它属于哪一首。
    *
-   * 与 `lastPosRef`（听到哪）是两件事，别混：
-   * - `lastPosRef` 给断点续播用，是**位置**；
-   * - 这个给播放历史上报用，是**收听时长** —— 从头听 30 秒和从 3 分半续播听 30 秒，
-   *   位置差了 3 分钟，但「听了多久」都该是 30 秒。
+   * 与 `lastPosRef`（播到哪）是两件事，别混：那个是**位置**，这个是**收听时长**。
+   * 从头听 30 秒和从第 3 分钟听 30 秒，位置差 3 分钟，但「听了多久」都该是 30 秒。
    *
-   * 一开始我直接拿位置当收听时长上报，实测立刻露馅：从续播点（106 秒）听了几秒就换歌，
+   * 一开始我直接拿位置当收听时长上报，实测立刻露馅：从 106 秒处听了几秒就换歌，
    * 却上报了 106041ms。播放统计要的是累计收听，所以按**正向增量**累加（见 timeupdate）。
    */
   const listenedRef = useRef<{ id: number; ms: number }>({ id: -1, ms: 0 });
@@ -127,10 +120,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           id,
           ms: listened + (delta > 0 && delta < LISTEN_JUMP_MS ? delta : 0),
         };
-
-        // 边播边记断点（save 内部节流成 15 秒一次）。
-        // 不用给 pagehide 挂钩子 —— 最坏也就丢这 15 秒。
-        resume.save(id, ms, dur);
       }),
       audio.on('playing', () => setPlaying(true)),
       audio.on('paused', () => setPlaying(false)),
@@ -141,7 +130,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       offs.forEach((off) => off());
       audio.destroy();
     };
-  }, [audio, resume]);
+  }, [audio]);
 
   const currentTrackId = currentId(queue);
 
@@ -161,14 +150,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     // 提前 play() 会静默无效（踩过一次，现象是 readyState=4 但 paused=true）。
     void (async () => {
       try {
-        // 取断点跟拉流并行，别让 settings 那一次请求压在播放启动的关键路径上。
-        // load() resolve 时 metadata 已就绪，所以这里 seek 一定生效。
-        const [at] = await Promise.all([resume.get(currentTrackId), audio.load(`/api/stream/${currentTrackId}`)]);
+        await audio.load(`/api/stream/${currentTrackId}`);
         if (!alive) return;
-        if (at != null) {
-          audio.seekMs(at);
-          setPositionMs(at);
-        }
         await audio.play();
       } catch {
         if (alive) setPlaying(false);
@@ -176,12 +159,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     })();
     return () => {
       alive = false;
-      // 换歌 / 卸载时把这一首的收尾位置写掉。**用最后一次 timeupdate 记下的值**（见 lastPosRef）：
-      // 播完自动下一首时那里是 position ≈ duration，core 会判定「听完了」从而删键，下次从头播。
-      // id 对不上说明这一首还没出过声（刚点就换），没什么可记的。
+      // 只有真出过声的曲目才记历史：`last` 是最后一次 timeupdate 记下的曲目，
+      // 与当前 id 对不上就说明这一首刚点就被换掉、一个字节都没播。
       const last = lastPosRef.current;
       if (last !== null && last.id === currentTrackId) {
-        resume.saveNow(last.id, last.ms, last.dur);
         // 播放历史**也在这里落**，而不是开播时 —— 后端 `play_history.record` 是 INSERT
         // （没有 update），「开播记一条 + 离开补时长」会变成一次播放两条记录。
         // 二选一就选这里：每条历史都带得上实际收听时长（`duration_listened_ms`），
@@ -196,7 +177,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
       }
     };
-  }, [audio, resume, currentTrackId]);
+  }, [audio, currentTrackId]);
 
   const playList = useCallback((list: Song[], index: number) => {
     const map = new Map(list.map((s) => [s.id, s]));
@@ -217,12 +198,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (audioRef.current === null) return;
     if (playing) {
       audio.pause();
-      // 暂停基本等于「我这就走开」，立刻落盘，不等那 15 秒的节流窗口。
-      resume.saveNow(id, audio.currentMs(), audio.durationMs());
     } else {
       void audio.play().catch(() => setPlaying(false));
     }
-  }, [audio, playing, resume]);
+  }, [audio, playing]);
 
   const seek = useCallback(
     (ms: number) => {

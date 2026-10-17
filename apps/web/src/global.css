@@ -66,6 +66,8 @@
   --text-nav--line-height: 20px;
   --text-lead: 16px; /* 小标题、强调 */
   --text-lead--line-height: 24px;
+  --text-section: 18px; /* 面板分区标题（docs/design.md §2.2 的 18–20px 档） */
+  --text-section--line-height: 28px;
   --text-display: 24px; /* 列表里的 ♪ 占位字形 */
   --text-display--line-height: 28px;
   --text-brand: 28px; /* 登录页品牌字 */

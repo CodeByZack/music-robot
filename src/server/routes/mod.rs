@@ -12,8 +12,8 @@
 //! 是「先读专辑表、空了回退到文件内嵌封面」，为什么必须有回退见 crate::audio::cover。
 //! S22 在这里挂播放列表（/api/playlists 的 8 条 CRUD + 权限 + 排序），同样进受保护子
 //! Router；「看不见的歌单 → 404、看得见但不是属主 → 403」的口径见 routes::playlists 头注释。
-//! S21 在这里挂播放周边（/api/history、/api/favorites、/api/settings 共 7 条），同样进
-//! 受保护子 Router；按登录用户隔离、收藏幂等与 settings 滥用上限见 routes::playback 头注释。
+//! S21 在这里挂播放周边（/api/history、/api/favorites 共 5 条），同样进受保护子 Router；
+//! 按登录用户隔离、收藏幂等见 routes::playback 头注释。
 //! S23 在这里挂歌曲请求（/api/requests 的提交 / 列表 / 状态机 / fetch / link），同样进
 //! 受保护子 Router；去重键归一化、合并投票、权限口径与状态机见 routes::requests 头注释。
 //! 管理端其余路由属于 S19–S23 中尚未落地的部分，不要提前塞进来。
@@ -21,7 +21,7 @@
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{header, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{delete, get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{middleware, Json, Router};
 use serde_json::json;
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -77,6 +77,13 @@ pub mod playback;
 /// 模块头注释 —— 归一化是本步骤的核心，规则与理由都写在那里。
 pub mod requests;
 
+/// 刮削插件管理（/api/plugins 的 3 条）。
+///
+/// 三条全部要求 admin：响应里有插件目录与插件文件的**服务器绝对路径**
+/// （`song_json` 特意不吐 `file_path`，这里不该另开一个口子）。
+/// 开关落库、立即重建执行器，口径见 routes::plugins 模块头注释。
+pub mod plugins;
+
 /// S26 手工编辑标签（/api/songs/{id}/tags）。
 ///
 /// GET 读当前**文件**标签（登录即可）；PATCH 预览 / 写入标签，**仅 admin** ——
@@ -122,6 +129,8 @@ pub fn build_router(state: AppState) -> AppRouter {
         // 不能和同级的动态参数混在一个 route 里，而且这条要 AdminUser
         // （它要吐服务器绝对路径），/api/library 是登录即可。
         .route("/api/library/stats", get(library::library_stats))
+        // 库根的**运行期**替换（全量，仅 admin）。写库即权威，见 server::library_roots。
+        .route("/api/library/roots", put(library::put_roots))
         .route("/api/songs/{id}", get(library::song))
         // S26 标签编辑：GET 读当前**文件**标签（登录即可），PATCH 预览 / 写入标签。
         // PATCH 会**直接覆盖原文件**且不可撤销（atomic_replace 无备份），所以它
@@ -152,6 +161,18 @@ pub fn build_router(state: AppState) -> AppRouter {
         // 放在受保护路由的末尾（普通内置上限即可 —— 请求体是空的）。
         .route("/api/songs/{id}/scrape", post(tags::query_scrape))
         .route("/api/jobs", get(jobs::list))
+        // 定时刷新（自动扫描）：画布上原来那步是「常驻监听」，用户 2026-10-16 改成
+        // 「定时刷新或手动刷新就行」—— 手动那半早就有（POST /api/scan），这两条是定时那半。
+        // 间隔存在 server_settings 里（不写配置文件），0 = 关闭。
+        .route(
+            "/api/auto-scan",
+            get(jobs::get_auto_scan).put(jobs::put_auto_scan),
+        )
+        // 插件管理：清单 / 单个开关 / 重载。开关落库后**立即重建**刮削执行器。
+        .route("/api/plugins", get(plugins::list))
+        // 静态段与 /api/plugins/{file} 是兄弟节点：axum 0.8 里静态段优先，不冲突。
+        .route("/api/plugins/reload", post(plugins::reload))
+        .route("/api/plugins/{file}", put(plugins::set_enabled))
         // ── S22 播放列表 ──────────────────────────────────────────────────
         // 画布：GET/POST /api/playlists、GET/PUT/DELETE /api/playlists/:id、
         // POST/DELETE/PUT /api/playlists/:id/items[/:song_id]。8 条一律放在受保护
@@ -180,10 +201,10 @@ pub fn build_router(state: AppState) -> AppRouter {
             delete(playlists::remove_item),
         )
         // ── S21 播放周边 API ──────────────────────────────────────────────
-        // 画布：POST/GET /api/history、GET/POST/DELETE /api/favorites、
-        // GET/PUT /api/settings。7 条一律放在受保护子 Router 里，由下面的
-        // require_auth 中间件统一拦截；handler 里还各自提取 AuthUser 兜底。
-        // 历史 / 收藏 / 设置**全部按登录用户隔离**：user_id 只来自 AuthUser，
+        // 画布：POST/GET /api/history、GET/POST/DELETE /api/favorites。
+        // 5 条一律放在受保护子 Router 里，由下面的 require_auth 中间件统一拦截；
+        // handler 里还各自提取 AuthUser 兜底。
+        // 历史 / 收藏**全部按登录用户隔离**：user_id 只来自 AuthUser，
         // 绝不从请求体或查询串读取（那是越权漏洞）。
         //
         // 路径参数用 axum 0.8 的花括号写法（旧写法 :id 在 matchit 0.8 下会 panic）。
@@ -199,10 +220,6 @@ pub fn build_router(state: AppState) -> AppRouter {
         .route(
             "/api/favorites/{song_id}",
             post(playback::add_favorite).delete(playback::remove_favorite),
-        )
-        .route(
-            "/api/settings",
-            get(playback::get_settings).put(playback::put_settings),
         )
         // ── S23 歌曲请求（点歌）API ────────────────────────────────────────
         // 画布：POST /api/requests（提交 + 去重合并）、GET /api/requests（?mine=1 我的 /
@@ -336,15 +353,16 @@ fn allowed_origin(origin: &HeaderValue, _parts: &axum::http::request::Parts) -> 
 /// 而不是永远 200。探活会阻塞，所以包在 spawn_blocking 里。
 ///
 /// 成功时另外带上**插件加载概况**：刮削没工作时，「是没插件、还是插件全坏了」必须能
-/// 一眼看到，而不是去翻启动日志（见 AppState::plugin_report 的注释）。
+/// 一眼看到，而不是去翻启动日志（见 AppState::plugins 的注释）。
 ///
 /// ⚠️ 本端点**免鉴权**（见 build_router 的说明），所以只给加载成功的**文件名**与跳过
 /// **数量**，**不给跳过的原因** —— 那些原因里拼了服务器绝对路径（建工作目录失败 /
 /// 读目录失败都带 path），不该出现在公开端点上。要看原因翻启动 stderr。
 async fn healthz(State(state): State<AppState>) -> Response {
     // 先把概况拷出来：下面 state 会被 move 进 spawn_blocking。
-    let loaded = state.plugin_report.loaded.clone();
-    let skipped_count = state.plugin_report.skipped_count();
+    let report = state.plugin_registry().report().clone();
+    let loaded = report.loaded.clone();
+    let skipped_count = report.skipped_count();
 
     let probed = tokio::task::spawn_blocking(move || state.probe_db()).await;
     match probed {

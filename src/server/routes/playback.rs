@@ -1,4 +1,4 @@
-//! S21 · 播放周边 API：history / favorites / settings。
+//! S21 · 播放周边 API：history / favorites。
 //!
 //! 路径（取自画布 API 清单）：
 //!
@@ -7,10 +7,8 @@
 //! * GET    /api/favorites                      我的收藏
 //! * POST   /api/favorites/{song_id}            收藏（幂等：首次 201 / 重复 200）
 //! * DELETE /api/favorites/{song_id}            取消收藏（幂等：重复 200 + removed:false）
-//! * GET    /api/settings                       我的设置（键值）
-//! * PUT    /api/settings                       写设置（批量；null 值 = 删除该键）
 //!
-//! 7 条路由全部挂在 routes::build_router 的**受保护子 Router** 上（require_auth
+//! 5 条路由全部挂在 routes::build_router 的**受保护子 Router** 上（require_auth
 //! 中间件），此外每个 handler 都显式提取 AuthUser —— 双重保险：将来有人把路由
 //! 顺手挪进公开 Router 时仍会 401，而不是悄悄匿名可用。
 //!
@@ -22,31 +20,12 @@
 //!
 //! * user_id 一律取自 AuthUser（令牌验签后按 sub 查库得到），**绝不从请求体 /
 //!   查询串里读 user_id** —— 那是越权漏洞：请求体里塞别人的 id 就能读写别人的
-//!   历史 / 收藏 / 设置。
+//!   历史 / 收藏。
 //! * 每条 SQL 都由 repo 层带上 `WHERE user_id = ?`（history::recent /
-//!   count_by_user、favorites::list_by_user / is_favorited、settings::list /
-//!   count / get 都是）。本模块**不写裸 SQL**，避免哪天漏掉这个条件。
-//! * 同一首歌，A 收藏不影响 B；A 的历史不出现在 B 的分页里；同名设置键各存各的。
+//!   count_by_user、favorites::list_by_user / is_favorited 都是）。
+//!   本模块**不写裸 SQL**，避免哪天漏掉这个条件。
+//! * 同一首歌，A 收藏不影响 B；A 的历史不出现在 B 的分页里。
 //!   跨用户隔离有专门的 UT（A 写一份、B 全看不到），见文件末尾。
-//!
-//! # 断点续播的键约定（前端照这个来，否则对不上）
-//!
-//! 画布：position_ms 存 user_settings，不另开路由。本 API 把它固化成一条约定：
-//!
-//! * **键 = `resume:{song_id}`**（例如 `resume:42`），前缀见 [RESUME_KEY_PREFIX]；
-//! * **值 = 毫秒的十进制字符串**（例如 `"12345"`，没有单位后缀、没有小数点）。
-//!
-//! 读写都走通用设置接口：
-//!
-//! ```text
-//! PUT /api/settings  {"resume:42": "12345"}   ← 记录播放到 12.345 秒
-//! GET /api/settings  → { "settings": { "resume:42": "12345" } }
-//! ```
-//!
-//! 一首歌播完 / 用户从头播放时把键删掉即可（PUT `{"resume:42": null}`）。
-//! 为什么不做成强类型路由：画布明确「不需要为它单开路由」，而 settings 本来就是
-//! 通用键值表；把键名与值格式写死成约定，前后端就不会各理解一套。
-//!
 //! # 收藏幂等（画布 UT 明确要求）
 //!
 //! * 首次收藏 → **201** + `{ favorited: true, created: true }`；
@@ -57,20 +36,6 @@
 //! * 重复取消 → **200** + `removed: false`（DELETE 语义天然幂等）。
 //! * song_id 不存在 / 已软删 → **404**，绝不交给外键去报错（那会变成 500）。
 //!   POST 与 DELETE 同一口径：路径指向的歌不存在时，这个资源本来就不存在。
-//!
-//! # 设置的滥用防护（唯一「用户能塞任意数据」的入口）
-//!
-//! 不设限的键值写入等于给每个登录用户一块无上限的存储，因此定死三条：
-//!
-//! * 单键 ≤ [MAX_SETTING_KEY_CHARS] 字符，且不含空白 / 控制字符（键是标识符，不是
-//!   正文；含空白的键几乎一定是前端 bug）；
-//! * 单值 ≤ [MAX_SETTING_VALUE_CHARS] 字符；
-//! * 每用户键数 ≤ [MAX_SETTINGS_PER_USER]，单次批量 ≤ [MAX_SETTINGS_BATCH_KEYS] 个键。
-//!
-//! 任一条超限 → **400**（中文说明），**不静默截断**：悄悄截断会让前端以为写进去了。
-//! 值只接受字符串或 null：**null 表示删除该键**（不是写一个空值），删除一个不存在的
-//! 键也是 200（幂等）。数字 / 布尔 / 对象一律 400 —— 值是 TEXT 列，若在这里做类型
-//! 推断（30 是 "30" 还是 30？），前后端迟早对不上。
 //!
 //! # 软删的歌
 //!
@@ -88,18 +53,17 @@
 //! rusqlite 全是同步阻塞调用，统一用 library::run_db 包进 spawn_blocking
 //! （S14 铁律），绝不在 async 上下文里直接碰连接池。
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::Json;
-use rusqlite::Connection;
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
-use crate::db::models::{PlayHistory, UserSetting};
+use crate::db::models::PlayHistory;
 use crate::db::repos::RepoError;
-use crate::db::repos::{favorites, history, settings, songs};
+use crate::db::repos::{favorites, history, songs};
 use crate::server::auth::AuthUser;
 use crate::server::error::{ApiError, ApiResult};
 use crate::server::state::AppState;
@@ -109,12 +73,6 @@ use super::library::{parse_id, run_db, song_json, QueryParams};
 // ─────────────────────────────────────────────────────────────────────────────
 // 常量与约定
 // ─────────────────────────────────────────────────────────────────────────────
-
-/// 断点续播在 user_settings 里的键前缀，完整键是 `resume:{song_id}`。
-///
-/// 值是毫秒的十进制字符串（见模块头注释）。这里导出成常量，是为了让键名只有
-/// 一处事实来源 —— 前端文档、测试、以后的服务端逻辑都引用它。
-pub const RESUME_KEY_PREFIX: &str = "resume:";
 
 /// 最近播放默认返回条数。
 const DEFAULT_HISTORY_LIMIT: i64 = 50;
@@ -143,29 +101,6 @@ const MAX_STATS_TOP: i64 = 50;
 const MAX_TZ_OFFSET_MINUTES: i64 = 14 * 60;
 const MIN_TZ_OFFSET_MINUTES: i64 = -12 * 60;
 
-/// 单个设置键的最大字符数。
-///
-/// 键是标识符（`volume` / `resume:42`），128 个字符已经绰绰有余；
-/// NOT NULL 挡不住超长文本，必须在这里挡，否则一个 key 就能塞进整本书。
-const MAX_SETTING_KEY_CHARS: usize = 128;
-
-/// 单个设置值的最大字符数。
-///
-/// 值都是小 JSON / 数字串（续播位置、音量、播放模式），4 KiB 足够宽裕；再大就该
-/// 走正经的接口，而不是拿设置表当文件柜。
-const MAX_SETTING_VALUE_CHARS: usize = 4096;
-
-/// 每个用户的设置键数量上限。
-///
-/// 200 个键覆盖「续播位置（每首歌一个）+ 偏好项」的常见规模；没有上限的话，
-/// 一个循环就能把设置表撑成用户专属的无限存储。
-const MAX_SETTINGS_PER_USER: i64 = 200;
-
-/// 单次 PUT /api/settings 允许的键数量上限。
-///
-/// 一次批量写入不该超过一个用户的总配额：既挡住「一个请求塞十万个键」的放大攻击，
-/// 也不让合法客户端写出必然超配额的请求（提前失败，语义更清楚）。
-const MAX_SETTINGS_BATCH_KEYS: usize = 200;
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 通用校验
@@ -282,112 +217,6 @@ fn parse_bounded(
     Ok(value)
 }
 
-/// 校验设置键：非空、不超长、不含空白或控制字符。
-fn checked_key(key: &str) -> Result<(), ApiError> {
-    if key.is_empty() {
-        return Err(ApiError::bad_request("设置键不能为空"));
-    }
-    let chars = key.chars().count();
-    if chars > MAX_SETTING_KEY_CHARS {
-        return Err(ApiError::bad_request(format!(
-            "设置键不能超过 {MAX_SETTING_KEY_CHARS} 个字符（当前 {chars} 个）"
-        )));
-    }
-    if key.chars().any(|c| c.is_whitespace() || c.is_control()) {
-        return Err(ApiError::bad_request(
-            "设置键不能包含空白或控制字符（键是标识符，例如 volume、resume:42）",
-        ));
-    }
-    Ok(())
-}
-
-/// 把请求体解析成「键 -> 新值」的写入计划：Some = 写入该值，None = 删除该键。
-///
-/// 先整批校验再落库（调用方保证）：任何一项不合法都 400，不会出现写了一半才报错。
-fn parse_settings_changes(body: &Value) -> Result<BTreeMap<String, Option<String>>, ApiError> {
-    let object = body
-        .as_object()
-        .ok_or_else(|| ApiError::bad_request("请求体必须是 JSON 对象"))?;
-    if object.len() > MAX_SETTINGS_BATCH_KEYS {
-        return Err(ApiError::bad_request(format!(
-            "单次最多写入 {MAX_SETTINGS_BATCH_KEYS} 个设置项（本次 {} 个）",
-            object.len()
-        )));
-    }
-
-    let mut changes = BTreeMap::new();
-    for (key, value) in object {
-        checked_key(key)?;
-        let parsed = match value {
-            // null = 删除该键（与「写一个空值」不同，见模块头注释）。
-            Value::Null => None,
-            Value::String(text) => {
-                let chars = text.chars().count();
-                if chars > MAX_SETTING_VALUE_CHARS {
-                    return Err(ApiError::bad_request(format!(
-                        "设置项 {key} 的值不能超过 {MAX_SETTING_VALUE_CHARS} 个字符（当前 {chars} 个）"
-                    )));
-                }
-                Some(text.clone())
-            }
-            _ => {
-                return Err(ApiError::bad_request(format!(
-                    "设置项 {key} 的值必须是字符串或 null（null 表示删除该键）"
-                )))
-            }
-        };
-        let _ = changes.insert(key.clone(), parsed);
-    }
-    Ok(changes)
-}
-
-/// 把写入计划落到库上，并在写入前检查「每用户键数量上限」。
-///
-/// 计数口径：现有键数 + 本批次会新建的键数 - 本批次会删掉的现有键数。
-/// 这样「删掉一个再写一个」不会被误判成超限，而「已经到顶还要新建」会被拦下。
-///
-/// 说明：检查与写入在同一个阻塞闭包里、同一条连接上执行，但连接池可能让两个并发
-/// PUT 交错，理论上可以超出上限一个批次。这是防滥用的软上限（不是安全边界），
-/// 为此上事务不值得 —— 真正的威胁是无限增长，而它已经被挡住了。
-fn apply_settings(
-    conn: &Connection,
-    user_id: i64,
-    changes: &BTreeMap<String, Option<String>>,
-) -> Result<(), ApiError> {
-    if changes.is_empty() {
-        return Ok(());
-    }
-
-    let current = settings::count(conn, user_id)?;
-    let existing: HashSet<String> = settings::list(conn, user_id)?
-        .into_iter()
-        .map(|row| row.key)
-        .collect();
-
-    let mut final_count = current;
-    for (key, value) in changes {
-        match value {
-            Some(_) if !existing.contains(key) => final_count += 1,
-            None if existing.contains(key) => final_count -= 1,
-            _ => {}
-        }
-    }
-    if final_count > MAX_SETTINGS_PER_USER {
-        return Err(ApiError::bad_request(format!(
-            "每个用户最多保存 {MAX_SETTINGS_PER_USER} 个设置项（本次写入后会变成 {final_count} 个），请先删除一些再写"
-        )));
-    }
-
-    for (key, value) in changes {
-        match value {
-            Some(text) => settings::set(conn, user_id, key, Some(text.as_str()))?,
-            None => {
-                settings::delete(conn, user_id, key)?;
-            }
-        }
-    }
-    Ok(())
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 对外 JSON
@@ -403,21 +232,6 @@ fn history_json(row: &PlayHistory) -> Value {
     })
 }
 
-/// 设置行的对外形状：JSON 对象（键 -> 值）。
-///
-/// 值为 NULL 的行只有绕过本接口（PUT 的 null 是删除）才可能出现，这里如实回 null，
-/// 不假装它不存在 —— 客户端能看见真实状态，也好自己决定要不要清理。
-fn settings_map(rows: &[UserSetting]) -> Map<String, Value> {
-    let mut map = Map::new();
-    for row in rows {
-        let value = match &row.value {
-            Some(text) => Value::String(text.clone()),
-            None => Value::Null,
-        };
-        let _ = map.insert(row.key.clone(), value);
-    }
-    map
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // history handlers
@@ -750,70 +564,6 @@ pub async fn remove_favorite(
     })))
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-// settings handlers
-// ─────────────────────────────────────────────────────────────────────────────
-
-/// GET /api/settings —— 我的设置（键值对象）。
-///
-/// 响应：`{ settings: { 键: 值, ... }, total }`。按 key 升序（repo 的 ORDER BY key）。
-/// 断点续播就存在这里，键约定见模块头注释。
-pub async fn get_settings(
-    auth: AuthUser,
-    State(state): State<AppState>,
-) -> ApiResult<Json<Value>> {
-    let user_id = auth.0.id;
-    let rows = run_db(Arc::clone(&state.db), move |conn| {
-        Ok(settings::list(conn, user_id)?)
-    })
-    .await?;
-
-    let map = settings_map(&rows);
-    let total = map.len();
-    Ok(Json(json!({ "settings": Value::Object(map), "total": total })))
-}
-
-/// PUT /api/settings —— 批量写设置。
-///
-/// 请求体：`{ "volume": "30", "resume:42": "12345", "play_mode": null }`。
-/// **null 表示删除该键**；字符串是写入（同键覆盖，不新增行）。空对象 ``{}`` 是合法的
-/// 空操作。成功 **200** + `{ settings（写后全量）, total, written, deleted }`。
-///
-/// 任一项超限 / 类型不对 → **400**，且**整批不落库**（先全部校验，再统一写）。
-pub async fn put_settings(
-    auth: AuthUser,
-    State(state): State<AppState>,
-    Json(body): Json<Value>,
-) -> ApiResult<Json<Value>> {
-    require_object(&body)?;
-    let changes = parse_settings_changes(&body)?;
-    let written: Vec<String> = changes
-        .iter()
-        .filter(|(_, value)| value.is_some())
-        .map(|(key, _)| key.clone())
-        .collect();
-    let deleted: Vec<String> = changes
-        .iter()
-        .filter(|(_, value)| value.is_none())
-        .map(|(key, _)| key.clone())
-        .collect();
-    let user_id = auth.0.id;
-
-    let rows = run_db(Arc::clone(&state.db), move |conn| {
-        apply_settings(conn, user_id, &changes)?;
-        Ok(settings::list(conn, user_id)?)
-    })
-    .await?;
-
-    let map = settings_map(&rows);
-    let total = map.len();
-    Ok(Json(json!({
-        "settings": Value::Object(map),
-        "total": total,
-        "written": written,
-        "deleted": deleted,
-    })))
-}
 
 #[cfg(test)]
 mod tests {
@@ -915,11 +665,6 @@ mod tests {
         favorites::count_by_user(&conn, user_id).expect("数收藏")
     }
 
-    /// 直接查库：某用户的设置条数。
-    fn count_settings(state: &AppState, user_id: i64) -> i64 {
-        let conn = state.db.acquire().expect("借连接");
-        settings::count(&conn, user_id).expect("数设置")
-    }
 
     /// 构造请求：body 为 None 时不带请求体，Some 时带 JSON body + Content-Type。
     fn api(method: &str, uri: &str, token: Option<&str>, body: Option<Value>) -> Request<Body> {
@@ -954,18 +699,6 @@ mod tests {
         (status, body)
     }
 
-    /// 构造 PUT /api/settings 的请求体：Some(值) 写入，None 写 null（删除该键）。
-    fn settings_body(entries: Vec<(&str, Option<&str>)>) -> Value {
-        let mut map = Map::new();
-        for (key, value) in entries {
-            let value = match value {
-                Some(text) => Value::String(text.to_string()),
-                None => Value::Null,
-            };
-            let _ = map.insert(key.to_string(), value);
-        }
-        Value::Object(map)
-    }
 
     /// 历史分页响应里的 song_id（顺序敏感）。
     fn history_song_ids(body: &Value) -> Vec<i64> {
@@ -1440,76 +1173,10 @@ mod tests {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 4. 断点续播读写
-    // ─────────────────────────────────────────────────────────────────────────
-
-    /// 画布 UT「断点续播读写」：PUT 写 resume:{song_id} = 毫秒 → GET 原样读回；
-    /// 同键覆盖不新增行。
-    #[tokio::test]
-    async fn resume_position_round_trips_through_generic_settings() {
-        let (state, _temp) = test_state("s21-resume");
-        let (user_id, token) = issue_token(&state, "alice");
-        let song_id = seed_song(&state, "/music/a.mp3");
-        let key = format!("{RESUME_KEY_PREFIX}{song_id}");
-        // 键约定写死在文档里，这里再钉一次，防止哪天前缀被改掉
-        assert_eq!(key, format!("resume:{song_id}"));
-
-        let (status, body) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(vec![(key.as_str(), Some("12345"))])),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "写设置应 200：{body}");
-        assert_eq!(body["settings"][key.as_str()], "12345");
-
-        // GET 原样读回
-        let (status, body) = call(&state, api("GET", "/api/settings", Some(&token), None)).await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(
-            body["settings"][key.as_str()], "12345",
-            "续播位置必须原样读回"
-        );
-        assert_eq!(body["total"], 1);
-
-        // 直接查库核对（不是只信响应体）
-        {
-            let conn = state.db.acquire().expect("借连接");
-            assert_eq!(
-                settings::value(&conn, user_id, &key)
-                    .expect("读设置")
-                    .as_deref(),
-                Some("12345")
-            );
-        }
-
-        // 覆盖写：同键再写就是更新
-        let (status, _) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(vec![(key.as_str(), Some("67890"))])),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK);
-        let (_, body) = call(&state, api("GET", "/api/settings", Some(&token), None)).await;
-        assert_eq!(body["settings"][key.as_str()], "67890");
-        assert_eq!(body["total"], 1, "覆盖写不该多出一行");
-        assert_eq!(count_settings(&state, user_id), 1);
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
     // 5. 跨用户隔离
     // ─────────────────────────────────────────────────────────────────────────
 
-    /// 跨用户隔离：A 的历史 / 收藏 / 设置，B 全都看不到；B 的列表里只有 B 自己的。
+    /// 跨用户隔离：A 的历史 / 收藏，B 全都看不到；B 的列表里只有 B 自己的。
     #[tokio::test]
     async fn playback_data_is_isolated_between_users() {
         let (state, _temp) = test_state("s21-isolation");
@@ -1517,8 +1184,6 @@ mod tests {
         let (bob_id, bob) = issue_token(&state, "bob");
         let song_a = seed_song(&state, "/music/a.mp3");
         let song_b = seed_song(&state, "/music/b.mp3");
-        let alice_key = format!("{RESUME_KEY_PREFIX}{song_a}");
-        let bob_key = format!("{RESUME_KEY_PREFIX}{song_b}");
 
         // alice 写自己的一份
         let (status, body) = call(
@@ -1538,17 +1203,6 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CREATED);
-        let (status, _) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&alice),
-                Some(settings_body(vec![(alice_key.as_str(), Some("111"))])),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK);
 
         // bob 写自己的一份
         let (status, _) = call(
@@ -1568,17 +1222,6 @@ mod tests {
         )
         .await;
         assert_eq!(status, StatusCode::CREATED);
-        let (status, _) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&bob),
-                Some(settings_body(vec![(bob_key.as_str(), Some("222"))])),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK);
 
         // 历史：各看各的
         let (status, body) = call(&state, api("GET", "/api/history", Some(&alice), None)).await;
@@ -1596,25 +1239,12 @@ mod tests {
         let (_, body) = call(&state, api("GET", "/api/favorites", Some(&bob), None)).await;
         assert_eq!(favorite_song_ids(&body), vec![song_b], "{body}");
 
-        // 设置：各看各的，键都不串门
-        let (_, body) = call(&state, api("GET", "/api/settings", Some(&alice), None)).await;
-        assert_eq!(body["settings"][alice_key.as_str()], "111");
-        assert!(
-            body["settings"].get(bob_key.as_str()).is_none(),
-            "alice 看不到 bob 的设置：{body}"
-        );
-        assert_eq!(body["total"], 1);
-        let (_, body) = call(&state, api("GET", "/api/settings", Some(&bob), None)).await;
-        assert_eq!(body["settings"][bob_key.as_str()], "222");
-        assert!(body["settings"].get(alice_key.as_str()).is_none());
 
         // 直接查库核对归属：行数按 user 分开，绝不串到对方头上
         assert_eq!(count_history(&state, alice_id), 1);
         assert_eq!(count_history(&state, bob_id), 1);
         assert_eq!(count_favorites(&state, alice_id), 1);
         assert_eq!(count_favorites(&state, bob_id), 1);
-        assert_eq!(count_settings(&state, alice_id), 1);
-        assert_eq!(count_settings(&state, bob_id), 1);
 
         // 同一首歌：A 取消收藏不能动 B 的收藏
         let (status, _) = call(
@@ -1639,272 +1269,10 @@ mod tests {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // 6. 设置的上限与 null 删除
-    // ─────────────────────────────────────────────────────────────────────────
-
-    /// settings 上限：超长键 / 空白键 / 超长值 / 非字符串值 → 400；
-    /// null 值删除该键（删除不存在的键也幂等），整批校验失败不落库。
-    #[tokio::test]
-    async fn settings_validation_and_null_delete_are_enforced() {
-        let (state, _temp) = test_state("s21-settings-limits");
-        let (user_id, token) = issue_token(&state, "alice");
-
-        // 正常批量写
-        let (status, body) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(vec![
-                    ("volume", Some("30")),
-                    ("play_mode", Some("shuffle")),
-                ])),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["settings"]["volume"], "30");
-        assert_eq!(body["settings"]["play_mode"], "shuffle");
-        assert_eq!(body["total"], 2);
-        assert_eq!(body["written"].as_array().map(Vec::len), Some(2));
-        assert_eq!(count_settings(&state, user_id), 2);
-
-        // null = 删除该键
-        let (status, body) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(vec![("volume", None)])),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["deleted"][0], "volume");
-        assert!(body["settings"].get("volume").is_none(), "键应被删除：{body}");
-        assert_eq!(body["total"], 1);
-        assert_eq!(count_settings(&state, user_id), 1);
-
-        // 删除不存在的键也幂等
-        let (status, body) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(vec![("never", None)])),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["total"], 1);
-
-        // 空对象是合法的空操作
-        let (status, body) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(vec![])),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["total"], 1);
-
-        // 超长键 → 400
-        let long_key = "k".repeat(MAX_SETTING_KEY_CHARS + 1);
-        let (status, body) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(vec![(long_key.as_str(), Some("1"))])),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "超长键必须 400：{body}");
-        let message = body["error"]["message"].as_str().unwrap_or_default();
-        assert!(message.contains("设置键"), "错误要中文说明：{message}");
-
-        // 空键 / 含空白的键 → 400
-        let (status, _) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(vec![("", Some("1"))])),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "空键必须 400");
-        let (status, _) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(vec![("bad key", Some("1"))])),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "含空白的键必须 400");
-
-        // 超长值 → 400
-        let long_value = "v".repeat(MAX_SETTING_VALUE_CHARS + 1);
-        let (status, body) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(vec![("ok", Some(long_value.as_str()))])),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "超长值必须 400：{body}");
-        assert!(body["error"]["message"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("的值不能超过"));
-
-        // 非字符串 / null 的值 → 400（数字不做类型推断）
-        for value in [json!(30), json!(true), json!(["a"])] {
-            let (status, body) = call(
-                &state,
-                api(
-                    "PUT",
-                    "/api/settings",
-                    Some(&token),
-                    Some(json!({ "volume": value })),
-                ),
-            )
-            .await;
-            assert_eq!(status, StatusCode::BAD_REQUEST, "非字符串值必须 400：{body}");
-        }
-
-        // 整批校验：一项不合法则整批不落库
-        let (status, _) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(vec![("good", Some("1")), ("bad key", Some("2"))])),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST);
-        assert_eq!(count_settings(&state, user_id), 1, "整批校验失败不该写一半");
-    }
-
-    /// 每用户键数量上限：写满 MAX_SETTINGS_PER_USER 个之后，再新建键 → 400；
-    /// 但「删一个再写一个」不受影响（上限看的是写入后的最终数量）；
-    /// 单次批量超上限也在碰库之前就被挡下。
-    #[tokio::test]
-    async fn settings_per_user_key_quota_is_enforced() {
-        let (state, _temp) = test_state("s21-settings-quota");
-        let (user_id, token) = issue_token(&state, "alice");
-
-        // 一次批量写满配额（单次批量上限 = 每用户配额 = 200，正好放得下）
-        let keys: Vec<String> = (0..MAX_SETTINGS_PER_USER)
-            .map(|index| format!("k{index}"))
-            .collect();
-        let entries: Vec<(&str, Option<&str>)> =
-            keys.iter().map(|key| (key.as_str(), Some("1"))).collect();
-        let (status, body) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(entries)),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "写满配额应成功：{body}");
-        assert_eq!(body["total"], MAX_SETTINGS_PER_USER);
-        assert_eq!(count_settings(&state, user_id), MAX_SETTINGS_PER_USER);
-
-        // 再新建一个键 → 400（不静默丢弃）
-        let (status, body) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(vec![("one-more", Some("1"))])),
-            ),
-        )
-        .await;
-        assert_eq!(
-            status,
-            StatusCode::BAD_REQUEST,
-            "超过键数量上限必须 400：{body}"
-        );
-        let message = body["error"]["message"].as_str().unwrap_or_default();
-        assert!(
-            message.contains(&MAX_SETTINGS_PER_USER.to_string()),
-            "错误要说清上限：{message}"
-        );
-        assert_eq!(count_settings(&state, user_id), MAX_SETTINGS_PER_USER);
-
-        // 删一个再写一个：最终数量不变，应当放行
-        let first = keys[0].as_str();
-        let (status, body) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(vec![(first, None)])),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        assert_eq!(body["total"], MAX_SETTINGS_PER_USER - 1);
-        let (status, body) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(vec![("one-more", Some("1"))])),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "删一个再写一个应放行：{body}");
-        assert_eq!(body["total"], MAX_SETTINGS_PER_USER);
-
-        // 单次批量超过上限 → 400
-        let unique: Vec<String> = (0..=MAX_SETTINGS_BATCH_KEYS)
-            .map(|index| format!("batch{index}"))
-            .collect();
-        let batch_entries: Vec<(&str, Option<&str>)> =
-            unique.iter().map(|key| (key.as_str(), Some("1"))).collect();
-        let (status, body) = call(
-            &state,
-            api(
-                "PUT",
-                "/api/settings",
-                Some(&token),
-                Some(settings_body(batch_entries)),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "超批量上限必须 400：{body}");
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
     // 7. 未登录一律 401
     // ─────────────────────────────────────────────────────────────────────────
 
-    /// 7 条路由未登录（或令牌无效）一律 401 —— 受保护子 Router 的统一拦截。
+    /// 5 条路由未登录（或令牌无效）一律 401 —— 受保护子 Router 的统一拦截。
     #[tokio::test]
     async fn playback_routes_require_authentication() {
         let (state, _temp) = test_state("s21-auth");
@@ -1915,8 +1283,6 @@ mod tests {
             ("GET", "/api/favorites".to_string(), false),
             ("POST", format!("/api/favorites/{song_id}"), false),
             ("DELETE", format!("/api/favorites/{song_id}"), false),
-            ("GET", "/api/settings".to_string(), false),
-            ("PUT", "/api/settings".to_string(), true),
         ];
         for (method, uri, with_body) in cases {
             let body = if with_body { Some(json!({})) } else { None };

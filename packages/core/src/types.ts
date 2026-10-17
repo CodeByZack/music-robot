@@ -191,20 +191,6 @@ export interface PlayStats {
   tz_offset_minutes: number;
 }
 
-/**
- * 设置是**自由形态的字符串键值表**，不是固定结构。
- *
- * 后端 `settings_map` 直接把数据库里的行拼成 JSON 对象，已知的键有
- * `volume`（音量）、`play_mode`（播放模式）、`resume:<song_id>`（断点续播位置）。
- * 值一律是字符串 —— 别按数字处理。
- */
-export type SettingsMap = Record<string, string>;
-
-export interface SettingsResponse {
-  settings: SettingsMap;
-  total: number;
-}
-
 /** 后台任务（扫描 / 刮削共用同一种形状）。 */
 export type JobKind = 'scan' | 'scrape';
 export type JobStatus = 'running' | 'done' | 'failed';
@@ -239,13 +225,6 @@ export interface LibraryRoot {
  * **改 config.json 就是无效的** —— 后端 `serve` 是先读文件、再 `apply_env()`。
  * `value` 为 null 时，前端的提示才应该指向 config.json。
  */
-export interface LibraryRootsEnv {
-  /** 环境变量名（`MR_LIBRARY_ROOTS`），直接拿去显示，别在前端再写死一份。 */
-  var: string;
-  /** 当前值（未设置 = `null`）。 */
-  value: string | null;
-}
-
 /**
  * 曲库概况（`GET /api/library/stats`，**仅管理员**）。
  *
@@ -255,9 +234,17 @@ export interface LibraryRootsEnv {
  * - `counts.deleted` 是单独一格的**软删行数**（磁盘上已消失、数据库还留着）；
  * - `counts.artists` 数的是**去重后的 `artists` 字符串个数**，不是拆开的人头数。
  */
+/**
+ * 生效库根的来源。
+ *
+ * * `config_seed` —— 数据库里还没有这一行，当前用的是配置（env / config.json）里的值；
+ * * `database` —— 在界面上改过了，**配置与环境变量都不再生效**。
+ */
+export type RootsSource = 'database' | 'config_seed';
+
 export interface LibraryStats {
   roots: LibraryRoot[];
-  roots_env: LibraryRootsEnv;
+  roots_source: RootsSource;
   counts: {
     songs: number;
     deleted: number;
@@ -526,4 +513,68 @@ export interface SubmitRequestResult {
   request: SongRequest;
   created: boolean;
   voted: boolean;
+}
+
+/**
+ * 一个已加载的刮削插件（`GET /api/plugins` 的一行）。
+ *
+ * `file` 是插件在磁盘上的文件名，也是**唯一稳定的身份**：清单里的 `name` 是插件自己
+ * 写的（可以重名），而尝试顺序、开关都按文件名走。
+ */
+export interface ScrapePluginInfo {
+  /** 文件名（含扩展名），开关与尝试顺序都以它为准 */
+  file: string;
+  /** 清单里声明的插件名 */
+  name: string;
+  /** 插件文件的绝对路径（**仅 admin 能看到**） */
+  path: string;
+  /** 协议版本 */
+  protocol: number;
+  /** 能力表（如 `["metadata"]`），只用于展示 */
+  capabilities: string[];
+  timeout_ms: number;
+  max_concurrency: number;
+  /** 当前是否参与刮削。关掉 = 从尝试序列里摘掉，文件不动 */
+  enabled: boolean;
+}
+
+/** 被跳过的插件文件及原因（原因里可能有服务器绝对路径，所以只给 admin 看）。 */
+export interface SkippedPlugin {
+  file: string;
+  reason: string;
+}
+
+/**
+ * 插件目录快照。
+ *
+ * `plugins` 的顺序**就是**刮削的尝试顺序（顺序回退、命中即停），由文件名升序决定。
+ */
+export interface PluginInventory {
+  dir: string;
+  /** 目录是否存在（不存在是全新安装的常态） */
+  dir_exists: boolean;
+  /** 真正参与刮削的数量（关掉的也算在 plugins 里，只是 enabled = false） */
+  enabled_count: number;
+  plugins: ScrapePluginInfo[];
+  skipped: SkippedPlugin[];
+}
+
+/**
+ * 定时刷新（自动扫描）的状态。
+ *
+ * 与 `Job`（扫描批次）不同：定时扫描**没有 batch_id 可轮询**，它按时钟自己开始。
+ * 时间字段都是 Unix 毫秒，`null` 表示「从没跑过」或「没排期」。
+ */
+export interface AutoScanState {
+  /** 间隔（分钟），**0 = 关闭** */
+  interval_minutes: number;
+  /** 后端允许的上限（24 小时），界面拿它做校验 */
+  max_interval_minutes: number;
+  /** 定时器线程是否在跑（只有 `serve` 会启动它） */
+  running: boolean;
+  last_finished_at: number | null;
+  /** 上一次是否成功；`last_finished_at` 为 null 时这个也是 null */
+  last_ok: boolean | null;
+  last_message: string | null;
+  next_run_at: number | null;
 }

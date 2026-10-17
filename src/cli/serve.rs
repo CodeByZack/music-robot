@@ -198,6 +198,9 @@ pub fn run_serve(argv: &[&str], io: &dyn CommandIO) -> Result<i32, UsageError> {
 
     // ── 5) 起服务（异步只活在这一层里面）──
     let state = AppState::new(Arc::new(pool), Arc::new(cfg));
+    // 定时刷新（自动扫描）：**只有 serve 会起这个线程**（一次性命令与测试里不起）。
+    // 间隔为 0（默认）时它只是空转，每 5 秒看一眼设置；用户在设置页一开，下一拍就生效。
+    crate::server::auto_scan::spawn(state.clone());
     let rt = match tokio::runtime::Runtime::new() {
         Ok(rt) => rt,
         Err(e) => {

@@ -115,13 +115,13 @@ function SideNav({ rail, onNavigate }: { rail: boolean; onNavigate?: () => void 
             onClick={onNavigate}
             className={({ isActive }) =>
               [
-                'flex items-center rounded-md py-2 text-nav transition-colors',
+                'flex items-center rounded-md py-2.5 text-sm transition-colors',
                 rail ? 'justify-center' : 'gap-3 px-3',
                 isActive ? 'bg-surface text-ink' : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
               ].join(' ')
             }
           >
-            <Icon d={item.d} />
+            <Icon d={item.d} size="md" />
             {!rail && <span>{item.label}</span>}
           </NavLink>
         ))}

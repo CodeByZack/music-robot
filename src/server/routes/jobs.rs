@@ -7,8 +7,10 @@
 //! * POST /api/scrape            触发批量为 pending 的歌刮削 → 202 + { batch_id, kind, status }
 //! * GET  /api/scrape/{batch_id} 轮询刮削进度 → 200 + 状态对象
 //! * GET  /api/jobs              列出全部任务（管理端展示用）
+//! * GET  /api/auto-scan         定时刷新的设置与最近一次结果
+//! * PUT  /api/auto-scan         改定时刷新的间隔（0 = 关闭），立即生效
 //!
-//! ## 权限策略：五个接口一律要求 admin
+//! ## 权限策略：七个接口一律要求 admin
 //!
 //! 扫描要遍历整个曲库，刮削要写回文件标签、还可能访问外部站点 —— 都是重操作，
 //! 也是磁盘 / 网络出口的消耗者。普通用户不该触发，所以统一用 AdminUser 提取器
@@ -44,19 +46,21 @@ use crate::server::jobs::{
     AlreadyRunning, Counters, JobKind, JobOutcome, JobStatus, ProgressSource,
 };
 use crate::server::state::AppState;
-use crate::service::{BatchReport, BatchRunner, ScanReport};
+use crate::server::auto_scan;
+use crate::service::{BatchReport, BatchRunner};
 
 /// POST /api/scan —— 触发一次曲库扫描（admin）。
 ///
 /// 立刻返回 202 + batch_id；真正的扫描在独立线程里跑，进度用 GET 轮询。
+///
+/// 抢单例锁与「跑一次扫描」的实现都在 [`crate::server::auto_scan`]：定时刷新走的是
+/// **同一条路径**，两处各写一套的话「手动扫描」与「自动扫描」的行为迟早会分叉。
 pub async fn start_scan(
     State(state): State<AppState>,
     _admin: AdminUser,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    // 抢单例锁：与「登记状态」在同一个临界区完成，并发触发只有一个能过。
-    let guard = state
-        .jobs
-        .try_start(JobKind::Scan, None)
+    // 抢锁（与登记状态在同一个临界区完成，并发触发只有一个能过）
+    let guard = auto_scan::claim_scan(&state)
         .map_err(|active| conflict_error(JobKind::Scan, &active))?;
     let batch_id = guard.batch_id().to_string();
     let library = Arc::clone(&state.library);
@@ -64,12 +68,7 @@ pub async fn start_scan(
     let spawned = std::thread::Builder::new()
         .name(format!("scan-{batch_id}"))
         .spawn(move || {
-            guard.run_catching_panic(move || match library.scan() {
-                Ok(report) => {
-                    JobOutcome::done(scan_counters(&report), Some(report.to_string()))
-                }
-                Err(e) => JobOutcome::failed(e.to_string()),
-            });
+            auto_scan::run_scan(guard, library);
         });
     if let Err(e) = spawned {
         // spawn 失败时闭包已被丢弃 → guard 的 Drop 已经释放单例锁，这里如实报 500。
@@ -102,13 +101,13 @@ pub async fn start_scrape(
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let ScrapeIntent { queue, write_files } = parse_scrape_body(body.as_ref().map(|Json(value)| value))?;
     // 实时进度源：内部读的是 BatchRunner 的原子计数，轮询时不会阻塞。
-    let live: Arc<dyn ProgressSource> = Arc::new(RunnerProgress(Arc::clone(&state.scrape)));
+    let live: Arc<dyn ProgressSource> = Arc::new(RunnerProgress(state.scrape_runner()));
     let guard = state
         .jobs
         .try_start(JobKind::Scrape, Some(live))
         .map_err(|active| conflict_error(JobKind::Scrape, &active))?;
     let batch_id = guard.batch_id().to_string();
-    let runner = Arc::clone(&state.scrape);
+    let runner = state.scrape_runner();
 
     let spawned = std::thread::Builder::new()
         .name(format!("scrape-{batch_id}"))
@@ -160,6 +159,98 @@ pub async fn list(State(state): State<AppState>, _admin: AdminUser) -> ApiResult
     let items: Vec<Value> = state.jobs.list().iter().map(|job| job.to_json()).collect();
     let count = items.len();
     Ok(Json(json!({ "items": items, "count": count })))
+}
+
+/// GET /api/auto-scan —— 定时刷新的设置与账本（admin）。
+///
+/// 为什么要单独一条：定时扫描**没有 batch_id 可轮询**（它按时钟自己开始），
+/// 界面上要回答的三个问题只能从这份状态里读 —— 现在开没开、上一次跑成什么样、
+/// 下一次什么时候。真正的扫描进度仍然在 `/api/jobs` 里。
+pub async fn get_auto_scan(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> ApiResult<Json<Value>> {
+    Ok(Json(auto_scan_json(&state)))
+}
+
+/// PUT /api/auto-scan —— 改间隔（分钟；0 = 关闭），落库并**立即**生效。
+///
+/// 不写配置文件：配置优先级是 CLI > 环境变量 > config.json，界面代写文件会出现
+/// 「看着成功了、重启没变化」（同一节里「库根只读」也是这个理由）。存进
+/// `server_settings` 才是权威的，重启后照旧生效。
+pub async fn put_auto_scan(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    body: Option<Json<Value>>,
+) -> ApiResult<Json<Value>> {
+    let minutes = parse_interval_minutes(body.as_ref().map(|Json(value)| value))?;
+    let db = Arc::clone(&state.db);
+    let written = tokio::task::spawn_blocking(move || auto_scan::write_interval(&db, minutes)).await;
+    match written {
+        Ok(Ok(())) => {}
+        Ok(Err(detail)) => {
+            return Err(ApiError::internal(format!("保存自动扫描间隔失败：{detail}")))
+        }
+        // 只有阻塞任务 panic 才会走到这里
+        Err(join) => {
+            return Err(ApiError::internal(format!(
+                "保存自动扫描间隔任务异常退出：{join}"
+            )))
+        }
+    }
+    // 内存里的间隔同步改掉，下一次心跳就按新的排期走（不必等重启）
+    state.auto_scan.set_interval(minutes);
+    if minutes == 0 {
+        crate::serverlog::info("scan", "自动扫描已关闭");
+    } else {
+        crate::serverlog::info("scan", format!("自动扫描间隔改为 {minutes} 分钟"));
+    }
+    Ok(Json(auto_scan_json(&state)))
+}
+
+/// 解析 `{"auto_interval_minutes": N}`：必须是 0..=1440 的整数。
+///
+/// 上界不是拍脑袋：一天一次再往上就不叫「定时刷新」了，而且间隔越长越可能撞上
+/// 「上次还没跑完」（那种情况会跳过这一拍），设成一个月只会更糟。
+fn parse_interval_minutes(body: Option<&Value>) -> Result<u64, ApiError> {
+    let Some(value) = body else {
+        return Err(ApiError::bad_request(
+            "请求体必须是 {\"auto_interval_minutes\": 0}（0 = 关闭）",
+        ));
+    };
+    let Some(raw) = value.get("auto_interval_minutes") else {
+        return Err(ApiError::bad_request("缺少字段 auto_interval_minutes"));
+    };
+    let Some(minutes) = raw.as_u64() else {
+        return Err(ApiError::bad_request(
+            "auto_interval_minutes 必须是非负整数（分钟）",
+        ));
+    };
+    if minutes > auto_scan::MAX_INTERVAL_MINUTES {
+        return Err(ApiError::bad_request(format!(
+            "auto_interval_minutes 最大 {}（24 小时）",
+            auto_scan::MAX_INTERVAL_MINUTES
+        )));
+    }
+    Ok(minutes)
+}
+
+/// 定时刷新状态 → 响应体。`0` 毫秒一律折成 `null`（「从没跑过 / 没排期」），
+/// 让前端少一次「0 到底是什么意思」的猜测。
+fn auto_scan_json(state: &AppState) -> Value {
+    let scan = state.auto_scan.as_ref();
+    let last = scan.last_finished_at();
+    let next = scan.next_run_at();
+    json!({
+        "interval_minutes": scan.interval_minutes(),
+        "max_interval_minutes": auto_scan::MAX_INTERVAL_MINUTES,
+        // 定时器线程只有 serve 会启动；一次性的测试 / 运维入口里是 false
+        "running": scan.is_started(),
+        "last_finished_at": if last == 0 { Value::Null } else { json!(last) },
+        "last_ok": if last == 0 { Value::Null } else { json!(scan.last_ok()) },
+        "last_message": scan.last_message(),
+        "next_run_at": if next == 0 { Value::Null } else { json!(next) },
+    })
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -319,19 +410,6 @@ fn kind_label(kind: JobKind) -> &'static str {
     match kind {
         JobKind::Scan => "扫描",
         JobKind::Scrape => "刮削",
-    }
-}
-
-/// 扫描回报 → 任务计数。
-///
-/// 口径：total = 遍历到的文件数；done = 真正落库的（新增 + 更新 + 复原）；
-/// skipped = 正常跳过（未变 + 去重）；failed = 三类跳过原因之和。
-fn scan_counters(report: &ScanReport) -> Counters {
-    Counters {
-        total: report.files_seen,
-        done: report.added + report.updated + report.restored,
-        failed: report.tag_failed + report.io_failed + report.db_failed,
-        skipped: report.skipped + report.deduped,
     }
 }
 
@@ -498,6 +576,104 @@ mod tests {
         body: &Value,
     ) -> (StatusCode, Value) {
         call(state, post_json("/api/scrape", Some(token), body)).await
+    }
+
+    /// 带 JSON body 的 PUT。
+    fn put_json(uri: &str, token: Option<&str>, body: &Value) -> Request<Body> {
+        let mut builder = Request::builder()
+            .method("PUT")
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/json");
+        if let Some(token) = token {
+            builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        builder
+            .body(Body::from(body.to_string()))
+            .expect("构造请求")
+    }
+
+    /// 定时刷新默认是**关的**，且状态字段齐全（界面靠它画「已关闭 / 上次跑成什么样」）。
+    #[tokio::test]
+    async fn auto_scan_defaults_to_off_and_is_admin_only() {
+        let dir = TempDir::new("s29-auto-scan-default");
+        let (state, _temp) = test_state("s29-auto-scan-default", make_root(&dir, &[FIXTURE_ONE]));
+        let admin = issue_token(&state, "admin-auto", Role::Admin);
+        let user = issue_token(&state, "user-auto", Role::User);
+
+        let (status, _) = authed(&state, &admin, "/api/auto-scan").await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = call(&state, get("/api/auto-scan", None)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        let (status, _) = authed(&state, &user, "/api/auto-scan").await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "改运维设置仅 admin");
+
+        let (status, body) = authed(&state, &admin, "/api/auto-scan").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["interval_minutes"], 0, "默认关闭");
+        assert_eq!(body["next_run_at"], Value::Null);
+        assert_eq!(body["last_finished_at"], Value::Null, "没跑过就是 null");
+        assert_eq!(body["last_ok"], Value::Null);
+        assert_eq!(
+            body["max_interval_minutes"],
+            auto_scan::MAX_INTERVAL_MINUTES
+        );
+        assert_eq!(body["running"], false, "测试里不启动定时器线程");
+    }
+
+    /// 间隔要校验、要落库（重启还在），0 表示关闭。
+    #[tokio::test]
+    async fn auto_scan_interval_is_validated_persisted_and_survives_restart() {
+        let dir = TempDir::new("s29-auto-scan-put");
+        let (state, temp) = test_state("s29-auto-scan-put", make_root(&dir, &[FIXTURE_ONE]));
+        let admin = issue_token(&state, "admin-put", Role::Admin);
+
+        // 超上限 / 非数字 / 负数 / 缺字段全部 400，且不改动现状
+        for bad in [
+            json!({}),
+            json!({ "auto_interval_minutes": 1441 }),
+            json!({ "auto_interval_minutes": "15" }),
+            json!({ "auto_interval_minutes": -5 }),
+        ] {
+            let (status, _) = call(
+                &state,
+                put_json("/api/auto-scan", Some(&admin), &bad),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+        }
+        let (_, body) = authed(&state, &admin, "/api/auto-scan").await;
+        assert_eq!(body["interval_minutes"], 0, "坏请求不该写进任何值");
+
+        // 开成 15 分钟：响应立刻反映，并排好了下一次
+        let (status, body) = call(
+            &state,
+            put_json("/api/auto-scan", Some(&admin), &json!({"auto_interval_minutes": 15})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["interval_minutes"], 15);
+        assert!(
+            body["next_run_at"].as_u64().is_some_and(|t| t > 0),
+            "开启后必须有下一次排期：{body}"
+        );
+
+        // 换个状态（同一个库）读：重启后仍然是 15
+        let pool = DbPool::new(temp.path()).expect("重开库");
+        let mut cfg = Config::defaults();
+        cfg.server.jwt_secret = SECRET.to_string();
+        cfg.storage.library_roots = vec!["/tmp/s29-music".to_string()];
+        let reopened = AppState::new(Arc::new(pool), Arc::new(cfg));
+        assert_eq!(reopened.auto_scan.interval_minutes(), 15, "间隔必须落库");
+
+        // 关掉：排期清空
+        let (status, body) = call(
+            &state,
+            put_json("/api/auto-scan", Some(&admin), &json!({"auto_interval_minutes": 0})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["interval_minutes"], 0);
+        assert_eq!(body["next_run_at"], Value::Null);
     }
 
     /// 轮询到任务离开 running 为止：每 20ms 一次，最多等 budget。

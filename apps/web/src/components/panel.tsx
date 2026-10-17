@@ -29,10 +29,11 @@ export function Panel({
   return (
     <div className="mb-4 rounded-lg bg-surface p-5">
       <div className="mb-3 flex items-center gap-3">
-        {/* 宽字距全大写小标签（`docs/design.md` §7.1）—— 分组标题专用。
-            用 `items-center` 而不是 `items-start`：有右侧按钮时标题要在整行里垂直居中，
-            否则 11px 的小字会贴着 34px 按钮的顶边。 */}
-        <div className="min-w-0 flex-1 text-micro tracking-[.24em] text-ink-4 uppercase">
+        {/* 分区标题。`docs/design.md` §2.2 给这一档留的是 18–20px。
+            以前用的是「宽字距全大写小标签」那档（11px + 最弱色）—— 那是**分组标签**的
+            用法，拿来当整块面板的标题既太小又太虚（用户 2026-10-16 反馈"怎么看怎么别扭"）。
+            用 `items-center` 而不是 `items-start`：有右侧按钮时标题要在整行里垂直居中。 */}
+        <div className="min-w-0 flex-1 text-section font-medium text-ink">
           {title}
         </div>
         {actions && <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div>}
@@ -55,7 +56,7 @@ export function PanelRow({
   return (
     <div className="flex items-center gap-3.5 border-b border-line-weak py-3 last:border-b-0">
       <div className="min-w-0 flex-1">
-        <b className="block text-nav font-normal">{label}</b>
+        <span className="block text-nav">{label}</span>
         {hint && <span className="text-xs text-ink-3">{hint}</span>}
       </div>
       {children}

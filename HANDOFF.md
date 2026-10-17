@@ -216,7 +216,7 @@ music-robot/
 | ↳ 刮削队列选择 | `POST /api/scrape` 的 body **可选**：不给 = `pending` 队列；`{"mode":"failed"}` = 重刮失败项；`{"song_ids":[1,2]}` = 只听点名的（**含已 done 的**，这是唯一的「重新刮削」入口）。字段名写错一律 400，**绝不静默退化成刮全库** |
 | 音频 | `GET /api/stream/{id}`（Range · `?format=mp3` 转码）· `GET /api/songs/{id}/cover` |
 | 歌单 | `/api/playlists` 共 8 条 CRUD + 排序 |
-| 播放周边 | `/api/history` · `/api/favorites` · `/api/settings` 共 7 条 |
+| 播放周边 | `/api/history` · `/api/favorites` 共 5 条（`/api/settings` 2026-10-16 已删） |
 | 点歌 | `POST/GET /api/requests` · `PATCH /api/requests/{id}` · `POST /api/requests/{id}/fetch｜link` |
 
 ### 核心设计：库层是纯函数
@@ -367,33 +367,18 @@ Set-Cookie: mr_media=<jwt>; HttpOnly; SameSite=Lax; Path=/api; Max-Age=<token_ex
 - 日志会明确写「**只入库，未写文件**」，事后不会看混
 - 前端设置页的开关**默认关**（安全的一档），打开后还要再勾一次确认
 
-#### E ✅ 播放进度（断点续播）—— 2026-10-02 已接
+#### E ~~播放进度（断点续播）~~ —— 2026-10-16 **整体移除**
 
-后端 `settings` 表本来就存得下 `resume:<song_id>`（画布 S21 的 UT 就是它），缺的只是前端。
-现在三处：`packages/core/src/resume.ts`（纯判断：键怎么拼、值算不算数、什么时候删键，11 个单测）、
-`apps/web/src/lib/resume.ts`（宿主侧：读写 settings + 15 秒节流）、`lib/player.tsx`（接线）。
+2026-10-02 接过一版「记住每首歌播到第几秒」：`packages/core/src/resume.ts`（纯判断，11 个单测）、
+`apps/web/src/lib/resume.ts`（读写 settings + 15 秒节流）、`lib/player.tsx`（接线）。
 
-**为什么 `audio.load()` 改成等 `loadedmetadata` 才 resolve**：`seekMs` 里有
-`if (Number.isFinite(el.duration))` 的保护，src 刚设上时 `duration` 还是 `NaN`，
-于是断点续播的 seek 被**静默丢掉** —— 不报错、不出声，只是永远从头播。
-这类「有保护所以不报错的失效」是最贵的，改动理由就写在那段代码上方。
+**2026-10-16 用户判定「歌曲做这个没有意义……从中间放太奇怪了」，整条链路删掉**：
+core / web 的 `resume.ts` 与单测、player 的全部调用点、后端 `RESUME_KEY_PREFIX`、
+设置页里那节只读面板。**最近播放本来就有**（`play_history` + `/api/history`），不需要另造一个。
 
-**节流策略**：`timeupdate` 是 4Hz 的，不能照着它写 NAS 的 sqlite。
-播放中每 15 秒一次；暂停 / 换歌 / 卸载走 `saveNow()` 不节流（否则会丢掉上一首的收尾位置）。
-不挂 `pagehide` —— 最坏丢 15 秒，不值得为它加一层。
-
-**听完了自动删键**：播完时 `position ≈ duration`，`writeResumeMs` 判为「听完了」返回 `null`
-→ PUT `{"resume:42": null}`。所以「自动下一首」不需要给 `ended` 单开分支。
-
-**收尾落盘读的是「最后一次 `timeupdate` 记下的位置」，不是去读 audio 元素**：
-Provider 卸载时事件 effect 的 cleanup 先跑（`audio.destroy()` 会把 `src` 清掉、`currentTime` 归零），
-换歌 effect 的 cleanup 再去读元素就会读到 0 —— 断点于是被当成「刚开始」**删掉**。
-用 `lastPosRef` 存最后一帧位置，顺手也去掉这次多余的读。
-
-真机实测（CDP，单标签页，`/tmp/proto/resume4.mjs` + `resume5.mjs`）：暂停后落盘 `resume:6=65914`；
-**换歌**（点第二首）也会把第一首的 `resume:6=65758` 立刻写下；
-刷新页面再点同一首，从 **1:07** 起播（断点 65758ms）；播放中不碰任何按钮，18 秒后键自己变成 `80844`；
-拖到 99% 播完自动切下一首后该键被清空，而下一首从它自己的断点接着播。0 JS 异常。
+> 当时踩到的那个通用教训仍然有效，别丢：**「有保护所以不报错的失效」是最贵的** ——
+> `seekMs` 里 `if (Number.isFinite(el.duration))` 让 src 刚设上时的 seek 被静默丢掉，
+> 现象只是「永远从头播」。所以那次把 `audio.load()` 改成等 `loadedmetadata` 才 resolve。
 
 #### G ✅ 2026-10-02 第二轮界面反馈（用户对着真机截图提的）
 

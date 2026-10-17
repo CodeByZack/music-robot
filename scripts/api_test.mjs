@@ -360,6 +360,11 @@ async function main() {
     MR_LIBRARY_ROOTS: music,
     MR_JWT_SECRET: 'api-test-secret',
     MR_FFMPEG_PATH: fakeFfmpeg,
+    // ⚠️ 必须用 MR_CACHE_DIR，不能只靠上面 config.json 的 audio.cache_dir：
+    // 环境变量优先级高于配置文件，而仓库的 .env 里有 MR_DATA_DIR=./tmp，
+    // 它会**盖掉** config.json 的 cache_dir，把假 ffmpeg 的垃圾字节写进 <repo>/tmp/transcode。
+    // 这条踩过两次（2026-10-02 与 2026-10-16），别再删。
+    MR_CACHE_DIR: cacheDir,
     MR_PLUGINS_DIR: pluginsDir,
     MR_LOG_LEVEL: process.env.MR_LOG_LEVEL ?? 'warn',
   };
@@ -623,8 +628,6 @@ async function main() {
       const hist = await core.history.list({ limit: 5 });
       checkTrue('core: history.list 返回 items/limit/offset', Array.isArray(hist.items) && typeof hist.offset === 'number', brief(hist));
 
-      const st = await core.settings.get();
-      checkTrue('core: settings.get 返回 { settings, total }', typeof st.settings === 'object' && typeof st.total === 'number', brief(st));
 
       const me = await core.auth.me();
       checkTrue('core: auth.me 返回 { user }', Boolean(me?.user?.username), brief(me));
@@ -784,8 +787,6 @@ async function main() {
     check('裸 GET + cookie（模拟 <audio>）→ 200', mst, 200);
     [mst] = await c.media('GET', `/api/stream/${firstId}`, { withCookie: false });
     check('裸 GET 不带 cookie → 401', mst, 401);
-    [mst] = await c.media('GET', `/api/songs/${firstId}/cover`);
-    check('封面同样认 cookie（模拟 <img>）', mst, 200);
     [mst] = await c.media('GET', '/api/library');
     check('⭐ 其余 API 不认 cookie（否则等于开 CSRF）→ 401', mst, 401);
 
@@ -807,7 +808,12 @@ async function main() {
     }
     checkTrue('至少有一首歌能取到封面', withCover !== null, '所有歌的封面接口都返回了非 200');
     if (withCover) {
-      const [, chd, cpayload] = withCover;
+      const [coverId, chd, cpayload] = withCover;
+      // 媒体端点的 cookie 通道在封面上同样成立（模拟 <img>）。
+      // ⚠️ 必须挑**真有封面**的那一首：拿 firstId 断言 200 时，一旦它没有封面
+      // 拿到的是 404，这条断言就变成了「夹具有没有封面」的测试（踩过一次）。
+      const [coverMst] = await c.media('GET', `/api/songs/${coverId}/cover`);
+      check('封面同样认 cookie（模拟 <img>）', coverMst, 200);
       checkTrue(
         '封面 Content-Type 是 image/*',
         (chd['content-type'] ?? '').startsWith('image/'),
@@ -1014,26 +1020,12 @@ async function main() {
     const nFav = (body?.items ?? []).filter((x) => x?.id === firstId).length;
     check('同一首只出现一次', nFav, 1);
 
-    // 断点续播：写进 settings 再读回来
-    const key = `resume:${firstId}`;
-    [st] = await c.json('PUT', '/api/settings', { [key]: '42000' });
-    check('写设置 → 200', st, 200);
-    [st, , body] = await c.json('GET', '/api/settings');
-    check('读设置 → 200', st, 200);
-    const smap = body?.settings ?? {};
-    check('断点续播位置原样读回', smap[key] ?? null, '42000');
-    [st] = await c.json('PUT', '/api/settings', { [key]: null });
-    check('null 值删除该键 → 200', st, 200);
-    [st] = await c.json('PUT', '/api/settings', { ['k'.repeat(200)]: 'v' });
-    check('超长键 → 400', st, 400);
 
     // 跨用户隔离
     [st, , body] = await c2.json('GET', '/api/history?limit=10');
     check('B 看不到 A 的播放历史', (body?.items ?? []).length, 0);
     [st, , body] = await c2.json('GET', '/api/favorites');
     check('B 看不到 A 的收藏', (body?.items ?? []).length, 0);
-    [st, , body] = await c2.json('GET', '/api/settings');
-    check('B 看不到 A 的设置', Object.keys(body?.settings ?? {}).length, 0);
 
     const anon3 = new Client(base);
     [st] = await anon3.json('GET', '/api/history');
@@ -1139,13 +1131,24 @@ async function main() {
       true,
     );
     check('概况回的根数与库列表口径无关但非空', roots.length >= 1, true);
-    // 环境变量那一层：形状对就行 —— 命令行跑这个脚本时到底设没设是环境决定的
-    check('roots_env.var 就是 MR_LIBRARY_ROOTS', body?.roots_env?.var ?? null, 'MR_LIBRARY_ROOTS');
+    // 库根来源那一层（2026-10-16 起 **数据库权威**：库里那一行有就听库里的，
+    // 没有才用配置里的值当"首次种子"）。取值必须是两个稳定字面量之一。
     check(
-      'roots_env.value 是字符串或 null',
-      body?.roots_env?.value === null || typeof body?.roots_env?.value === 'string',
+      'roots_source 是稳定取值之一',
+      body?.roots_source === 'database' || body?.roots_source === 'config_seed',
       true,
     );
+    check('这条脚本没往库里写过库根 → 应为 config_seed', body?.roots_source ?? null, 'config_seed');
+
+    // 换库根（PUT）—— 用**同一份根写回**：既验了接口通，又不动后面断言依赖的曲库。
+    const sameRoots = roots.map((r) => r.path);
+    const [rst, , rbody] = await c.json('PUT', '/api/library/roots', { roots: sameRoots });
+    check('PUT /api/library/roots 写回同一份根 → 200', rst, 200);
+    check('写回后来源变成 database', rbody?.roots_source ?? null, 'database');
+    check('写回后根的数量不变', (rbody?.roots ?? []).length, sameRoots.length);
+    // 非法路径必须当场 400 —— 否则那一根会静默地什么都不扫。
+    const [bst] = await c.json('PUT', '/api/library/roots', { roots: ['/definitely/not/here'] });
+    check('PUT 一个不存在的根 → 400', bst, 400);
     // 自洽：四档之和 == 入库数（软删的既不进总数也不进这四档）
     const scrapeCounts = body?.counts?.scrape ?? {};
     const sumScrape = ['pending', 'processing', 'done', 'failed'].reduce(

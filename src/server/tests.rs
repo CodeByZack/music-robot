@@ -354,17 +354,18 @@ async fn app_state_exposes_plugin_load_report() {
     cfg.plugins.dir = plugins_dir.to_string_lossy().into_owned();
     let state = AppState::new(Arc::new(pool), Arc::new(cfg));
 
+    let report = state.plugin_registry().report().clone();
     assert_eq!(
-        state.plugin_report.loaded,
+        report.loaded,
         vec!["a.js", "b.js"],
         "加载报告必须与目录实际情况一致，且按文件名升序"
     );
-    assert_eq!(state.plugin_report.skipped.len(), 1, "坏插件必须被记进 skipped");
-    assert_eq!(state.plugin_report.skipped[0].0, "broken.js");
+    assert_eq!(report.skipped.len(), 1, "坏插件必须被记进 skipped");
+    assert_eq!(report.skipped[0].0, "broken.js");
     assert!(
-        has_cjk(&state.plugin_report.skipped[0].1),
+        has_cjk(&report.skipped[0].1),
         "跳过原因必须是中文：{}",
-        state.plugin_report.skipped[0].1
+        report.skipped[0].1
     );
 }
 

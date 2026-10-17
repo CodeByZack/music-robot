@@ -30,8 +30,11 @@
 //! （真实路由齐了），约定本身挪到这里，并由 `healthz` / `run_db` 两个真实调用点守着。
 
 pub mod auth;
+pub mod auto_scan;
 pub mod error;
 pub mod jobs;
+pub mod library_roots;
+pub mod plugins;
 pub mod routes;
 pub mod state;
 

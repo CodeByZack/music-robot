@@ -305,13 +305,13 @@ impl JobRegistry {
 
     /// 收尾：落状态 + 释放单例锁。两件事在同一个临界区里做，所以一旦查询接口
     /// 看到终态，锁必然已经释放。
-    fn mark_finished(&self, batch_id: &str, kind: JobKind, outcome: JobOutcome) {
+    fn mark_finished(&self, batch_id: &str, kind: JobKind, outcome: &JobOutcome) {
         let mut inner = lock(&self.inner);
         if let Some(job) = inner.jobs.iter_mut().find(|job| job.batch_id == batch_id) {
             job.status = outcome.status;
             job.finished_at = Some(now_unix_ms());
             job.counters = outcome.counters;
-            job.message = outcome.message;
+            job.message = outcome.message.clone();
             job.live = None;
         }
         if inner.running.get(&kind).map(String::as_str) == Some(batch_id) {
@@ -339,7 +339,10 @@ impl JobGuard {
     /// 跑一段工作并把 panic 收敛成 failed 状态（解锁由 Drop 保证）。
     ///
     /// worker 是同步阻塞的长任务，调用方必须已经把它放进独立 OS 线程。
-    pub fn run_catching_panic<F>(self, work: F)
+    ///
+    /// 返回值就是这次任务的结果 —— 定时器要拿它记账（写「上次扫描成功/失败 + 摘要」），
+    /// 所以收尾之后**把它交回调用方**；不需要结果的调用方直接忽略即可。
+    pub fn run_catching_panic<F>(self, work: F) -> JobOutcome
     where
         F: FnOnce() -> JobOutcome,
     {
@@ -356,7 +359,8 @@ impl JobGuard {
     }
 
     /// 显式收尾，然后消费掉 guard（Drop 看到 finished 就不再重复处理）。
-    fn finish(mut self, outcome: JobOutcome) {
+    /// 返回同样的结果，供调用方记账。
+    fn finish(mut self, outcome: JobOutcome) -> JobOutcome {
         // 日志在这里打：outcome 已经定下来，且下面要把它 move 走。
         match outcome.status {
             JobStatus::Done => crate::serverlog::info(
@@ -382,8 +386,9 @@ impl JobGuard {
             ),
             JobStatus::Running => {}
         }
-        self.registry.mark_finished(&self.batch_id, self.kind, outcome);
+        self.registry.mark_finished(&self.batch_id, self.kind, &outcome);
         self.finished = true;
+        outcome
     }
 }
 
@@ -400,7 +405,7 @@ impl Drop for JobGuard {
         self.registry.mark_finished(
             &self.batch_id,
             self.kind,
-            JobOutcome::failed("任务异常退出，独占锁已释放"),
+            &JobOutcome::failed("任务异常退出，独占锁已释放"),
         );
     }
 }

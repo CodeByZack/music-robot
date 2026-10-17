@@ -157,15 +157,16 @@ async fn stream_inner(
     };
 
     let config = Arc::clone(&state.config);
+    // 库根取**运行期**那一份（数据库权威，见 `crate::server::library_roots`）——
+    // 不能在启动时把它缓存进 config，否则界面上改了根要重启才生效。
+    let roots = state.library.roots_strings();
     let file_path = song.file_path;
     let song_id = song.id;
     let audio_hash = song.audio_hash;
     let response = tokio::task::spawn_blocking(move || {
-        // 每次请求从配置构造一次 FileStorage：它内部会对每个库根做一次
-        // canonicalize（fail-closed，见 storage.rs）。代价是每请求 O(库根数) 次
-        // canonicalize 系统调用 —— 对播放这种低频请求可以忽略，换来的是不必给
-        // AppState 加状态、也不会缓存住一份过期的库根快照。
-        let storage = FileStorage::from_config(&config.storage).map_err(map_storage_error)?;
+        // 每请求构造一次 FileStorage：不可用的根会被跳过（见 storage.rs::FileStorage::new），
+        // 代价是每请求 O(库根数) 次 canonicalize —— 对播放这种低频请求可以忽略。
+        let storage = FileStorage::new(&roots).map_err(map_storage_error)?;
         if transcode_requested {
             serve_transcoded(
                 &storage,

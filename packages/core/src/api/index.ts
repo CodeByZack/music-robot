@@ -2,22 +2,25 @@ import type { Http } from '../http.ts';
 import type {
   Album,
   AlbumSummary,
+  AutoScanState,
   ArtistName,
   ArtistRow,
   HistoryEntry,
   HistoryPage,
   Job,
   JobAccepted,
+  LibraryRoot,
   LibraryStats,
   LoginResponse,
   Page,
   PlayStats,
+  RootsSource,
+  PluginInventory,
   Playlist,
   PlaylistDetail,
   RequestStatus,
   ScrapeRequest,
   ScrapeQueryResult,
-  SettingsResponse,
   Song,
   SongRequest,
   SongTags,
@@ -73,6 +76,12 @@ export function createApi(http: Http) {
        * 而 `song_json` 是特意不吐 `file_path` 的。入口那侧要按角色藏起来。
        */
       stats: () => http.get<LibraryStats>('/api/library/stats'),
+      /**
+       * 换掉生效的库根（**全量**，仅 admin）。写进数据库即权威 ——
+       * 从此 env / config.json 只是"首次种子"，见后端 `server::library_roots`。
+       */
+      setRoots: (roots: string[]) =>
+        http.put<{ roots: LibraryRoot[]; roots_source: RootsSource }>('/api/library/roots', { roots }),
     },
 
     /**
@@ -193,12 +202,6 @@ export function createApi(http: Http) {
         }),
     },
 
-    settings: {
-      get: () => http.get<SettingsResponse>('/api/settings'),
-      /** 批量写。值为 `null` 表示删除该键。 */
-      put: (patch: Record<string, string | null>) =>
-        http.put<SettingsResponse & { written: number; deleted: number }>('/api/settings', patch),
-    },
 
     jobs: {
       list: () => http.get<{ items: Job[]; count: number }>('/api/jobs'),
@@ -210,6 +213,35 @@ export function createApi(http: Http) {
        */
       startScrape: (body?: ScrapeRequest) => http.post<JobAccepted>('/api/scrape', body),
       scrape: (batchId: string) => http.get<Job>(`/api/scrape/${batchId}`),
+      /**
+       * 定时刷新（自动扫描）的设置与账本。**仅 admin**。
+       *
+       * 与 `startScan` 的分工：那是「现在立刻扫一次」，这是「每隔 N 分钟自己扫一次」。
+       * 定时扫描没有 batch_id 可轮询，跑起来之后的进度仍然去 `jobs.list` / `jobs.scan` 看。
+       */
+      autoScan: () => http.get<AutoScanState>('/api/auto-scan'),
+      /** 改间隔（分钟，0 = 关闭）。落库并立即生效，重启后照旧。 */
+      setAutoScan: (minutes: number) =>
+        http.put<AutoScanState>('/api/auto-scan', { auto_interval_minutes: minutes }),
+    },
+
+    /**
+     * 刮削插件管理（**三条全部仅 admin**）。
+     *
+     * 为什么普通用户不给：响应里有插件目录与插件文件的**服务器绝对路径**，
+     * 而 `song_json` 是特意不吐 `file_path` 的。
+     */
+    plugins: {
+      /** 插件清单：目录 + 已加载（含开关状态）+ 被跳过的文件与原因。 */
+      list: () => http.get<PluginInventory>('/api/plugins'),
+      /**
+       * 开 / 关一个插件，**立即生效**（后端会重建刮削执行器，不用重启服务）。
+       * 返回落库之后的完整清单，界面一次请求就能刷新整页。
+       */
+      setEnabled: (file: string, enabled: boolean) =>
+        http.put<PluginInventory>(`/api/plugins/${encodeURIComponent(file)}`, { enabled }),
+      /** 重扫插件目录（新丢进来的插件文件用它加载），返回重载后的清单。 */
+      reload: () => http.post<PluginInventory>('/api/plugins/reload'),
     },
 
     /**

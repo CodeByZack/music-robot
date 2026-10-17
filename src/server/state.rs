@@ -18,24 +18,67 @@
 //!
 //! 完整理由与现成范例见 [crate::server] 模块头「同步阻塞服务的铁律」。
 
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::Duration;
 
 use crate::config::Config;
 use crate::db::pool::DbPool;
-use crate::plugin::{LoadReport, PluginRegistry};
-use crate::service::{BatchRunner, LibraryService, ScrapeService, TagEditService};
+use crate::plugin::PluginRegistry;
+use crate::service::{BatchRunner, LibraryService, TagEditService};
 use crate::watcher::SelfWriteRegistry;
 
+use super::auto_scan::AutoScan;
+use super::library_roots::{self, RootsSource};
 use super::error::ApiError;
 use super::jobs::JobRegistry;
+use super::plugins;
 
 /// 插件工作目录根的名字：落在系统临时目录下。
 ///
 /// work_dir 是**一次插件调用内**的临时产物（池读完封面就删），所以不跟
 /// `audio.cache_dir`（转码缓存）混在一起，也没有单独开配置项。
-const PLUGIN_WORK_ROOT: &str = "music-robot-plugin-work";
+pub(crate) const PLUGIN_WORK_ROOT: &str = "music-robot-plugin-work";
+
+/// 刮削执行器的**可替换槽位**。
+///
+/// 插件开关与「重新加载」要把整把执行器换掉（每个插件一个 worker 池，池是按
+/// ScrapeService 构造时就定下来的），所以这里用一把读写锁包住 `Arc<BatchRunner>`：
+/// * 读（每次触发刮削 / 单曲重刮）只做一次 Arc 克隆，锁的持有时间以纳秒计；
+/// * 写只在开关变更 / 重载时发生。
+///
+/// 正在跑的批次拿的是旧 `Arc`，跑完自然释放；新批次拿新的。两类任务由 jobs 的单例锁
+/// 保证不会同时跑，所以不存在「两个 runner 同时写库」的情况。
+pub struct ScrapeSlot {
+    runner: RwLock<Arc<BatchRunner>>,
+}
+
+impl ScrapeSlot {
+    /// 用一把执行器初始化。
+    pub fn new(runner: Arc<BatchRunner>) -> ScrapeSlot {
+        ScrapeSlot {
+            runner: RwLock::new(runner),
+        }
+    }
+
+    /// 当前生效的执行器。
+    ///
+    /// 锁中毒（某线程持锁时 panic）不当作故障：里面就是一个 `Arc`，取出来照样能用。
+    pub fn runner(&self) -> Arc<BatchRunner> {
+        match self.runner.read() {
+            Ok(guard) => Arc::clone(&guard),
+            Err(poisoned) => Arc::clone(&poisoned.into_inner()),
+        }
+    }
+
+    /// 换掉执行器（插件开关 / 重载走这里）。
+    pub fn replace(&self, runner: Arc<BatchRunner>) {
+        match self.runner.write() {
+            Ok(mut guard) => *guard = runner,
+            Err(poisoned) => *poisoned.into_inner() = runner,
+        }
+    }
+}
 
 /// 全局共享状态。
 ///
@@ -51,59 +94,124 @@ pub struct AppState {
     pub library: Arc<LibraryService>,
     /// 后台长任务注册表：扫描 / 刮削的单例锁 + 状态快照。
     pub jobs: Arc<JobRegistry>,
-    /// 批量刮削执行器。同步阻塞，调用方必须把它搬进独立 OS 线程
+    /// 批量刮削执行器（可热替换的槽位）。同步阻塞，调用方必须把它搬进独立 OS 线程
     /// （std::thread），**不要**用 spawn_blocking —— 见模块级注释。
-    pub scrape: Arc<BatchRunner>,
+    ///
+    /// ⚠️ 别直接读这个字段：插件开关一变里面的 `Arc` 就换人了。取执行器一律用
+    /// [`AppState::scrape_runner`]。
+    pub scrape: Arc<ScrapeSlot>,
     /// 手工编辑标签（Web 端）。同步阻塞（读文件 / 写文件 / 落库），
     /// 调用方要 spawn_blocking —— 它比扫描轻得多，但确实是文件 IO。
     /// 与刮削**共用同一份 SelfWriteRegistry**：两边都是「我们自己写的」，
     /// 各搞一个的话 watcher 只会认其中一边。
     pub tag_edit: Arc<TagEditService>,
-    /// 启动时扫描插件目录的结果：加载了哪些、跳过了哪些及原因。
+    /// 当前生效的插件注册表（`Arc<Mutex<_>>`：开关变更 / 重载会整份换掉）。
     ///
     /// 单独存一份的原因：刮削没工作时，「是没插件、还是插件全坏了」必须能一眼看到。
-    /// 两个出口：启动时打 stderr（带跳过原因，含路径），以及 GET /healthz 的 `plugins`
-    /// 字段（公开端点，只给文件名与跳过数量，**不给原因**）。
-    pub plugin_report: Arc<LoadReport>,
+    /// 出口有三处：启动日志（带跳过原因，含路径）、GET /healthz 的 `plugins` 字段
+    /// （公开端点，只给文件名与跳过数量，**不给原因**）、以及管理页面 `GET /api/plugins`。
+    pub plugins: Arc<Mutex<PluginRegistry>>,
+    /// 自写抑制注册表。**必须只有一份**：标签编辑与刮削都会写文件，各搞一个的话
+    /// 两边都认不出对方写的文件。插件热重载时也复用它（换的是插件表，不是抑制表）。
+    pub self_write: Arc<SelfWriteRegistry>,
+    /// 定时刷新（自动扫描）的设置与账本。线程由 `serve` 启动，见 [`crate::server::auto_scan`]。
+    pub auto_scan: Arc<AutoScan>,
+    /// 库根是否已由**数据库**接管（true = DB 权威，配置那层只剩"首次种子"的历史意义）。
+    ///
+    /// 启动时按 [`library_roots::effective`] 的结果定；此后每次 [`AppState::set_roots`]
+    /// 都置 true —— 写进库就必然接管了。用 `AtomicBool` 而不是 RwLock：它只回答一个是非题。
+    roots_from_db: Arc<AtomicBool>,
 }
 
 impl AppState {
     /// 用连接池 + 配置组装状态（曲库服务从 storage 段构造，刮削执行器从 scrape 段构造）。
     ///
-    /// **插件接线**：启动时扫 `plugins.dir`、解析每个文件的清单、按文件名升序组装刮削
+    /// **插件接线**：启动时扫 `plugins.dir`、解析每个文件的清单、按开关过滤后组装刮削
     /// 插件表交给 ScrapeService。此前这里传的是 `Vec::new()`，于是每一首歌都会落到
     /// ScrapeService 的「没有配置任何刮削插件」分支被标记 failed —— 刮削整体是死的。
     pub fn new(db: Arc<DbPool>, config: Arc<Config>) -> Self {
-        let library = Arc::new(LibraryService::from_config(
-            Arc::clone(&db),
-            &config.storage,
-        ));
+        // 库根：**数据库权威、配置只作首次种子**（见 `crate::server::library_roots`）。
+        // 读失败（库坏了 / 还没迁移）不该让服务起不来 —— 退回配置里的值，并在日志里说清楚。
+        let (roots, roots_source) = match library_roots::effective(&db, &config) {
+            Ok(v) => v,
+            Err(e) => {
+                crate::serverlog::warn("library", format!("读库根失败，退回配置里的值：{e}"));
+                (config.storage.library_roots.clone(), RootsSource::ConfigSeed)
+            }
+        };
+        library_roots::warn_if_env_ignored(roots_source);
+        let library = Arc::new(LibraryService::new(Arc::clone(&db), roots));
         // 自写抑制窗口与 watcher 段共用同一个配置项，避免两处各写一套默认值。
         let self_write = Arc::new(SelfWriteRegistry::new(Duration::from_millis(
             config.watcher.self_write_suppress_ms,
         )));
 
-        let registry = load_plugin_registry(&config);
-        let plugin_report = Arc::new(registry.report().clone());
+        let registry = plugins::load(&config);
+        // 开机就按开关过滤：上次关掉的插件不该因为重启又活了。
+        let disabled = plugins::disabled_files(&db).unwrap_or_else(|e| {
+            crate::serverlog::warn("plugin", format!("读插件开关失败，按「全部启用」处理：{e}"));
+            Default::default()
+        });
+        let runner = plugins::build_runner(&db, &config, &self_write, &registry, &disabled);
         // 标签编辑服务与刮削共用同一份自写抑制表（两个 Arc 指同一个注册表）。
         let tag_edit = Arc::new(TagEditService::new(
             Arc::clone(&db),
             Arc::clone(&self_write),
         ));
-        let scrape_service = ScrapeService::new(
-            Arc::clone(&db),
-            registry.into_plugins(),
-            config.scrape.clone(),
-            self_write,
-        );
+        // 自动扫描的间隔从库里读（没有行 = 关闭）。线程不在这里起 —— 只有 serve 起。
+        let auto_scan = Arc::new(AutoScan::load(&db));
         AppState {
             db,
             config,
             library,
             jobs: Arc::new(JobRegistry::new()),
-            scrape: Arc::new(BatchRunner::new(Arc::new(scrape_service))),
+            scrape: Arc::new(ScrapeSlot::new(runner)),
             tag_edit,
-            plugin_report,
+            plugins: Arc::new(Mutex::new(registry)),
+            self_write,
+            auto_scan,
+            roots_from_db: Arc::new(AtomicBool::new(roots_source == RootsSource::Database)),
+        }
+    }
+
+    /// 生效库根的来源（给界面说人话用）。
+    pub fn roots_source(&self) -> RootsSource {
+        if self.roots_from_db.load(Ordering::Relaxed) {
+            RootsSource::Database
+        } else {
+            RootsSource::ConfigSeed
+        }
+    }
+
+    /// 换掉生效的库根（**只换内存**；落库由 [`crate::server::library_roots::save`] 先做）。
+    pub fn set_roots(&self, roots: Vec<String>) {
+        self.library.set_roots(roots);
+        self.roots_from_db.store(true, Ordering::Relaxed);
+    }
+
+    /// 当前生效的刮削执行器（插件开关 / 重载会换掉它）。
+    pub fn scrape_runner(&self) -> Arc<BatchRunner> {
+        self.scrape.runner()
+    }
+
+    /// 换掉刮削执行器（由 [`crate::server::plugins`] 在开关变更 / 重载后调用）。
+    pub fn replace_runner(&self, runner: Arc<BatchRunner>) {
+        self.scrape.replace(runner);
+    }
+
+    /// 当前插件注册表的副本（含加载报告）。
+    pub fn plugin_registry(&self) -> PluginRegistry {
+        match self.plugins.lock() {
+            Ok(guard) => guard.clone(),
+            Err(poisoned) => poisoned.into_inner().clone(),
+        }
+    }
+
+    /// 换掉插件注册表（重载时先落快照、再重建执行器，见 `plugins::reload`）。
+    pub fn replace_plugin_registry(&self, registry: PluginRegistry) {
+        match self.plugins.lock() {
+            Ok(mut guard) => *guard = registry,
+            Err(poisoned) => *poisoned.into_inner() = registry,
         }
     }
 
@@ -125,54 +233,5 @@ impl AppState {
         conn.query_row("SELECT 1", [], |row| row.get::<_, i64>(0))
             .map_err(|e| e.to_string())?;
         Ok(())
-    }
-}
-
-/// 扫插件目录、组装注册表，并把加载报告打到 stderr。
-///
-/// 打日志不是可选装饰：目录不存在、插件全被跳过、kind 不是 scraper……这些都不会让
-/// 启动失败；不显式打出来，「刮削为什么没工作」就会变成排查噩梦。
-fn load_plugin_registry(config: &Config) -> PluginRegistry {
-    let dir = PathBuf::from(&config.plugins.dir);
-    let work_root = std::env::temp_dir().join(PLUGIN_WORK_ROOT);
-    let registry = PluginRegistry::load(&dir, config.plugins.sandbox_config(), work_root);
-    log_load_report(&dir, registry.report());
-    registry
-}
-
-/// 把加载报告写 stderr：加载了哪些、跳过了哪些及原因；一个都没加载到时给醒目警告。
-fn log_load_report(dir: &Path, report: &LoadReport) {
-    if report.loaded.is_empty() {
-        if dir.is_dir() {
-            crate::serverlog::warn(
-                "plugin",
-                format!(
-                    "插件目录「{}」里一个可用的刮削插件都没有，POST /api/scrape 会把所有歌标记为 failed。\
-                     请放入 scraper 单文件插件（可参考 plugins/examples/example.js），或改 plugins.dir / MR_PLUGINS_DIR。",
-                    dir.display()
-                ),
-            );
-        } else {
-            crate::serverlog::warn(
-                "plugin",
-                format!(
-                    "插件目录「{}」不存在，没有任何刮削插件，POST /api/scrape 会把所有歌标记为 failed。\
-                     请把插件放进去，或改 plugins.dir / MR_PLUGINS_DIR 指向正确目录。",
-                    dir.display()
-                ),
-            );
-        }
-    } else {
-        crate::serverlog::info(
-            "plugin",
-            format!(
-                "已加载 {} 个刮削插件（按文件名升序尝试、命中即停）：{}",
-                report.loaded.len(),
-                report.loaded.join(" / ")
-            ),
-        );
-    }
-    for (file, reason) in &report.skipped {
-        crate::serverlog::warn("plugin", format!("跳过「{file}」：{reason}"));
     }
 }

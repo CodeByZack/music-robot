@@ -79,6 +79,7 @@ use crate::db::repos::albums::{self, AlbumSummary};
 use crate::db::repos::songs::{self, SongFilter, SongSort};
 use crate::server::auth::{AdminUser, AuthUser};
 use crate::server::error::{ApiError, ApiResult};
+use crate::server::library_roots::{self, RootsError};
 use crate::server::state::AppState;
 
 /// 默认每页条数。
@@ -330,7 +331,7 @@ fn paginated_json(items: Vec<Value>, page: i64, page_size: i64, total: i64) -> V
 ///   "roots": [
 ///     { "path": "./fixtures", "resolved": "/abs/fixtures", "readable": true, "nested_in": null }
 ///   ],
-///   "roots_env": { "var": "MR_LIBRARY_ROOTS", "value": "./fixtures" },
+///   "roots_source": "config_seed",
 ///   "counts": {
 ///     "songs": 9, "deleted": 0, "albums": 3, "artists": 5,
 ///     "scrape": { "pending": 1, "processing": 0, "done": 3, "failed": 5 }
@@ -338,20 +339,22 @@ fn paginated_json(items: Vec<Value>, page: i64, page_size: i64, total: i64) -> V
 /// }
 /// ```
 ///
-/// ⚠️ **`roots_env` 是给界面说人话用的，不是装饰**：配置的优先级是
-/// **CLI > 环境变量 > config.json > 默认值**，而 `serve` 会先读 config.json
-/// 再 `apply_env()`。所以**只要环境变量在，改 config.json 就是无效的** ——
-/// 界面上必须把这件事说出来，否则用户改了文件、重启、什么都没变，还查不出原因。
-/// `value` 为 null = 环境变量没设（那才轮到 config.json / 默认值）。
-/// 这里只报「环境变量层在不在」，不假装能分辨 config.json 与默认值
-/// （那两层没留溯源信息，编一个出来就是假数据）。
+/// ⚠️ **`roots_source` 是给界面说人话用的，不是装饰**（2026-10-16 起）：
+/// 库根现在是**数据库权威** —— `server_settings` 里有就听数据库的，没有才用配置里的值
+/// （"首次种子"，见 [`crate::server::library_roots`]）。界面必须能分辨这两态：
+///
+/// * `"config_seed"` —— 还没在界面上改过，当前用的是配置里的值；
+/// * `"database"` —— 界面上改过了，**配置与环境变量都不再生效**。
+///
+/// 说不清这一点的后果是反向的旧陷阱：用户改了 `.env`、重启、什么都没变，还不知道为什么。
 pub async fn library_stats(
     State(state): State<AppState>,
     _admin: AdminUser,
 ) -> ApiResult<Json<Value>> {
-    // 库根：来自配置的**原始字符串**（`./fixtures` 这种相对路径照原样给，
-    // 同时给一份按 cwd 解析后的绝对路径 —— 两者都显示，用户才知道相对路径指到哪了）。
-    let raw_roots = state.config.storage.library_roots.clone();
+    // 库根：取**运行期**那一份（数据库权威）。原始字符串照原样给（`./fixtures` 这种
+    // 相对路径保留），同时给一份按 cwd 解析后的绝对路径 —— 两者都显示，用户才知道相对路径指到哪。
+    let raw_roots = state.library.roots_strings();
+    let roots_source = state.roots_source();
     // stat / canonicalize 都是阻塞调用，按 S14 铁律搬进 spawn_blocking。
     let roots = tokio::task::spawn_blocking(move || inspect_roots(&raw_roots))
         .await
@@ -370,7 +373,7 @@ pub async fn library_stats(
 
     Ok(Json(json!({
         "roots": roots,
-        "roots_env": roots_env_json(),
+        "roots_source": roots_source.as_str(),
         "counts": {
             "songs": songs_count,
             "deleted": deleted,
@@ -386,22 +389,69 @@ pub async fn library_stats(
     })))
 }
 
-/// 库根在进程环境里的覆盖情况（见 `library_stats` 的注释）。
+/// PUT /api/library/roots —— **换掉生效的库根**（全量，仅 admin）。
 ///
-/// 取值拆成 [`roots_env_json_with`] 是为了能单测 —— 环境变量是**进程全局**的，
-/// 在并行跑的测试里 `set_var` / `remove_var` 会互相串台，所以把「查到的值」
-/// 当参数传进来，只留一行读取；那一行由
-/// `roots_env_json_reads_the_real_process_environment` 单独覆盖。
-fn roots_env_json() -> Value {
-    roots_env_json_with(std::env::var(crate::config::LIBRARY_ROOTS_ENV).ok())
+/// 语义见 [`crate::server::library_roots`]：写进数据库之后就**数据库权威**，
+/// 环境变量 / config.json 退化成"首次种子"。
+///
+/// 请求体 `{ "roots": ["/a", "/b"] }` —— **全量**而不是增量：增量（add / remove 两条指令）
+/// 要处理"删的是哪一条"的歧义，而库根本来就是个小列表，让界面把整份发上来最不容易错。
+/// 空列表会被拒（至少要有一个根）。
+///
+/// 校验 → 落库 → 换内存 → 重新检查一遍返回：一个请求就能让界面刷新整页。
+pub async fn put_roots(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let paths = parse_roots_body(&body)?;
+    // fs::metadata + 落库都是阻塞调用，按 S14 铁律搬进 spawn_blocking。
+    let roots = tokio::task::spawn_blocking(move || -> Result<Vec<String>, RootsError> {
+        let roots = library_roots::validate(&paths)?;
+        library_roots::save(&state.db, &roots)?;
+        // ⚠️ 顺序：**先落库、再换内存**。反过来的话，落库失败会留下"内存变了、库里没变"
+        // 的假象，重启就回退 —— 那正是本项目最讨厌的"看着成功了"。
+        state.set_roots(roots.clone());
+        Ok(roots)
+    })
+    .await
+    .map_err(|join| ApiError::internal(format!("库根更新任务异常退出：{join}")))?
+    .map_err(map_roots_error)?;
+
+    let inspected = tokio::task::spawn_blocking(move || inspect_roots(&roots))
+        .await
+        .map_err(|join| ApiError::internal(format!("库根检查任务异常退出：{join}")))?;
+    Ok(Json(json!({
+        "roots": inspected,
+        "roots_source": "database",
+    })))
 }
 
-/// [`roots_env_json`] 的实际实现：`value` = 环境变量当前值（没设就是 None）。
-fn roots_env_json_with(value: Option<String>) -> Value {
-    json!({
-        "var": crate::config::LIBRARY_ROOTS_ENV,
-        "value": value,
-    })
+/// 解析 `PUT /api/library/roots` 的请求体。
+fn parse_roots_body(body: &Value) -> Result<Vec<String>, ApiError> {
+    let arr = body
+        .get("roots")
+        .and_then(Value::as_array)
+        .ok_or_else(|| ApiError::bad_request("请求体必须是 {\"roots\": [\"路径\", ...]}"))?;
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let s = item
+            .as_str()
+            .ok_or_else(|| ApiError::bad_request("roots 里的每一项都必须是字符串"))?;
+        out.push(s.to_string());
+    }
+    Ok(out)
+}
+
+/// 库根错误 → API 错误。
+///
+/// 「路径不合法」是**用户输入问题**（400，把原因说清楚）；
+/// 「读写数据库失败」是**服务端问题**（500，细节只进日志）。
+fn map_roots_error(e: RootsError) -> ApiError {
+    match e {
+        RootsError::Invalid(m) => ApiError::bad_request(m),
+        RootsError::Database(m) => ApiError::internal(m),
+    }
 }
 
 /// 检查每个库根：能不能读、解析到哪个绝对路径、有没有与另一个根嵌套。
@@ -1885,15 +1935,14 @@ mod tests {
             .sum::<i64>();
         assert_eq!(sum, counts["songs"].as_i64().expect("整数"));
 
-        // 环境变量那一层：这里**只验形状**，不验具体值 —— 进程环境是全局的，
-        // 另一个测试（下面那条）会临时设置这个变量，两边抢同一格会 flake。
-        // 「真读到环境变量」由那条测试单独钉住。
-        assert_eq!(body["roots_env"]["var"], crate::config::LIBRARY_ROOTS_ENV);
+        // 库根来源那一层。取值必须是两个稳定字面量之一（前端按它判分支）；
+        // 这条测试**没往库里写过库根**，所以应当报「来自配置」那一态。
+        let source = body["roots_source"].as_str().expect("roots_source 应是字符串");
         assert!(
-            body["roots_env"]["value"].is_null() || body["roots_env"]["value"].is_string(),
-            "value 只能是字符串或 null：{}",
-            body["roots_env"]
+            source == "database" || source == "config_seed",
+            "roots_source 取值必须稳定：{source}"
         );
+        assert_eq!(source, "config_seed", "没写过库 → 应报「来自配置」");
 
         // 普通用户拿不到（响应里有服务器绝对路径）
         let user = issue_token_with_role(&state, Role::User);
@@ -1955,49 +2004,61 @@ mod tests {
         );
     }
 
-    /// `roots_env` 必须**如实**报环境变量：设了要给出值，没设才是 null。
-    ///
-    /// 这一层是界面文案的依据 —— 「环境变量在的话，改 config.json 没用」。
-    /// 如果它无脑吐 null（或反过来无脑说「设了」），界面就会把用户往错的方向指。
+    /// `RootsSource` 进 JSON 的取值必须稳定 —— 前端按字面量判分支，改一个字就静默走错。
     #[test]
-    fn roots_env_json_reports_the_value_verbatim() {
-        let unset = roots_env_json_with(None);
-        assert_eq!(unset["var"], crate::config::LIBRARY_ROOTS_ENV);
-        assert!(unset["value"].is_null(), "没设就是 null");
-
-        let set = roots_env_json_with(Some("/a:/b".to_string()));
-        assert_eq!(set["var"], crate::config::LIBRARY_ROOTS_ENV);
-        assert_eq!(set["value"], "/a:/b", "设了要原样报出来");
+    fn roots_source_wire_values_are_stable() {
+        assert_eq!(
+            crate::server::library_roots::RootsSource::Database.as_str(),
+            "database"
+        );
+        assert_eq!(
+            crate::server::library_roots::RootsSource::ConfigSeed.as_str(),
+            "config_seed"
+        );
     }
 
-    /// `roots_env_json()` 真的去读了进程环境（**唯一**碰真环境变量的测试）。
+    /// `library_roots::validate`：提交上来的路径必须**每一条都存在且是目录**。
     ///
-    /// 为什么必须有这一条：上面那条注入值只能证明「JSON 拼得对」，证明不了
-    /// 「有没有真去读」。把读取那行改成无脑 `None`（最省事的偷懒写法）时，
-    /// 上面那条照样绿，只有这条会红。
-    ///
-    /// 为什么不在接口测试里断言：环境变量是进程全局的，而 `cargo test` 默认
-    /// 多线程 —— 设置它期间别的测试读到的值会跟着变。所以接口测试那边只验形状
-    /// （字符串或 null），不断言「当前没设」；真读取只在这条里验，并恢复现场。
+    /// 为什么这条值得单独钉：它把「路径写错」从一个**静默失效**（那一根什么都不扫，界面
+    /// 上只是"没歌"）变成一次**当场 400**。`FileStorage` 现在会跳过坏根，所以没有
+    /// 这层校验的话，用户只会看到一个空曲库而查不出原因。
     #[test]
-    fn roots_env_json_reads_the_real_process_environment() {
-        let key = crate::config::LIBRARY_ROOTS_ENV;
-        let saved = std::env::var(key).ok();
+    fn validate_roots_rejects_bad_paths_and_keeps_good_ones() {
+        let dir = std::env::temp_dir().join(format!("mr-roots-validate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("建临时目录");
+        let good = dir.display().to_string();
 
-        std::env::set_var(key, "/probe:/roots");
+        // 存在的目录 → 原样收下
         assert_eq!(
-            roots_env_json()["value"],
-            "/probe:/roots",
-            "设了环境变量却没读出来 —— 探针没接上"
+            crate::server::library_roots::validate(&[good.clone()]).expect("真目录应通过"),
+            vec![good.clone()]
+        );
+        // 空白项被丢掉，剩下那个好的仍然过
+        assert_eq!(
+            crate::server::library_roots::validate(&["   ".to_string(), good.clone()])
+                .expect("空白项应被丢掉而不是报错"),
+            vec![good.clone()]
+        );
+        // 空列表 / 全空白 → 拒（至少要有一个根）
+        assert!(crate::server::library_roots::validate(&[]).is_err(), "空列表必须拒");
+        assert!(
+            crate::server::library_roots::validate(&["  ".to_string()]).is_err(),
+            "全空白必须拒"
+        );
+        // 不存在的路径 → 拒
+        let missing = dir.join("nope").display().to_string();
+        assert!(
+            crate::server::library_roots::validate(&[missing]).is_err(),
+            "不存在的根必须拒（否则那一根静默地什么都不扫）"
+        );
+        // 是文件、不是目录 → 拒
+        let file = dir.join("a.txt");
+        std::fs::write(&file, b"x").expect("写文件");
+        assert!(
+            crate::server::library_roots::validate(&[file.display().to_string()]).is_err(),
+            "文件不能当库根"
         );
 
-        std::env::remove_var(key);
-        assert!(roots_env_json()["value"].is_null(), "移掉之后应报 null");
-
-        // 恢复现场：万一外部本来就设着，别让后面的测试看到被改过的世界
-        match saved {
-            Some(value) => std::env::set_var(key, value),
-            None => std::env::remove_var(key),
-        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -377,8 +377,8 @@ pub async fn query_scrape(
     Path(raw_id): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let id = parse_id(&raw_id)?;
-    // `state.scrape` 是 BatchRunner，真正的服务在它里面（两者共享同一个插件池）。
-    let runner = std::sync::Arc::clone(&state.scrape);
+    // 取当前生效的执行器（插件开关 / 重载会换掉它，两者共享同一份插件池）。
+    let runner = state.scrape_runner();
     // 插件调用是同步阻塞的（子进程 + 网络，可能几十秒），必须挪出 reactor。
     let query = tokio::task::spawn_blocking(move || runner.service().query_song(id))
         .await
@@ -483,10 +483,10 @@ pub async fn file_cover(
         return Err(ApiError::not_found("请求的歌曲不存在"));
     };
 
-    let config = std::sync::Arc::clone(&state.config);
+    let roots = state.library.roots_strings();
     let path = song.file_path;
     let extracted = tokio::task::spawn_blocking(move || {
-        super::cover::extract_from_file(&config, &path)
+        super::cover::extract_from_file(&roots, &path)
     })
     .await
     .map_err(|join| ApiError::internal(format!("封面提取任务异常退出：{join}")))??;

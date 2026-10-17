@@ -205,7 +205,7 @@ curl -X POST localhost:8080/api/auth/register -H 'content-type: application/json
 | ↳ 刮削队列 | `POST /api/scrape` body 可选：不给 = pending 队列；`{"mode":"failed"}` = 重刮失败项；`{"song_ids":[1,2]}` = 只听点名的（**已 done 的也能重刮**） |
 | 音频 | `GET /api/stream/{id}`（Range · `?format=mp3` 转码）· `GET /api/songs/{id}/cover` |
 | 歌单 | `/api/playlists` · `/{id}` · `/{id}/items` · `/{id}/items/{song_id}`（8 个操作） |
-| 播放周边 | `/api/history` · `/api/favorites` · `/api/favorites/{song_id}` · `/api/settings`（7 个操作） |
+| 播放周边 | `/api/history` · `/api/favorites` · `/api/favorites/{song_id}`（5 个操作） |
 | 点歌 | `POST\|GET /api/requests` · `PATCH /api/requests/{id}` · `POST /api/requests/{id}/fetch｜link` |
 
 ---

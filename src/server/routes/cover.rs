@@ -53,7 +53,6 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 
 use crate::audio::cover::{self, CoverError, CoverImage};
-use crate::config::Config;
 use crate::db::repos::{albums, songs};
 use crate::server::auth::AuthUser;
 use crate::server::error::{ApiError, ApiResult};
@@ -126,9 +125,9 @@ async fn cover_inner(state: AppState, raw_id: String) -> ApiResult<Response> {
     }
 
     // ── 第 2 步：回退到文件内嵌封面（为什么必须有这一步见 crate::audio::cover）──
-    let config = Arc::clone(&state.config);
+    let roots = state.library.roots_strings();
     let file_path = song.file_path;
-    let extracted = tokio::task::spawn_blocking(move || extract_from_file(&config, &file_path))
+    let extracted = tokio::task::spawn_blocking(move || extract_from_file(&roots, &file_path))
         .await
         .map_err(|join| ApiError::internal(format!("封面提取任务异常退出：{join}")))??;
     let Some(image) = extracted else {
@@ -164,11 +163,10 @@ async fn cover_inner(state: AppState, raw_id: String) -> ApiResult<Response> {
 ///
 /// `pub(crate)`：标签编辑页需要一个**只看文件内嵌封面**的入口
 /// （本模块的 `cover_inner` 会优先返回专辑表里那张，对编辑器是误导）。
-pub(crate) fn extract_from_file(config: &Config, file_path: &str) -> ApiResult<Option<CoverImage>> {
-    // 每次请求从配置构造一次 FileStorage：它内部对每个库根做一次 canonicalize
-    // （fail-closed，见 storage.rs）。封面是低频请求，这点开销可以忽略，换来的是
-    // 不必给 AppState 加状态、也不会缓存住一份过期的库根快照。
-    let storage = FileStorage::from_config(&config.storage).map_err(map_storage_error)?;
+pub(crate) fn extract_from_file(roots: &[String], file_path: &str) -> ApiResult<Option<CoverImage>> {
+    // 每请求构造一次 FileStorage：不可用的根会被跳过（见 storage.rs::FileStorage::new）。
+    // 库根由调用方从**运行期**那一份取（数据库权威，见 crate::server::library_roots）。
+    let storage = FileStorage::new(roots).map_err(map_storage_error)?;
     let path = StoragePath::abs(file_path);
     let stat = storage.stat(&path).map_err(map_storage_error)?;
     if !stat.is_file {
@@ -319,7 +317,7 @@ mod tests {
             let mut guard = pool.acquire().expect("借连接");
             migrations::apply(&mut guard).expect("应用迁移");
         }
-        let mut config = Config::defaults();
+        let mut config = crate::config::Config::defaults();
         config.server.jwt_secret = SECRET.to_string();
         config.storage.library_roots = vec![root.to_string_lossy().into_owned()];
         (AppState::new(Arc::new(pool), Arc::new(config)), temp)

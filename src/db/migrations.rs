@@ -178,6 +178,16 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "songs_timed_lyrics",
         sql: MIGRATION_4_SONGS_TIMED_LYRICS,
     },
+    Migration {
+        version: 5,
+        name: "server_settings",
+        sql: MIGRATION_5_SERVER_SETTINGS,
+    },
+    Migration {
+        version: 6,
+        name: "drop_user_settings",
+        sql: MIGRATION_6_DROP_USER_SETTINGS,
+    },
 ];
 
 /// 第 1 版迁移：画布 ⑨ 的 10 张表 + 索引。
@@ -382,6 +392,39 @@ const MIGRATION_4_SONGS_TIMED_LYRICS: &str = r#"
 ALTER TABLE songs ADD COLUMN timed_lyrics TEXT;
 "#;
 
+/// 第 5 版迁移：服务端**全局**设置表（与 `user_settings` 不是一回事）。
+///
+/// 为什么必须另开一张表：`user_settings` 的主键是 `(user_id, key)`，它天然表达
+/// 「某人自己的偏好」（断点续播 / 音量）。而自动扫描间隔、插件开关这类东西是
+/// **整台服务只有一份**的运维设置，硬塞进用户维度只有两种结果：要么挂在某个
+/// 用户名下（换管理员就丢），要么复制成 N 份互相打架。
+///
+/// `value` 一律是 TEXT：现在存的是「分钟数」和「插件文件名」两种，读取方各自解析
+/// 并校验（见 [`crate::server::auto_scan`] 与 [`crate::server::plugins`]），
+/// 不在这一层加类型列 —— 加了两条 key 就得跟着改表。
+const MIGRATION_5_SERVER_SETTINGS: &str = r#"
+CREATE TABLE server_settings (
+    key        TEXT PRIMARY KEY,
+    value      TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+"#;
+
+/// 第 6 版迁移：**删掉 `user_settings` 表**。
+///
+/// 它此前只有一个用途 —— 断点续播（`resume:{song_id}` = 播放到第几毫秒）。2026-10-16
+/// 用户判定「歌曲从中间放没意义」，那条链路前后端一起删了，这张表从此**没有任何读者**
+/// （实测：库里那 5 行全是 `resume:*`）。
+///
+/// 用 `IF EXISTS`：全新库走完 v1 会建它、v6 再删掉，保留幂等更安全 —— 万一有人在
+/// 别处手工删过表，这里不该因此炸掉整个升级。
+///
+/// ⚠️ **不可逆**：表连同里面的行一起没了。但那批数据的语义就是"播放位置"，功能已删，
+/// 没有保留价值。
+const MIGRATION_6_DROP_USER_SETTINGS: &str = r#"
+DROP TABLE IF EXISTS user_settings;
+"#;
+
 /// 校验迁移列表：版本号必须 >= 1 且严格递增。
 ///
 /// [`apply`] 会在动数据库之前先调用它，所以坏的迁移列表永远跑不到 DDL。
@@ -515,8 +558,8 @@ mod tests {
     use crate::db::pool::{DbPool, TempDb};
     use rusqlite::Connection;
 
-    /// 画布 ⑨ 要求的 10 张表
-    const CANVAS_TABLES: [&str; 10] = [
+    /// 画布 ⑨ 要求的 10 张表，减去 2026-10-16 删掉的 `user_settings`（见 v6 迁移）。
+    const CANVAS_TABLES: [&str; 9] = [
         "users",
         "albums",
         "songs",
@@ -524,7 +567,6 @@ mod tests {
         "playlist_items",
         "favorites",
         "play_history",
-        "user_settings",
         "song_requests",
         "request_votes",
     ];

@@ -320,18 +320,6 @@ pub struct PlayHistory {
     pub duration_listened_ms: Option<i64>,
 }
 
-/// 用户设置，对应 user_settings 表。
-///
-/// 复合主键 (user_id, key)。断点续播 position_ms、音量、播放模式都放这里。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UserSetting {
-    /// 用户
-    pub user_id: i64,
-    /// 设置项
-    pub key: String,
-    /// 设置值
-    pub value: Option<String>,
-}
 
 /// 点歌请求，对应 song_requests 表。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -514,11 +502,6 @@ mod tests {
             played_at: 0,
             duration_listened_ms: Some(30_000),
         };
-        let setting = UserSetting {
-            user_id: user.id,
-            key: "position_ms".to_string(),
-            value: Some("12345".to_string()),
-        };
         let request = SongRequest {
             id: 1,
             user_id: user.id,
@@ -546,7 +529,6 @@ mod tests {
         assert_eq!(item.position, 1);
         assert_eq!(favorite.song_id, song.id);
         assert_eq!(history.duration_listened_ms, Some(30_000));
-        assert_eq!(setting.key, "position_ms");
         assert_eq!(request.status, RequestStatus::Pending);
         assert_eq!(vote.request_id, request.id);
     }

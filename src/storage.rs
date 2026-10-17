@@ -237,8 +237,18 @@ impl FileStorage {
     /// 从库根字符串构造。
     ///
     /// · 空列表 → StorageError::EmptyRoots；
-    /// · 任一根不存在/不是目录 → StorageError::RootMissing 或对应错误（fail-closed，
-    ///   理由见模块文档）。
+    /// · **某个根不存在 / 不是目录 → 跳过它**；一个可用的都不剩才报 EmptyRoots。
+    ///
+    /// 为什么不是 fail-closed（2026-10-16 改）：本函数**每个请求都会跑一次**
+    /// （播放 / 封面各自构造），任一根不在就整份失败 → 外接盘没挂上会让**整个库**
+    /// 的播放与封面全部 500，而不只是那一根。扫描那条路本来就是「坏根记进
+    /// `root_errors`、其余照扫」，这里跟它对齐。
+    ///
+    /// 跳过**不会**让任何文件「意外变得可访问」：被跳过的根不产生沙箱，它下面的路径
+    /// 会落到 `OutsideAnyRoot`（404）。
+    ///
+    /// ⚠️ 这里**故意不打日志** —— 每请求构造一次，打日志会把 server.log 刷爆。
+    /// 「哪根读不到」由 `GET /api/library/stats` 的 `readable` 字段负责说。
     pub fn new(roots: &[String]) -> Result<FileStorage, StorageError> {
         if roots.is_empty() {
             return Err(StorageError::EmptyRoots);
@@ -246,13 +256,12 @@ impl FileStorage {
         let mut out = Vec::with_capacity(roots.len());
         for r in roots {
             let pb = PathBuf::from(r);
-            match PathSandbox::new(&pb) {
-                Ok(sandbox) => out.push(sandbox),
-                Err(FsError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
-                    return Err(StorageError::RootMissing { path: pb });
-                }
-                Err(e) => return Err(StorageError::from(e)),
+            if let Ok(sandbox) = PathSandbox::new(&pb) {
+                out.push(sandbox);
             }
+        }
+        if out.is_empty() {
+            return Err(StorageError::EmptyRoots);
         }
         Ok(FileStorage { roots: out })
     }
@@ -807,15 +816,20 @@ mod tests {
         assert!(matches!(err, StorageError::EmptyRoots), "实际错误：{err:?}");
     }
 
+    /// 2026-10-16 改语义：缺根**跳过**，不再整份拒绝（见 FileStorage::new）。
+    /// 只缺一个时，剩下的根照常可用；全缺才 EmptyRoots。
     #[test]
-    fn missing_root_is_rejected() {
+    fn missing_root_is_skipped_not_fatal() {
         let base = tmp_root("missing-root");
-        let roots = vec![base.join("nope").to_string_lossy().into_owned()];
-        let err = FileStorage::new(&roots).unwrap_err();
-        assert!(
-            matches!(err, StorageError::RootMissing { .. }),
-            "实际错误：{err:?}"
-        );
+        let missing = base.join("nope").to_string_lossy().into_owned();
+        // 全缺 → EmptyRoots
+        let err = FileStorage::new(&[missing.clone()]).unwrap_err();
+        assert!(matches!(err, StorageError::EmptyRoots), "实际错误：{err:?}");
+        // 缺一个 + 有一个好的 → 好的那个照常可用，坏根只是被跳过
+        let s = FileStorage::new(&[missing, base.to_string_lossy().into_owned()])
+            .expect("有一个可用根就不该整份失败");
+        assert_eq!(s.roots().len(), 1, "坏根应被跳过");
+        assert_eq!(s.roots()[0].to_string_lossy(), base.to_string_lossy());
     }
 
     #[test]

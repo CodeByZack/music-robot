@@ -844,7 +844,7 @@ fn env_string(
 ///
 /// ⚠️ **Windows 上不能按 `:` 拆** —— 盘符本身就是 `C:`，`C:\Music;D:\Songs` 会被切成
 /// `["C", "\Music;D", "\Songs"]`，路径全废。所以 Windows 只认 `,`。
-fn split_roots(raw: &str) -> Vec<String> {
+pub(crate) fn split_roots(raw: &str) -> Vec<String> {
     let seps: &[char] = if cfg!(windows) { &[','] } else { &[':', ','] };
     raw.split(seps)
         .map(str::trim)

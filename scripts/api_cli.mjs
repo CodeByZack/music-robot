@@ -545,14 +545,6 @@ async function actFavorites() {
   await call('GET', '/api/favorites', null, null, 200);
 }
 
-async function actSettings() {
-  if (!needLogin()) return;
-  await call('GET', '/api/settings', null, null, 200);
-  const key = await ask('再写一个键（留空跳过）', '');
-  if (!key) return;
-  const val = await ask('值（写 null 即删除该键）', '42000');
-  await call('PUT', '/api/settings', { [key]: val === 'null' ? null : val }, null, 200);
-}
 
 async function actRequestSubmit() {
   if (!needLogin()) return;
@@ -631,7 +623,6 @@ const TREE = [
     children: [
       { label: '播放历史（可顺带记录）', run: actHistory },
       { label: '收藏', run: actFavorites },
-      { label: '设置 / 断点续播', run: actSettings },
     ],
   },
   {
