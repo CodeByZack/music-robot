@@ -240,6 +240,11 @@ pub struct LibraryService {
     /// [`crate::server::library_roots`]）：`scan` 开始时就取一份快照，
     /// 跑到一半改了根也不影响本轮 —— 旧快照跑完自然释放，与 `ScrapeSlot` 同一个口径。
     roots: RwLock<Vec<PathBuf>>,
+    /// 封面缓存目录。`None` = 不落盘（单测里直接构造服务时就是这种）。
+    ///
+    /// 扫描时把每首歌的内嵌封面抽出来写 `<dir>/<song_id>.img`，
+    /// 之后 `GET /cover` 直接读这个小文件，不必再解析音频。
+    cover_dir: RwLock<Option<PathBuf>>,
 }
 
 /// 裁两侧空白、丢掉空白项、转 `PathBuf`。
@@ -258,7 +263,11 @@ impl LibraryService {
     /// 用库根字符串构造（与 config 的 storage.library_roots 同形）。
     /// 空白项会被丢掉；一个都不剩时 scan 返回 LibraryError::NoRoots。
     pub fn new(pool: Arc<DbPool>, roots: Vec<String>) -> LibraryService {
-        LibraryService { pool, roots: RwLock::new(normalize_roots(roots)) }
+        LibraryService {
+            pool,
+            roots: RwLock::new(normalize_roots(roots)),
+            cover_dir: RwLock::new(None),
+        }
     }
 
     /// 从 storage 配置段构造。
@@ -284,6 +293,22 @@ impl LibraryService {
         }
     }
 
+    /// 设置封面缓存目录（启动时由 `AppState::new` 调一次）。
+    pub fn set_cover_dir(&self, dir: PathBuf) {
+        match self.cover_dir.write() {
+            Ok(mut g) => *g = Some(dir),
+            Err(p) => *p.into_inner() = Some(dir),
+        }
+    }
+
+    /// 生效的封面缓存目录（快照）。
+    fn cover_dir(&self) -> Option<PathBuf> {
+        match self.cover_dir.read() {
+            Ok(g) => g.clone(),
+            Err(p) => p.into_inner().clone(),
+        }
+    }
+
     /// 生效的库根，**字符串形态**（给要 `&[String]` 的构造器用，如 `FileStorage::new`）。
     pub fn roots_strings(&self) -> Vec<String> {
         self.roots().into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
@@ -300,6 +325,7 @@ impl LibraryService {
             return Err(LibraryError::NoRoots);
         }
 
+        let cover_dir = self.cover_dir();
         let mut conn = self.pool.acquire()?;
         let mut report = ScanReport::default();
         // 收集「本轮不可信」的理由：只要非空，整轮不碰标记删除
@@ -320,7 +346,7 @@ impl LibraryService {
 
             for path in walker.by_ref() {
                 report.files_seen += 1;
-                match apply_file(&mut conn, &path) {
+                match apply_file(&mut conn, &path, cover_dir.as_deref()) {
                     Ok(FileOutcome::Added { hash_missing }) => {
                         report.added += 1;
                         record_hash_issue(&mut report, &path, hash_missing);
@@ -450,7 +476,11 @@ impl StepFailure {
 /// 处理一个磁盘上的音频文件。
 ///
 /// 无论哪条分支，只要写库就是「upsert 专辑 + 写 songs」同一个事务。
-fn apply_file(conn: &mut Connection, path: &Path) -> Result<FileOutcome, StepFailure> {
+fn apply_file(
+    conn: &mut Connection,
+    path: &Path,
+    cover_dir: Option<&Path>,
+) -> Result<FileOutcome, StepFailure> {
     let metadata = std::fs::metadata(path)
         .map_err(|e| StepFailure::Io(format!("读取文件元信息失败：{e}")))?;
     if !metadata.is_file() {
@@ -525,14 +555,27 @@ fn apply_file(conn: &mut Connection, path: &Path) -> Result<FileOutcome, StepFai
                 audio_hash,
             );
             songs::insert(&tx, &song).map_err(repo_failure)?;
+            let new_id = tx.last_insert_rowid();
             tx.commit()
                 .map_err(|e| StepFailure::Db(format!("提交事务失败：{e}")))?;
+            cache_cover(cover_dir, new_id, &meta);
             Ok(FileOutcome::Added { hash_missing })
         }
         // 已存在（含软删行）→ 看 mtime / size 决定重读还是跳过
         Some(row) => {
             let unchanged = row.file_size == Some(file_size) && row.file_mtime == file_mtime;
             if unchanged && row.deleted_at.is_none() {
+                // 文件没变 → 不重读标签。但封面缓存可能不存在（第一次跑这个版本、
+                // 或缓存目录被清过），缺了就得补抽一次 —— 否则"跳过"会让缓存永远是空的。
+                // 只在**缓存缺失**时才多读一次文件，正常路径仍然是一次 stat 就跳过。
+                if let Some(dir) = cover_dir {
+                    let target = dir.join(format!("{}.img", row.id));
+                    if !target.exists() {
+                        if let Ok(meta) = read_metadata(path) {
+                            cache_cover(cover_dir, row.id, &meta);
+                        }
+                    }
+                }
                 return Ok(FileOutcome::Skipped);
             }
             let meta = read_metadata(path)?;
@@ -560,6 +603,7 @@ fn apply_file(conn: &mut Connection, path: &Path) -> Result<FileOutcome, StepFai
             }
             tx.commit()
                 .map_err(|e| StepFailure::Db(format!("提交事务失败：{e}")))?;
+            cache_cover(cover_dir, row.id, &meta);
 
             if unchanged {
                 Ok(FileOutcome::Restored { hash_missing })
@@ -569,6 +613,24 @@ fn apply_file(conn: &mut Connection, path: &Path) -> Result<FileOutcome, StepFai
                     hash_missing,
                 })
             }
+        }
+    }
+}
+
+/// 把这首歌的内嵌封面抽出来写进缓存目录（没有封面就删掉旧缓存）。
+///
+/// 写失败**只忽略**：封面缓存是优化，不能因为它让整首歌入库失败。
+fn cache_cover(cover_dir: Option<&Path>, song_id: i64, meta: &AudioMetadata) {
+    let Some(dir) = cover_dir else { return };
+    let target = dir.join(format!("{song_id}.img"));
+    match meta.pictures.first().filter(|p| !p.data.is_empty()) {
+        Some(pic) => {
+            let _ = std::fs::create_dir_all(dir);
+            let _ = std::fs::write(&target, &pic.data);
+        }
+        // 文件里没有封面 → 把上一轮留下的旧缓存删掉，否则它会一直说谎。
+        None => {
+            let _ = std::fs::remove_file(&target);
         }
     }
 }
@@ -2089,7 +2151,7 @@ mod tests {
         copy_fixture(FIXTURE_A, &real);
         {
             let mut conn = env.pool.acquire().expect("借连接");
-            let outcome = apply_file(&mut conn, &real).expect("真实音频必须入库");
+            let outcome = apply_file(&mut conn, &real, None).expect("真实音频必须入库");
             assert!(
                 matches!(outcome, FileOutcome::Added { hash_missing: None }),
                 "NULL 哈希的行不该成为判重候选，实际 {outcome:?}"
@@ -2104,7 +2166,7 @@ mod tests {
         assert!(hash.is_none() && reason.is_some(), "前置条件：这个扩展名算不出哈希");
         {
             let mut conn = env.pool.acquire().expect("借连接");
-            let outcome = apply_file(&mut conn, &weird).expect("无哈希文件也必须入库");
+            let outcome = apply_file(&mut conn, &weird, None).expect("无哈希文件也必须入库");
             match outcome {
                 FileOutcome::Added { hash_missing: Some(_) } => {}
                 other => panic!("无哈希时应当照常插入并记下原因，实际 {other:?}"),

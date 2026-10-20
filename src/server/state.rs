@@ -141,6 +141,9 @@ impl AppState {
         };
         library_roots::warn_if_env_ignored(roots_source);
         let library = Arc::new(LibraryService::new(Arc::clone(&db), roots));
+        // 扫描时把每首歌的内嵌封面抽出来落盘（`<cover_dir>/<song_id>.img`），
+        // 之后 `/api/songs/{id}/cover` 直接读小文件，不必再解析音频。
+        library.set_cover_dir(std::path::PathBuf::from(&config.audio.cover_dir));
         // 自写抑制窗口与 watcher 段共用同一个配置项，避免两处各写一套默认值。
         let self_write = Arc::new(SelfWriteRegistry::new(Duration::from_millis(
             config.watcher.self_write_suppress_ms,

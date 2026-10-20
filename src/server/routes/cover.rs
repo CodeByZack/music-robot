@@ -108,10 +108,59 @@ async fn cover_inner(state: AppState, raw_id: String) -> ApiResult<Response> {
         return Err(ApiError::not_found("请求的歌曲不存在"));
     };
 
-    // 歌曲可能没挂专辑（单曲 / 扫描时没匹配上），那就直接走第 2 步。
+    // 歌曲可能没挂专辑（单曲 / 扫描时没匹配上），那就没有第 2 步可退。
     let album_id = song.album_id;
 
-    // ── 第 1 步：专辑表里现成的封面（刮削写过就有）────────────────────────
+    // ── 第 0 步：封面缓存文件（上次从文件里抽出来落盘的）──────────────────
+    //
+    // 为什么要有它：第 1 步每次都要解析音频文件，列表一屏几十首就是几十次文件 IO
+    // （15 MB 的 FLAC 也要读前几百 KB）。缓存把"抽封面"变成"读一个几十 KB 的小文件"。
+    // 目录来自 `audio.cover_dir`（默认 $MR_DATA_DIR/covers）。
+    let cache_path = std::path::Path::new(&state.config.audio.cover_dir).join(format!("{id}.img"));
+    let read_path = cache_path.clone();
+    let cached = tokio::task::spawn_blocking(move || std::fs::read(&read_path).ok())
+        .await
+        .ok()
+        .flatten();
+    if let Some(bytes) = cached {
+        match cover::from_stored(bytes, None) {
+            Ok(image) => return cover_response(image, CACHE_LONG),
+            // 缓存坏了（被外部改过 / 上次写了一半）：删掉当没有，下面会重建。
+            Err(_) => {
+                let _ = std::fs::remove_file(&cache_path);
+            }
+        }
+    }
+
+    // ── 第 1 步：**这首歌自己的内嵌封面**（用户 2026-10-19 定的优先级）──────
+    //
+    // 为什么改成文件优先：列表里每首歌应该显示"它自己"的封面。以前专辑表优先，
+    // 于是同一专辑下第一首被读到的歌，把封面"传染"给了整张专辑，换封面也不生效。
+    let roots = state.library.roots_strings();
+    let file_path = song.file_path;
+    let extracted = tokio::task::spawn_blocking(move || extract_from_file(&roots, &file_path))
+        .await
+        .map_err(|join| ApiError::internal(format!("封面提取任务异常退出：{join}")))??;
+    if let Some(image) = extracted {
+        // 落盘缓存。**写失败只忽略**：这次照样把图返回给用户，下次再来时重建；
+        // 缓存是优化，不能因为它写不进去就把一次正常的播图变成 500。
+        let write_path = cache_path.clone();
+        let bytes = image.data.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            if let Some(dir) = write_path.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(&write_path, &bytes);
+        })
+        .await;
+        return cover_response(image, CACHE_LONG);
+    }
+
+    // ── 第 2 步：退化到专辑封面（刮削往专辑表里写过才有）────────────────
+    //
+    // ⚠️ 这里**不再回填**。以前是"从文件抽到就顺手写进专辑表"，看起来省事，
+    // 实际后果是：谁先被看，谁的封面就成了整张专辑的封面 —— 而文件的封面
+    // 之后变了也不会更新它。专辑封面只该由刮削显式写入。
     if let Some(album_id) = album_id {
         let stored = run_db(Arc::clone(&state.db), move |conn| {
             Ok(albums::read_cover(conn, album_id)?)
@@ -124,35 +173,7 @@ async fn cover_inner(state: AppState, raw_id: String) -> ApiResult<Response> {
         }
     }
 
-    // ── 第 2 步：回退到文件内嵌封面（为什么必须有这一步见 crate::audio::cover）──
-    let roots = state.library.roots_strings();
-    let file_path = song.file_path;
-    let extracted = tokio::task::spawn_blocking(move || extract_from_file(&roots, &file_path))
-        .await
-        .map_err(|join| ApiError::internal(format!("封面提取任务异常退出：{join}")))??;
-    let Some(image) = extracted else {
-        return Err(ApiError::not_found("请求的封面不存在"));
-    };
-
-    // 顺手回填：下次同专辑直接命中第 1 步。回填失败只记日志，**绝不影响本次响应**
-    // —— 封面已经拿到手了，回填只是优化，不能让一次写库失败把 200 变成 500。
-    if let Some(album_id) = album_id {
-        let data = image.data.clone();
-        let mime = image.mime.clone();
-        let backfilled: ApiResult<()> = run_db(Arc::clone(&state.db), move |conn| {
-            albums::update_cover(conn, album_id, Some(&data), Some(&mime))?;
-            Ok(())
-        })
-        .await;
-        if let Err(error) = backfilled {
-            crate::serverlog::warn(
-                "cover",
-                format!("封面回填专辑 {album_id} 失败（不影响本次响应）：{error:?}"),
-            );
-        }
-    }
-
-    cover_response(image, CACHE_LONG)
+    Err(ApiError::not_found("请求的封面不存在"))
 }
 
 /// 同步的「从音频文件里取封面」：沙箱解析路径 → read_tags → 挑图 → 上限检查 → 定 MIME。
@@ -320,6 +341,9 @@ mod tests {
         let mut config = crate::config::Config::defaults();
         config.server.jwt_secret = SECRET.to_string();
         config.storage.library_roots = vec![root.to_string_lossy().into_owned()];
+        // 封面缓存目录**必须**跟着这个测试的临时根走：默认值是全局的
+        // `$MR_DATA_DIR/covers`，多个测试并行时歌曲 id 会撞车，A 的缓存被 B 读到。
+        config.audio.cover_dir = root.join("covers").to_string_lossy().into_owned();
         (AppState::new(Arc::new(pool), Arc::new(config)), temp)
     }
 
@@ -401,13 +425,6 @@ mod tests {
         conn.last_insert_rowid()
     }
 
-    /// 直接读专辑表里的封面，用来验证回填。
-    fn stored_cover(state: &AppState, album_id: i64) -> Option<(Vec<u8>, Option<String>)> {
-        let conn = state.db.acquire().expect("借连接");
-        albums::read_cover(&conn, album_id)
-            .expect("读专辑封面")
-            .map(|c| (c.data, c.mime))
-    }
 
     /// 从样本文件本身读出期望的 front cover 字节与 MIME（不是靠假设）。
     fn sample_front_cover(name: &str) -> (Vec<u8>, String) {
@@ -548,10 +565,13 @@ mod tests {
         let (state, temp) = test_state("s20-toolarge", &root);
         let token = issue_token(&state);
 
-        // 直接往专辑表塞一张比上限大 1 字节的假封面，走第 1 步。
+        // 直接往专辑表塞一张比上限大 1 字节的假封面，走**第 2 步**（专辑兜底）。
+        // ⚠️ 必须给一个"真实存在但没有内嵌封面"的文件：2026-10-19 起文件优先，
+        // 路径不存在的话第 1 步就先报错了，根本走不到专辑那条路。
         let oversized = vec![0u8; cover::MAX_COVER_BYTES + 1];
         let album_id = seed_album(&state, Some((oversized.as_slice(), "image/jpeg")));
-        let id = seed_song(&state, "/music/never-read.mp3", Some(album_id), false);
+        let path = copy_fixture(&root, WITHOUT_COVER, "toolarge.mp3");
+        let id = seed_song(&state, &path, Some(album_id), false);
 
         let (status, headers, body) =
             call(&state, &format!("/api/songs/{id}/cover"), Some(&token)).await;
@@ -580,44 +600,35 @@ mod tests {
 
     /// 库里 albums.cover_data 为空时：第一次请求能拿到封面，且请求之后被回填；
     /// 第二次请求走表里的数据（把磁盘文件删掉仍能返回同样的字节即证明）。
+    /// 封面优先级（2026-10-19 改的契约）：**文件内嵌优先**，文件没有才退化到专辑表。
+    ///
+    /// 旧契约是「专辑表优先 + 从文件回填」，后果是同专辑里第一个被读到的歌把封面
+    /// 传染给整张专辑，而且文件里的封面换了也不生效。
     #[tokio::test]
-    async fn fallback_backfills_the_album_table_and_the_second_request_uses_it() {
-        let root = temp_root("s20-backfill");
-        let (state, temp) = test_state("s20-backfill", &root);
+    async fn file_cover_beats_album_cover_and_album_is_the_fallback() {
+        let root = temp_root("s20-filefirst");
+        let (state, temp) = test_state("s20-filefirst", &root);
         let token = issue_token(&state);
-        let path = copy_fixture(&root, WITH_COVER, "backfill.mp3");
-        let album_id = seed_album(&state, None);
-        let id = seed_song(&state, &path, Some(album_id), false);
-        let uri = format!("/api/songs/{id}/cover");
 
-        let (expected_data, expected_mime) = sample_front_cover(WITH_COVER);
+        // 专辑表里放一张和文件里**明显不同**的封面
+        let album_bytes: Vec<u8> = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x11, 0x22, 0x33];
+        let album_id = seed_album(&state, Some((album_bytes.as_slice(), "image/jpeg")));
 
-        // 请求前：专辑表里确认为空（这就是画布标注的现状）
-        assert!(
-            stored_cover(&state, album_id).is_none(),
-            "初始必须是空封面，否则测不到回退"
-        );
-
-        let (status, _headers, body) = call(&state, &uri, Some(&token)).await;
+        // ① 文件里有封面 → 必须返回文件那张
+        let with = copy_fixture(&root, WITH_COVER, "file-first.mp3");
+        let (file_bytes, _mime) = sample_front_cover(WITH_COVER);
+        let id = seed_song(&state, &with, Some(album_id), false);
+        let (status, _h, body) = call(&state, &format!("/api/songs/{id}/cover"), Some(&token)).await;
         assert_eq!(status, StatusCode::OK);
-        assert_same_bytes(&body, &expected_data);
+        assert_same_bytes(&body, &file_bytes);
+        assert!(body != album_bytes, "文件有封面时绝不能返回专辑那张");
 
-        // 请求后：回填成功，字节与 MIME 都与文件里的一致
-        let (stored_data, stored_mime) =
-            stored_cover(&state, album_id).expect("第一次请求后应已回填封面");
-        assert_same_bytes(&stored_data, &expected_data);
-        assert_eq!(stored_mime.as_deref(), Some(expected_mime.as_str()));
-
-        // 把音频文件删掉：第二次请求若还去读文件就会 404；能拿到同样的字节，
-        // 就证明走的是专辑表。
-        std::fs::remove_file(&path).expect("删掉音频文件");
-        let (status, _headers, body) = call(&state, &uri, Some(&token)).await;
-        assert_eq!(
-            status,
-            StatusCode::OK,
-            "第二次请求必须命中专辑表，不再依赖磁盘文件"
-        );
-        assert_same_bytes(&body, &expected_data);
+        // ② 文件里没有封面 → 退化到专辑表
+        let without = copy_fixture(&root, WITHOUT_COVER, "no-cover.mp3");
+        let id2 = seed_song(&state, &without, Some(album_id), false);
+        let (status, _h, body) = call(&state, &format!("/api/songs/{id2}/cover"), Some(&token)).await;
+        assert_eq!(status, StatusCode::OK, "没有内嵌封面时应退化到专辑封面");
+        assert_same_bytes(&body, &album_bytes);
 
         drop(temp);
     }

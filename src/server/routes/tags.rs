@@ -577,6 +577,37 @@ pub async fn patch_tags(
         );
     }
 
+    // 封面变了 → 专辑表里那张（刮削写进去的、或读文件时回填的）**必须失效**。
+    //
+    // 否则列表页的 `GET /api/songs/{id}/cover` 会继续优先返回 `albums.cover_data`
+    // 里那张旧图，用户「换了封面、列表没变」—— 实测踩到过。清空之后，下一次读会
+    // 重新从文件里抽封面并回填，两个端点就一致了。
+    //
+    // 失败只记日志：封面换好了但专辑缓存没清，属于「显示旧图」，不该让整个写盘回滚。
+    if result.applied && result.cover_op.is_some() {
+        let song_id = result.song_id;
+        let db = std::sync::Arc::clone(&state.db);
+        let cover_dir = state.config.audio.cover_dir.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            // 先删封面缓存文件：文件里的图已经换了，缓存的旧图再被读到就会说谎。
+            // 删了之后下一次 `GET /cover` 会重新从文件抽并重建缓存。
+            let _ = std::fs::remove_file(
+                std::path::Path::new(&cover_dir).join(format!("{song_id}.img")),
+            );
+            let Ok(conn) = db.acquire() else { return };
+            let Ok(Some(song)) = crate::db::repos::songs::get(&conn, song_id, false) else { return };
+            if let Some(album_id) = song.album_id {
+                if let Err(e) = crate::db::repos::albums::update_cover(&conn, album_id, None, None) {
+                    crate::serverlog::warn(
+                        "tags",
+                        format!("清空专辑 {album_id} 的封面缓存失败（列表可能仍显示旧图）：{e:?}"),
+                    );
+                }
+            }
+        })
+        .await;
+    }
+
     Ok(Json(diff_json(&result)))
 }
 

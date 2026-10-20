@@ -126,6 +126,12 @@ pub struct AudioConfig {
     pub transcode: bool,
     /// 转码缓存目录（`~` 已展开）
     pub cache_dir: String,
+    /// 封面缓存目录（扫描时从音频文件里抽出来的封面落在这里，`~` 已展开）
+    ///
+    /// 为什么要有它：列表里每首歌都要显示封面，如果每次都去解析音频文件，
+    /// 一屏几十首就是几十次文件 IO（15 MB 的 FLAC 也要读前几百 KB）。
+    /// 扫描时抽一次落盘，之后按 `covers/<song_id>.img` 直接读文件。
+    pub cover_dir: String,
     /// 缓存保留天数
     pub cache_expiry_days: u64,
     /// ffmpeg 可执行文件路径（`ffmpeg` = 走 PATH）
@@ -338,6 +344,7 @@ impl Config {
             audio: AudioConfig {
                 transcode: true,
                 cache_dir: data_dir_path("transcode"),
+                cover_dir: data_dir_path("covers"),
                 cache_expiry_days: 30,
                 ffmpeg_path: "ffmpeg".to_string(),
             },
@@ -453,6 +460,9 @@ impl Config {
             if let Some(x) = str_at(seg, "cache_dir", "audio.cache_dir")? {
                 cfg.audio.cache_dir = expand_tilde(&x);
             }
+            if let Some(x) = str_at(seg, "cover_dir", "audio.cover_dir")? {
+                cfg.audio.cover_dir = expand_tilde(&x);
+            }
             if let Some(x) = u64_at(seg, "cache_expiry_days", "audio.cache_expiry_days")? {
                 cfg.audio.cache_expiry_days = x;
             }
@@ -565,6 +575,7 @@ impl Config {
     /// | `MR_DATABASE_PATH` | `database.path`（支持 `~`） |
     /// | `MR_FFMPEG_PATH` | `audio.ffmpeg_path` |
     /// | `MR_CACHE_DIR` | `audio.cache_dir`（支持 `~`） |
+    /// | `MR_COVER_DIR` | `audio.cover_dir`（支持 `~`） |
     /// | `MR_LOG_LEVEL` | `log.level` |
     /// | `MR_SANDBOX` | `plugins.sandbox` |
     /// | `MR_PLUGIN_USER` | `plugins.plugin_user` |
@@ -587,12 +598,15 @@ impl Config {
             }
             self.storage.library_roots = roots;
         }
-        // MR_DATA_DIR：一次把数据库 / 转码缓存 / 日志都挪到同一个目录下。
+        // MR_DATA_DIR：一次把数据库 / 转码缓存 / 封面缓存 / 日志都挪到同一个目录下。
         // ⚠️ 必须**排在**下面几个更具体的路径变量之前 —— 后处理的会覆盖它。
         if let Some(x) = env_string(get, "MR_DATA_DIR", "MR_DATA_DIR")? {
             let base = expand_tilde_with(&x, home.as_deref());
             self.database.path = format!("{base}/music.db");
             self.audio.cache_dir = format!("{base}/transcode");
+            // ⚠️ 新增数据目录成员时**必须**在这里也加一行，否则它会一直留在
+            // `~/.local/share/music-robot` 下 —— 2026-10-20 就漏过一次（封面缓存）。
+            self.audio.cover_dir = format!("{base}/covers");
             self.log.dir = format!("{base}/logs");
         }
         if let Some(x) = env_string(get, "MR_DATABASE_PATH", "database.path")? {
@@ -604,6 +618,9 @@ impl Config {
         // 转码缓存目录此前只能靠配置文件改，这里补上环境变量，口径与 database.path 一致（~ 展开）。
         if let Some(x) = env_string(get, "MR_CACHE_DIR", "audio.cache_dir")? {
             self.audio.cache_dir = expand_tilde_with(&x, home.as_deref());
+        }
+        if let Some(x) = env_string(get, "MR_COVER_DIR", "audio.cover_dir")? {
+            self.audio.cover_dir = expand_tilde_with(&x, home.as_deref());
         }
         if let Some(x) = env_string(get, "MR_LOG_LEVEL", "log.level")? {
             self.log.level = x;
