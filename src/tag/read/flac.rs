@@ -87,9 +87,22 @@ pub fn flac_picture(payload: &[u8]) -> Option<super::metadata::Picture> {
     // width(4) height(4) depth(4) colors(4)，本层不使用
     if q + 16 > payload.len() { return None }
     q += 16;
+    // 图片数据长度（4B）。**这一格不能漏**，FLAC 规范要求它在数据之前；
+    // 漏读的后果是写端也跟着漏写，于是写出来的文件任何严格解析器都判非法
+    // （ffmpeg 报「Attached picture metadata block too big」），2026-10-19 修。
+    if q + 4 > payload.len() { return None }
+    let declared = be32(q) as usize;
+    q += 4;
+    // 宽容处理：长度声明越界（老版本写坏的块、或某些手写工具）就退回"取剩余全部"，
+    // 至少还能把图片救出来，不至于整首歌读不出封面。
+    let data = if declared > 0 && q + declared <= payload.len() {
+        payload[q..q + declared].to_vec()
+    } else {
+        payload[q..].to_vec()
+    };
     Some(super::metadata::Picture {
         mime_type: if mime_type.is_empty() { "image/unknown".into() } else { mime_type },
-        pic_type, description, data: payload[q..].to_vec(),
+        pic_type, description, data,
     })
 }
 

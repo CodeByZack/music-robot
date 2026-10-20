@@ -147,6 +147,12 @@ fn picture_payload(pic: &Picture) -> Vec<u8> {
     payload.extend_from_slice(&u32be(mime.len() as u32)); payload.extend_from_slice(&mime);
     payload.extend_from_slice(&u32be(desc.len() as u32)); payload.extend_from_slice(&desc);
     for _ in 0..4 { payload.extend_from_slice(&u32be(0)) } // w/h/depth/colors
+    // ⚠️ 图片数据**长度**这一格不能省：FLAC 规范要求它在数据之前。
+    // 漏掉的后果不是「读不出来」，而是**把文件写坏** —— 解析器会把 JPEG 的头 4 字节
+    // （FF D8 FF E0 = 4292411360）当成长度，ffmpeg 报
+    // 「Attached picture metadata block too big」，播放器直接拒绝这个文件。
+    // 2026-10-19 实测踩到（牵丝戏 - 白兀.flac 被写坏）。
+    payload.extend_from_slice(&u32be(pic.data.len() as u32));
     payload.extend_from_slice(&pic.data);
     payload
 }
