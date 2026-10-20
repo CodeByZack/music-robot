@@ -365,6 +365,11 @@ async function main() {
     // 它会**盖掉** config.json 的 cache_dir，把假 ffmpeg 的垃圾字节写进 <repo>/tmp/transcode。
     // 这条踩过两次（2026-10-02 与 2026-10-16），别再删。
     MR_CACHE_DIR: cacheDir,
+    // ⚠️ 数据根也必须指向临时目录。数据库 / 转码缓存 / **封面缓存** / 日志
+    // 这四样都挂在它下面：不设的话，扫描抽出来的封面会写进
+    // ~/.local/share/music-robot/covers（用户真实目录），日志也一样。
+    // 上面那几个更具体的变量优先于它，所以覆盖行为不变。
+    MR_DATA_DIR: work,
     MR_PLUGINS_DIR: pluginsDir,
     MR_LOG_LEVEL: process.env.MR_LOG_LEVEL ?? 'warn',
   };

@@ -10,11 +10,18 @@ env.local
 # 测试音频样本不入库（64M）——真拷贝放本地，重建方式见 HANDOFF.md §8.3
 /fixtures
 
+# 运行用的曲库（fixtures 的副本，会被扫描/刮削**写入**）。
+# 和 /fixtures 分开正是为了这个：夹具只读，测试断言依赖它的精确字节；
+# 曲库可写，写脏了重新拷一份就行。
+/data
+
 # 运行时插件目录：用户放自己的单文件脚本，不进仓库。
 # registry 只扫这一层、**不递归**，所以 `*` 与 `*/*` 的放行都要写。
 /plugins/*
 !/plugins/examples/
 !/plugins/musicbrainz.js
+!/plugins/netease.js
+!/plugins/itunes.js
 
 # 仓库自带的示例插件（假数据）：既是插件作者照抄的模板，也是 tests/plugin_e2e.rs
 # 和 scripts/api_test.mjs 的测试夹具。**放在 examples/ 子目录里**，别挪到 plugins/ 顶层 ——
