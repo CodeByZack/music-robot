@@ -595,6 +595,8 @@ export interface SongReport {
 /** 管理员列表的一行：标记 + 歌曲 + 报告人（后端一次查好，省得前端 N+1）。 */
 export interface ReportRow {
   report: SongReport;
-  song: { id: number; title: string; artists: string[] } | null;
+  // ⚠️ artists 是**字符串**（多个歌手用 / 连），不是数组 —— 与 Song.artists 一致。
+  // 写成 string[] 会让界面调 .join 时直接抛错、整页空白（2026-10-21 踩过）。
+  song: { id: number; title: string | null; artists: string | null } | null;
   user: { id: number; username: string } | null;
 }

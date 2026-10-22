@@ -45,7 +45,7 @@ export function ReportsSection() {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-baseline gap-2">
                 <b className="text-sm text-ink">{row.song?.title ?? '（歌曲已删除）'}</b>
-                <span className="text-note text-ink-3">{row.song?.artists?.join(' / ') ?? ''}</span>
+                <span className="text-note text-ink-3">{row.song?.artists ?? ''}</span>
               </div>
               <p className="mt-1 text-note text-ink-2">{row.report.note ?? '（没写说明）'}</p>
               <p className="mt-0.5 text-micro text-ink-4">
