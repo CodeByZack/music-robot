@@ -363,6 +363,48 @@ pub struct RequestVote {
     pub created_at: i64,
 }
 
+/// 问题标记的状态：待看 / 已处理。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReportStatus {
+    /// 待看
+    Open,
+    /// 已处理（管理员改完歌，手动点）
+    Done,
+}
+
+impl ReportStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ReportStatus::Open => "open",
+            ReportStatus::Done => "done",
+        }
+    }
+
+    pub fn parse(value: &str) -> Result<ReportStatus, ModelError> {
+        match value {
+            "open" => Ok(ReportStatus::Open),
+            "done" => Ok(ReportStatus::Done),
+            other => Err(ModelError::UnknownValue {
+                field: "status",
+                value: other.to_string(),
+                allowed: "open | done",
+            }),
+        }
+    }
+}
+
+/// 一条歌曲问题标记，对应 `song_reports` 表。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SongReport {
+    pub id: i64,
+    pub song_id: i64,
+    pub user_id: i64,
+    pub note: Option<String>,
+    pub status: ReportStatus,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

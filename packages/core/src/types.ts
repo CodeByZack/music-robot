@@ -578,3 +578,23 @@ export interface AutoScanState {
   last_message: string | null;
   next_run_at: number | null;
 }
+
+/** 歌曲问题标记：用户看到信息不对就点一下、留一句话。 */
+export interface SongReport {
+  id: number;
+  song_id: number;
+  user_id: number;
+  /** 一句话说明（「歌手写成了公众号名」），可空 */
+  note: string | null;
+  /** open = 待看；done = 已处理 */
+  status: 'open' | 'done';
+  created_at: number;
+  updated_at: number;
+}
+
+/** 管理员列表的一行：标记 + 歌曲 + 报告人（后端一次查好，省得前端 N+1）。 */
+export interface ReportRow {
+  report: SongReport;
+  song: { id: number; title: string; artists: string[] } | null;
+  user: { id: number; username: string } | null;
+}

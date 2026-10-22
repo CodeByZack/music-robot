@@ -75,6 +75,7 @@ pub mod playback;
 /// 提交的**（?status= 与全量列表 → 403），PATCH / fetch / link 三条写接口仅 admin。
 /// 去重键归一化（大小写 / 空白 / 全半角）、合并投票幂等与状态机见 routes::requests
 /// 模块头注释 —— 归一化是本步骤的核心，规则与理由都写在那里。
+pub mod reports;
 pub mod requests;
 
 /// 刮削插件管理（/api/plugins 的 3 条）。
@@ -221,6 +222,15 @@ pub fn build_router(state: AppState) -> AppRouter {
             "/api/favorites/{song_id}",
             post(playback::add_favorite).delete(playback::remove_favorite),
         )
+        // ── S30 歌曲问题标记 ──────────────────────────────────────────────
+        // 用户看到信息不对就点一下、留一句话；管理员在点歌请求页的「问题标记」
+        // 标签页里看。**只是提醒**，不改歌曲任何字段 —— 改歌仍在标签编辑页。
+        .route(
+            "/api/songs/{id}/reports",
+            get(reports::on_song).post(reports::create),
+        )
+        .route("/api/reports", get(reports::list))
+        .route("/api/reports/{id}", patch(reports::mark_done))
         // ── S23 歌曲请求（点歌）API ────────────────────────────────────────
         // 画布：POST /api/requests（提交 + 去重合并）、GET /api/requests（?mine=1 我的 /
         // ?status= 按状态，后者仅 admin）、PATCH /api/requests/:id（状态机，仅 admin）、

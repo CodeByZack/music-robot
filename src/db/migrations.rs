@@ -188,6 +188,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "drop_user_settings",
         sql: MIGRATION_6_DROP_USER_SETTINGS,
     },
+    Migration {
+        version: 7,
+        name: "song_reports",
+        sql: MIGRATION_7_SONG_REPORTS,
+    },
 ];
 
 /// 第 1 版迁移：画布 ⑨ 的 10 张表 + 索引。
@@ -423,6 +428,28 @@ CREATE TABLE server_settings (
 /// 没有保留价值。
 const MIGRATION_6_DROP_USER_SETTINGS: &str = r#"
 DROP TABLE IF EXISTS user_settings;
+"#;
+
+/// 第 7 版迁移：**歌曲问题标记** —— 用户看到信息不对，点一下、留一句话。
+///
+/// 它只是一个**提醒**，不是工单：没有分类、没有期望值、没有处理人。
+/// 管理员自己把歌改好，回来点「完成」即可。
+///
+/// 与 `song_requests` 是两件事：那边是「库里没有、我想要」，这边是「库里有、但不对」。
+const MIGRATION_7_SONG_REPORTS: &str = r#"
+CREATE TABLE song_reports (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    song_id    INTEGER NOT NULL REFERENCES songs(id) ON DELETE CASCADE,
+    user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    -- 用户的一句话（「歌手是公众号名」），可空：点一下不提也能标
+    note       TEXT,
+    -- open = 待看；done = 已处理（管理员改完手动点）
+    status     TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'done')),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+CREATE INDEX idx_song_reports_status ON song_reports(status);
+CREATE INDEX idx_song_reports_song   ON song_reports(song_id);
 "#;
 
 /// 校验迁移列表：版本号必须 >= 1 且严格递增。

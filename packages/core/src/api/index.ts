@@ -12,6 +12,8 @@ import type {
   LibraryRoot,
   LibraryStats,
   LoginResponse,
+  ReportRow,
+  SongReport,
   Page,
   PlayStats,
   RootsSource,
@@ -251,6 +253,21 @@ export function createApi(http: Http) {
      * query 都只看得到自己提交的**（`user_id` 只来自令牌，绝不从 query / body 读）；
      * `?status=` 是「全量按状态筛」，属于管理端能力 → 普通用户调用会 **403**。
      */
+    /** 歌曲问题标记：用户点一下、留一句话；管理员改完歌再点「完成」。 */
+    reports: {
+      /** 这首歌上「我标过没有」+ 未处理条数。 */
+      onSong: (songId: number) =>
+        http.get<{ reported: boolean; open_count: number }>(`/api/songs/${songId}/reports`),
+      /** 标记有问题。`note` 可以不给（不写也能标）。 */
+      create: (songId: number, note?: string) =>
+        http.post<{ report: SongReport }>(`/api/songs/${songId}/reports`, { note: note ?? null }),
+      /** 管理员列表（**仅 admin**）。行里已经带了歌曲与报告人。 */
+      list: (params: { status?: 'open' | 'done'; limit?: number; offset?: number } = {}) =>
+        http.get<{ items: ReportRow[] }>(`/api/reports${qs(params)}`),
+      /** 标成已处理（**仅 admin**，幂等）。 */
+      markDone: (id: number) => http.patch<{ report: SongReport }>(`/api/reports/${id}`, {}),
+    },
+
     requests: {
       /** 不带参：普通用户看自己的、admin 看全部（都按票数降序）。 */
       list: (params: { mine?: 0 | 1; status?: RequestStatus } = {}) =>

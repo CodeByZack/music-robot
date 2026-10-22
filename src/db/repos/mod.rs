@@ -38,6 +38,7 @@ pub mod albums;
 pub mod favorites;
 pub mod history;
 pub mod playlists;
+pub mod reports;
 pub mod requests;
 /// 服务端**全局**设置（自动扫描间隔 / 库根 / 插件开关）。
 pub mod server_settings;

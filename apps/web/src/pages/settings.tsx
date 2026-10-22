@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { LibrarySection } from '@/pages/settings/library-section.tsx';
 import { PluginsSection } from '@/pages/settings/plugins-section.tsx';
+import { ReportsSection } from '@/pages/settings/reports-section.tsx';
 import { RequestsSection } from '@/pages/settings/requests-section.tsx';
 import { ScrapeSection } from '@/pages/settings/scrape-section.tsx';
 import { UsersSection } from '@/pages/settings/users-section.tsx';
@@ -9,7 +10,7 @@ import { useSession } from '@/lib/session.tsx';
 
 /** 设置的分节。左边那栏就按这个渲染。 */
 interface SettingsSection {
-  id: 'library' | 'scrape' | 'requests' | 'users';
+  id: 'library' | 'scrape' | 'requests' | 'reports' | 'users';
   label: string;
   /** 仅管理员可见（普通用户点进来只会看到 403 文案，干脆不给这一项）。 */
   adminOnly?: boolean;
@@ -28,6 +29,9 @@ const SECTIONS: SettingsSection[] = [
   // 明确要求并进来。理由也成立：它们是「偶尔来一下」的配置 / 管理动作，
   // 单独占一个全屏页面反而过重。
   { id: 'requests', label: '点歌请求' },
+  // 「问题标记」就是「点歌请求」的另一半：一个是库里没有、我想要，一个是库里有、但写错了。
+  // 两者放在相邻位置，管理员扫一眼就能看完。
+  { id: 'reports', label: '问题标记', adminOnly: true },
   { id: 'users', label: '用户管理', adminOnly: true },
   // 「音乐库」这一节 = 库根 / 扫描 / 自动扫描 / 刮削。
   // 那几条接口（`GET /api/library/stats`、`POST /api/scan`、
@@ -135,6 +139,7 @@ export default function SettingsPage() {
           )}
 
           {active === 'requests' && <RequestsSection />}
+          {active === 'reports' && <ReportsSection />}
 
           {active === 'users' && <UsersSection />}
         </div>
