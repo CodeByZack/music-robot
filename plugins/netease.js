@@ -273,6 +273,9 @@ function rankCandidates(songs, artist, localTitle, localDurationMs) {
       const conf = titleMatches(s.name, localTitle) ? confidenceOf(hit, gap) : 0;
       return { s, i, hit, gap, conf, byField };
     })
+    // 歌名不匹配的候选（conf=0）必须先剔掉：它们没资格参与竞争，
+    // 否则「歌名不对、歌手和时长恰好吻合」的会排到第一，整首判未命中。
+    .filter((x) => x.conf > 0)
     .sort((x, y) => compareRank(rankKey(x.hit === 2, x.gap, x.i), rankKey(y.hit === 2, y.gap, y.i)));
 }
 

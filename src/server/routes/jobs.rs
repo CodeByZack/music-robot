@@ -469,7 +469,14 @@ mod tests {
         let mut cfg = Config::defaults();
         cfg.server.jwt_secret = SECRET.to_string();
         cfg.storage.library_roots = roots;
-        // 测试里不接插件，也不需要节流拖慢用例。
+        // 测试里**真的**不接插件：指到一个不存在的目录，registry 返回空列表
+        // （目录不存在不算错）。否则会去加载仓库里的 plugins/，真发网络请求 ——
+        // 用例会随「本机有几张插件、网快不快」飘，实测已经飘过一次。
+        cfg.plugins.dir = std::env::temp_dir()
+            .join(format!("mr-no-plugins-{tag}"))
+            .to_string_lossy()
+            .into_owned();
+        // 也不需要节流拖慢用例。
         cfg.scrape.request_delay_ms = 0;
         cfg.scrape.concurrency = 2;
         cfg.scrape.batch_size = 50;

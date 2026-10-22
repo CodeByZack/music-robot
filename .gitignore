@@ -22,6 +22,9 @@ env.local
 !/plugins/musicbrainz.js
 !/plugins/netease.js
 !/plugins/itunes.js
+!/plugins/qq.js
+!/plugins/kugou.js
+!/plugins/kuwo.js
 
 # 仓库自带的示例插件（假数据）：既是插件作者照抄的模板，也是 tests/plugin_e2e.rs
 # 和 scripts/api_test.mjs 的测试夹具。**放在 examples/ 子目录里**，别挪到 plugins/ 顶层 ——
