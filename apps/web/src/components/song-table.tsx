@@ -4,6 +4,7 @@ import Cover from '@/components/cover.tsx';
 import { api } from '@/lib/client.ts';
 import { usePlayer } from '@/lib/player.tsx';
 import { MenuButton, type MenuItem } from '@/components/menu.tsx';
+import { ReportDialog } from '@/components/report-dialog.tsx';
 import { useWriteFiles } from '@/lib/scrape-prefs.ts';
 import { useSession } from '@/lib/session.tsx';
 
@@ -123,6 +124,8 @@ function RowMenu({ state, writeFiles, song, onRescrape, onRemove, onMoveUp, onMo
    * 新增操作时记得一并判断这个开关。
    */
   const isAdmin = user?.role === 'admin';
+  // 标记问题的对话框。**不按角色隐藏** —— 普通用户正是最常发现问题的人。
+  const [reporting, setReporting] = useState(false);
   /**
    * 刚加进去的歌单 id —— 在二级列表里打「已添加」，不然点完没反馈。
    *
@@ -163,7 +166,8 @@ function RowMenu({ state, writeFiles, song, onRescrape, onRemove, onMoveUp, onMo
   }
 
   return (
-    <MenuButton
+    <>
+      <MenuButton
       title="更多操作"
       header={
         state?.phase === 'err' ? (
@@ -175,6 +179,8 @@ function RowMenu({ state, writeFiles, song, onRescrape, onRemove, onMoveUp, onMo
           ? ([{ label: '编辑标签', to: `/songs/${song.id}/tags` }] satisfies MenuItem[])
           : []),
         { label: '添加到歌单', submenu: loadPlaylists },
+        // 「标记有问题」**所有人都能用**：它只是留一条提醒，不碰文件、不动数据库里的歌。
+        { label: '标记有问题', onClick: () => setReporting(true) },
         // 刮削同样是 admin-only（`POST /api/scrape`）—— 以前漏了这一重判断
         ...(isAdmin
           ? ([
@@ -201,7 +207,15 @@ function RowMenu({ state, writeFiles, song, onRescrape, onRemove, onMoveUp, onMo
         <circle cx="8" cy="8" r="1.3" />
         <circle cx="12.6" cy="8" r="1.3" />
       </svg>
-    </MenuButton>
+      </MenuButton>
+      {reporting && (
+        <ReportDialog
+          songId={song.id}
+          onClose={() => setReporting(false)}
+          onDone={() => setReporting(false)}
+        />
+      )}
+    </>
   );
 }
 
