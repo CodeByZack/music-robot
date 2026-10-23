@@ -55,7 +55,23 @@ test.describe('流程 3 · 改标签', () => {
     await page.getByRole('button', { name: /写入/ }).click();
     await expect(page.getByText(/已写入文件/)).toBeVisible({ timeout: 15_000 });
 
-    // ⑤ 回列表：这次才变。
+    // ⑤ 换封面：上传 1×1 PNG → 预览 → 写入。
+    //    文件输入是隐藏的（点「选择封面」才触发），setInputFiles 不需要它可见。
+    const PNG = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'cover.png',
+      mimeType: 'image/png',
+      buffer: PNG,
+    });
+    await page.getByRole('button', { name: /预览/ }).click();
+    await expect(page.getByText('改动预览')).toBeVisible();
+    await page.getByRole('button', { name: /写入/ }).click();
+    await expect(page.getByText(/已写入文件/)).toBeVisible({ timeout: 15_000 });
+
+    // ⑥ 回列表：标题是上一步改的。
     await page.goto('/library');
     await expect(page.getByText(NEW, { exact: true }).first()).toBeVisible();
   });

@@ -52,5 +52,9 @@ test.describe('流程 4 · 刮削', () => {
       before === 'true' ? 'false' : 'true',
     );
     await page.getByRole('switch').first().click(); // 复原，别影响后面的用例
+
+    // ⑤ 批量刮削（只入库）：点完出现进度，跑完后按钮回到可点状态。
+    await page.getByRole('button', { name: '开始刮削（只入库）' }).click();
+    await expect(page.getByText(/刮削/).first()).toBeVisible();
   });
 });
