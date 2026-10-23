@@ -10,7 +10,7 @@
 | 1 | 管理员首次开张 | flow-01-onboarding.spec.ts | ✅ 4.7s |
 | 2 | 听歌 | flow-02-listening.spec.ts | ✅ 1.4s |
 | 3 | 改标签 | flow-03-tags.spec.ts | ✅ 2.4s |
-| 4 | 刮削 | flow-04-scrape.spec.ts | ✅ 11.5s（联网，含真实候选） |
+| 4 | 刮削 | flow-04-scrape.spec.ts | ✅ 3.1s（离线假插件） |
 | 5 | 歌单 | flow-05-playlists.spec.ts | ✅ 1.6s |
 | 6 | 点歌 | flow-06-requests.spec.ts | ✅ 1.8s |
 | 7 | 问题标记 | flow-07-reports.spec.ts | ✅ 2.0s |
@@ -156,7 +156,7 @@ Range / 206 / 转码缓存都留在 `api_test.mjs`。
 
 ---
 
-## 流程 4 · 刮削（✅ 11.5s，唯一联网的一条）
+## 流程 4 · 刮削（✅ 3.1s，离线假插件）
 
 | # | 动作 | 断言 |
 |---|---|---|
@@ -164,8 +164,12 @@ Range / 206 / 转码缓存都留在 `api_test.mjs`。
 | 2 | 点「用这条」→ 回曲库 | **列表没变**（填表单 ≠ 写盘） |
 | 3 | 设置 →「刮削」→「重新加载」 | 插件列表刷新 |
 
-⚠️ 它会**真的打外部插件**（QQ / 网易云 / 酷狗…），所以最慢、也可能因网络抖动失败。
-想彻底离线，给 `scripts/e2e-backend.sh` 的 `MR_PLUGINS_DIR` 指向一个只放假插件的目录。
+**完全离线**：`scripts/e2e-backend.sh` 把 `MR_PLUGINS_DIR` 指向 `plugins/examples/`
+（仓库自带的 3 个假插件，不联网、confidence 固定 0.95）。
+
+为什么不用真插件：那会去打 QQ / 网易云 / 酷狗 —— 慢、会抖、CI 里必然翻车。
+测试要的是**确定性**：候选数量、置信度、返回字段都该是固定的。
+（离线后这条从 11.5s 降到 3.1s。）
 
 ---
 

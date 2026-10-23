@@ -32,7 +32,11 @@ printf '%s' "$WORK/music" > /tmp/mr-e2e-library-path
 #
 # 其它用例需要登录态的话，在各自的 beforeAll 里走同一个注册入口。
 
-# 插件目录默认相对 CWD，而 Playwright 从 apps/web 起这个脚本 —— 必须显式指到仓库根。
+# 插件目录：**指向 plugins/examples，而不是 plugins/**。
+#
+# 那里是仓库自带的假插件（3 个，不联网、confidence 固定 0.95）。
+# 用真插件的话，刮削那条会去打 QQ / 网易云 / 酷狗 —— 慢、会抖、CI 里必然翻车。
+# 测试要的是**确定性**：候选数量、置信度、返回字段都该是固定的。
 # ⚠️ 注释不能夹在 `exec env \` 的续行里：反斜杠换行后 `#` 会把整行截断，
 #    结果 `env` 没有命令参数，只打印一遍环境变量就退出（实测踩过）。
 # ⚠️ **不传 MR_LIBRARY_ROOTS**：那是给 Docker/NAS 部署用的种子。
@@ -49,6 +53,6 @@ cd "$WORK"
 exec env \
   MR_DATA_DIR="$WORK" \
   MR_JWT_SECRET=e2e-secret \
-  MR_PLUGINS_DIR="$ROOT/plugins" \
+  MR_PLUGINS_DIR="$ROOT/plugins/examples" \
   MR_LOG_LEVEL=warn \
   "$ROOT/target/debug/music-robot" serve --host 127.0.0.1 --port "$PORT"
