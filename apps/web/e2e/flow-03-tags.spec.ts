@@ -21,7 +21,9 @@ test.describe('流程 3 · 改标签', () => {
   //    可见文字。下一步：用 --ui 打开编辑页看实际 role/name，或给按钮加 aria-label。
   //    前半段（进编辑页、改标题）是通的，卡在点按钮。
   test('预览不落盘，写入后列表才更新', async ({ page }) => {
-    const NEW = '老男孩E2E';
+    // 名字要中性：`[title="更多操作"].first()` 命中的是**列表第一行**，
+    // 不一定是「老男孩」（实测是「华夏传说」）。叫「老男孩E2E」会让人以为改错了。
+    const NEW = 'E2E 改名测试';
     await login(page);
     await page.goto('/library');
 

@@ -53,8 +53,14 @@ test.describe('流程 4 · 刮削', () => {
     );
     await page.getByRole('switch').first().click(); // 复原，别影响后面的用例
 
-    // ⑤ 批量刮削（只入库）：点完出现进度，跑完后按钮回到可点状态。
+    // ⑤ 批量刮削（只入库）：等它跑完，再确认**库里真的被写入了插件给的值**。
+    //    只断言「出现进度」是空的——那个词到处都是；真正有意义的是 scrape 的产物。
     await page.getByRole('button', { name: '开始刮削（只入库）' }).click();
-    await expect(page.getByText(/刮削/).first()).toBeVisible();
+    await expect(page.getByText('刮削完成').first()).toBeVisible({ timeout: 60_000 });
+
+    // 假插件给的专辑名是「示例专辑」—— 它出现在库里，说明批量刮削真的写进去了。
+    await page.goto('/library');
+    await page.getByText(/共 \d+ 首/).waitFor();
+    await expect(page.getByText('示例专辑').first()).toBeVisible();
   });
 });
