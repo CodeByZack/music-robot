@@ -17,7 +17,7 @@ test.describe('流程 4 · 刮削', () => {
     await ensureScanned(request);
   });
 
-  test.fixme('查一下只填表单，关掉插件后不再出现', async ({ page }) => {
+  test('查一下只填表单，关掉插件后不再出现', async ({ page }) => {
     await login(page);
     await page.goto('/library');
     await page.locator('[title="更多操作"]').first().click();
@@ -25,7 +25,8 @@ test.describe('流程 4 · 刮削', () => {
 
     // ① 只查不写：候选列表应当出来。
     await page.getByRole('button', { name: /让插件查一下/ }).click();
-    await expect(page.getByText(/条候选/)).toBeVisible({ timeout: 30_000 });
+    // 「N 条候选」每个插件各一行，取第一个。
+    await expect(page.getByText(/条候选/).first()).toBeVisible({ timeout: 30_000 });
 
     // ② 用这条 → 只填表单。回列表看，标题不能变。
     await page.getByRole('button', { name: '用这条' }).first().click();

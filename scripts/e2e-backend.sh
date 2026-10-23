@@ -38,6 +38,14 @@ printf '%s' "$WORK/music" > /tmp/mr-e2e-library-path
 # ⚠️ **不传 MR_LIBRARY_ROOTS**：那是给 Docker/NAS 部署用的种子。
 # 传了的话，设置页一进来就有个「不是你填的」路径 —— 正是用户反馈的那个困惑。
 # 测试要让用户从零开始加路径（流程 1 就是这么做的）。
+# ⚠️ **必须在临时目录里启动**。
+#
+# 后端会自动读「当前目录的 .env」，而仓库根的 .env 里有 MR_LIBRARY_ROOTS=./fixtures。
+# 那会绕过我们「不预埋库根」的意图：设置页一进来就又有一条「不是你填的」路径，
+# 而且 ./fixtures 是相对路径，CWD 一变就解析不到（日志里那条「曲库根不存在」）。
+# 换到 $WORK 启动，那里没有 .env，库根就是真的空的。
+cd "$WORK"
+
 exec env \
   MR_DATA_DIR="$WORK" \
   MR_JWT_SECRET=e2e-secret \

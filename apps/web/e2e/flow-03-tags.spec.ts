@@ -20,10 +20,16 @@ test.describe('流程 3 · 改标签', () => {
   //    动作栏是独立组件（review-pane.tsx 的 ActionBar），按钮的可访问名可能不是
   //    可见文字。下一步：用 --ui 打开编辑页看实际 role/name，或给按钮加 aria-label。
   //    前半段（进编辑页、改标题）是通的，卡在点按钮。
-  test.fixme('预览不落盘，写入后列表才更新', async ({ page }) => {
+  test('预览不落盘，写入后列表才更新', async ({ page }) => {
     const NEW = '老男孩E2E';
     await login(page);
     await page.goto('/library');
+
+    // ⚠️ 等列表**真的渲染出来**再点 ⋯。
+    // 之前直接点：如果 /api/library 没回来，页面会停在「载入中…」，
+    // click 就一直在等那个不存在的按钮 —— 报出来是「点击超时」，
+    // 让人以为是选择器写错了（实际是数据没加载，见 2026-10-23 的 trace）。
+    await expect(page.getByText(/共 \d+ 首/)).toBeVisible({ timeout: 15_000 });
 
     // ① 进编辑页。
     await page.locator('[title="更多操作"]').first().click();

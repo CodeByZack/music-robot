@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
 /** 隔离库里唯一的账号（第一个注册的自动是 admin）。 */
@@ -25,8 +26,15 @@ export async function token(request: APIRequestContext): Promise<string> {
 }
 
 /**
- * 保证曲库**扫过**。脚本只把文件拷进去、没有入库，所以第一条碰数据的流程
- * 需要自己触发一次扫描（幂等：已有歌就跳过）。
+ * 保证曲库**扫过**。脚本只把文件拷进去、没有入库，所以每条碰数据的流程
+ * 都要自己把状态准备好（幂等：已有歌就跳过）。
+ *
+ * 两件事，顺序不能反：
+ *   1. **先加库根**（如果一条都没有）—— 脚本刻意不预埋 MR_LIBRARY_ROOTS，
+ *      因为那会让设置页出现一条「不是你填的」路径；
+ *   2. 再触发扫描并等它跑完。
+ *
+ * 缺了第 1 步，扫描会直接失败：「没有配置任何曲库根，无法扫描」。
  */
 export async function ensureScanned(request: APIRequestContext) {
   const t = await token(request);
@@ -34,6 +42,18 @@ export async function ensureScanned(request: APIRequestContext) {
   const lib = await (await request.get('/api/library?page_size=50', { headers: auth })).json();
   if (lib.total > 0) return;
 
+  // ① 没有库根就先加一条（路径由 scripts/e2e-backend.sh 写进这个文件）。
+  const stats = await (await request.get('/api/library/stats', { headers: auth })).json();
+  if ((stats.roots ?? []).length === 0) {
+    const dir = fs.readFileSync('/tmp/mr-e2e-library-path', 'utf8').trim();
+    const put = await request.put('/api/library/roots', {
+      headers: auth,
+      data: { roots: [dir] },
+    });
+    expect(put.ok(), `加库根失败：${put.status()}`).toBeTruthy();
+  }
+
+  // ② 扫一次。
   const acc = await (await request.post('/api/scan', { headers: auth })).json();
   const batchId = acc.batch_id;
   for (let i = 0; i < 100; i++) {

@@ -13,7 +13,7 @@ test.describe('流程 8 · 设置与用户管理', () => {
     await ensureScanned(request);
   });
 
-  test.fixme('定时刷新落库，刷新页面仍在', async ({ page }) => {
+  test('定时刷新落库，刷新页面仍在', async ({ page }) => {
     await login(page);
     await page.goto('/settings');
     await page.getByRole('button', { name: '音乐库', exact: true }).click();
@@ -25,11 +25,13 @@ test.describe('流程 8 · 设置与用户管理', () => {
     await expect(page.getByText(/当前间隔：15 分钟/)).toBeVisible();
   });
 
-  test.fixme('管理员能新建用户', async ({ page }) => {
+  test('管理员能新建用户', async ({ page }) => {
     await login(page);
     await page.goto('/settings');
     await page.getByRole('button', { name: '用户管理', exact: true }).click();
 
+    // 表单默认是收起的，先点「新建用户」。
+    await page.getByRole('button', { name: '新建用户' }).click();
     await page.getByPlaceholder('用户名（最多 64 个字符）').fill('e2e-user');
     await page.getByPlaceholder('口令（至少 8 位）').fill('password123');
     await page.getByRole('button', { name: '创建' }).click();

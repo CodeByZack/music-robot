@@ -13,7 +13,7 @@ test.describe('流程 6 · 点歌', () => {
     await ensureScanned(request);
   });
 
-  test.fixme('搜不到时能点歌，管理员能看到', async ({ page }) => {
+  test('搜不到时能点歌，管理员能看到', async ({ page }) => {
     await login(page);
 
     // ① 搜一个库里没有的名字 → 出现点歌入口。
