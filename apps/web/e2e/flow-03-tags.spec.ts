@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import { changedFiles, ensureAdmin, ensureScanned, login, readId3Text, snapshotLibrary } from './helpers.ts';
+import { changedFiles, ensureAdmin, ensureScanned, login, readId3Cover, readId3Text, snapshotLibrary } from './helpers.ts';
 
 /**
  * 流程 3 · 管理员改标签（P0）。
@@ -86,6 +86,13 @@ test.describe('流程 3 · 改标签', () => {
     const touched = changedFiles(before);
     expect(touched.length).toBe(1);
     expect(readId3Text(path.join(dir, touched[0]), 'TIT2')).toBe(NEW);
+
+    // 封面也验了：APIC 帧存在、MIME 是图片、字节是合法 PNG（我们上传的就是 PNG）。
+    const cover = readId3Cover(path.join(dir, touched[0]));
+    expect(cover).not.toBeNull();
+    expect(cover!.mime).toContain('image/');
+    expect(cover!.bytes.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+    expect(cover!.bytes.length).toBe(PNG.length);
 
     // ⑦ 回列表：标题是上一步改的。
     await page.goto('/library');

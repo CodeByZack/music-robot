@@ -135,3 +135,50 @@ export function changedFiles(before: Record<string, string>): string[] {
   const now = snapshotLibrary();
   return Object.keys(now).filter((k) => now[k] !== before[k]);
 }
+
+/**
+ * 读 mp3 的封面（ID3v2 的 APIC 帧）。
+ *
+ * APIC 的结构：[编码 1][MIME 以 \0 结尾][图片类型 1][描述 以 \0 结尾][图片数据]
+ * 编码决定描述的终止方式：UTF-16 是双字节 \0，其它是单字节。
+ *
+ * 返回 { mime, bytes }，没有 APIC 帧则返回 null。
+ */
+export function readId3Cover(file: string): { mime: string; bytes: Buffer } | null {
+  const buf = fs.readFileSync(file);
+  if (buf.length < 10 || buf.toString('latin1', 0, 3) !== 'ID3') return null;
+  const ver = buf[3];
+  const size =
+    ((buf[6] & 0x7f) << 21) | ((buf[7] & 0x7f) << 14) | ((buf[8] & 0x7f) << 7) | (buf[9] & 0x7f);
+  const end = Math.min(10 + size, buf.length);
+  let p = 10;
+  while (p + 10 <= end) {
+    const id = buf.toString('latin1', p, p + 4);
+    const fsz =
+      ver >= 4
+        ? ((buf[p + 4] & 0x7f) << 21) |
+          ((buf[p + 5] & 0x7f) << 14) |
+          ((buf[p + 6] & 0x7f) << 7) |
+          (buf[p + 7] & 0x7f)
+        : buf.readUInt32BE(p + 4);
+    if (!/^[A-Z0-9]{4}$/.test(id) || fsz <= 0) break;
+    if (id === 'APIC') {
+      const start = p + 10;
+      const enc = buf[start];
+      let q = start + 1;
+      const mimeEnd = buf.indexOf(0, q);
+      const mime = buf.toString('latin1', q, mimeEnd);
+      q = mimeEnd + 1 + 1; // 跳过 MIME 的 \0 和图片类型那 1 字节
+      // 描述：UTF-16（enc 1/2）是双字节 0 终止，否则单字节
+      if (enc === 1 || enc === 2) {
+        while (q + 1 < start + fsz && !(buf[q] === 0 && buf[q + 1] === 0)) q += 2;
+        q += 2;
+      } else {
+        q = buf.indexOf(0, q) + 1;
+      }
+      return { mime, bytes: buf.subarray(q, start + fsz) };
+    }
+    p += 10 + fsz;
+  }
+  return null;
+}
