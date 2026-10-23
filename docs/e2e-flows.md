@@ -38,6 +38,22 @@ pnpm --filter @music-robot/web e2e
 | `e2e:report` | 上次的 HTML 报告 |
 | `npx playwright test --debug --grep "首次开张"` | 单步，每步停下等你 |
 
+### 单跑一条
+
+每条用例**自带前置**（`beforeEach` 里 `ensureAdmin` + `ensureScanned`），所以可以单独跑，
+不用先跑别的。代价是单跑时它要自己做一遍「注册 + 加库根 + 扫描」：
+
+```bash
+# 流程 4 · 刮削（联网，最慢，单跑约 14s）
+PW_SLOWMO=1500 pnpm --filter @music-robot/web e2e:headed --grep "刮削"
+```
+
+可用的 grep 关键字：`首次开张` / `听歌` / `改标签` / `刮削` / `歌单` / `点歌` /
+`问题标记` / `设置与用户管理`。
+
+> ⚠️ **超时**：全局 60s、flow-04 单独 120s。以前是 30s，单跑时会被
+> 「前置 + 联网刮削」夹死，表现成 `Test timeout` —— 看着像用例坏了，其实是准备阶段太长。
+
 ---
 
 ## 隔离：不碰本机数据
@@ -48,6 +64,7 @@ pnpm --filter @music-robot/web e2e
 scripts/e2e-backend.sh
   ├─ mktemp -d /tmp/mr-e2e-XXXXXX
   ├─ 拷 2 首歌到 <tmp>/music
+  ├─ cd "$WORK"                      ← **关键**：临时目录里没有 .env
   └─ 起后端 :18080（MR_DATA_DIR=<tmp>，空库）
 
 playwright.config.ts 的 webServer
@@ -188,6 +205,10 @@ Range 请求、转码缓存命中、429/409 并发锁、外部插件联网、数
 | Vite 探活一直失败 | Vite 8 默认绑 `localhost`（IPv6），必须 `--host 127.0.0.1` |
 | `webServer exited early` | shell 注释写进了 `exec env \` 的续行里，`#` 把整行截断 |
 | 加库根永远 400 | 种子把不存在的 `/music` 也塞进来了，整表校验被它连累（已修） |
+| 设置页总有一条「不是你填的」路径 | 后端读了仓库根的 `.env`，里面的 `MR_LIBRARY_ROOTS=./fixtures` 被当种子。已改成从临时目录启动 |
+| 扫描报「没有配置任何曲库根」 | `ensureScanned` 只扫不加根。现在 helper 会先 `PUT /api/library/roots` |
+| 单跑一条 `Test timeout` | 前置（注册+加根+扫描）就吃掉了 30s 预算。全局已提到 60s、flow-04 提到 120s |
+| 页面停在「载入中…」然后点击超时 | 数据没加载（多半是扫描失败），`click` 在等一个永远不会出现的按钮。flow-03 现在先等「共 N 首」 |
 
 ## 临时目录
 
