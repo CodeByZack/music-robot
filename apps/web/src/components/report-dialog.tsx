@@ -12,15 +12,7 @@ import { messageOf } from '@/lib/session.tsx';
 /** 与后端 `MAX_NOTE_CHARS` 对齐（前端先拦，报错更快）。 */
 const MAX_NOTE = 128;
 
-export function ReportDialog({
-  songId,
-  onClose,
-  onDone,
-}: {
-  songId: number;
-  onClose: () => void;
-  onDone: () => void;
-}) {
+export function ReportDialog({ songId, onClose }: { songId: number; onClose: () => void }) {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -31,8 +23,9 @@ export function ReportDialog({
     setErr(null);
     try {
       await api.reports.create(songId, note.trim() || undefined);
+      // ⚠️ 这里**不能**通知父组件关掉对话框：那样「已标记」一闪都看不到。
+      // 关窗由用户点「好」或 Esc 决定（2026-10-22 实测踩到）。
       setSent(true);
-      onDone();
     } catch (e) {
       setErr(messageOf(e));
     } finally {

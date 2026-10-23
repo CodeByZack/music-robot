@@ -212,7 +212,6 @@ function RowMenu({ state, writeFiles, song, onRescrape, onRemove, onMoveUp, onMo
         <ReportDialog
           songId={song.id}
           onClose={() => setReporting(false)}
-          onDone={() => setReporting(false)}
         />
       )}
     </>
