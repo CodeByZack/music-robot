@@ -1,5 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { test, expect } from '@playwright/test';
-import { ensureAdmin, ensureScanned, login, snapshotLibrary } from './helpers.ts';
+import { changedFiles, ensureAdmin, ensureScanned, login, readId3Text, snapshotLibrary } from './helpers.ts';
 
 /**
  * 流程 3 · 管理员改标签（P0）。
@@ -76,8 +78,14 @@ test.describe('流程 3 · 改标签', () => {
     await page.getByRole('button', { name: /写入/ }).click();
     await expect(page.getByText(/已写入文件/)).toBeVisible({ timeout: 15_000 });
 
-    // ⑥ 磁盘验证：文件字节确实变了。
+    // ⑥ 磁盘验证：不只是「变了」，而是**字段值写对了**。
     expect(snapshotLibrary()).not.toEqual(before);
+
+    // 找出被改的那个文件，直接用独立解析器读它的 TIT2。
+    const dir = fs.readFileSync('/tmp/mr-e2e-library-path', 'utf8').trim();
+    const touched = changedFiles(before);
+    expect(touched.length).toBe(1);
+    expect(readId3Text(path.join(dir, touched[0]), 'TIT2')).toBe(NEW);
 
     // ⑦ 回列表：标题是上一步改的。
     await page.goto('/library');

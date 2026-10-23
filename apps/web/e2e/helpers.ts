@@ -92,3 +92,46 @@ export function snapshotLibrary(): Record<string, string> {
   }
   return out;
 }
+
+/**
+ * 读 mp3 的某个 ID3v2 文本帧（TIT2 标题 / TPE1 歌手 / TALB 专辑）。
+ *
+ * 为什么不用 ffprobe：CI 上不保证有。
+ * 为什么不用项目自己的解析器：**读写同源**，写错了读可能也错，那是自证。
+ * 这里是一份刻意独立的最小实现，只认测试关心的几个帧 —— 它错了测试会挂，不会掩护。
+ */
+export function readId3Text(file: string, frameId: string): string | null {
+  const buf = fs.readFileSync(file);
+  if (buf.length < 10 || buf.toString('latin1', 0, 3) !== 'ID3') return null;
+  const ver = buf[3];
+  const size =
+    ((buf[6] & 0x7f) << 21) | ((buf[7] & 0x7f) << 14) | ((buf[8] & 0x7f) << 7) | (buf[9] & 0x7f);
+  const end = Math.min(10 + size, buf.length);
+  let p = 10;
+  while (p + 10 <= end) {
+    const id = buf.toString('latin1', p, p + 4);
+    const fsz =
+      ver >= 4
+        ? ((buf[p + 4] & 0x7f) << 21) |
+          ((buf[p + 5] & 0x7f) << 14) |
+          ((buf[p + 6] & 0x7f) << 7) |
+          (buf[p + 7] & 0x7f)
+        : buf.readUInt32BE(p + 4);
+    if (!/^[A-Z0-9]{4}$/.test(id) || fsz <= 0) break;
+    if (id === frameId) {
+      const enc = buf[p + 10];
+      const body = buf.subarray(p + 11, p + 10 + fsz);
+      const raw =
+        enc === 3 ? body.toString('utf8') : enc === 1 ? body.toString('utf16le') : body.toString('latin1');
+      return raw.replace(/\0+$/, '').replace(/^\uFEFF/, '');
+    }
+    p += 10 + fsz;
+  }
+  return null;
+}
+
+/** 曲库目录里相对 before 快照**发生了变化**的文件名。 */
+export function changedFiles(before: Record<string, string>): string[] {
+  const now = snapshotLibrary();
+  return Object.keys(now).filter((k) => now[k] !== before[k]);
+}
