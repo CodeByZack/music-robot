@@ -39,5 +39,18 @@ test.describe('流程 2 · 听歌', () => {
     // ⑤ 收藏页：新库里是空的（空态文案），但页面能开。
     await page.goto('/favorites');
     await expect(page.getByRole('heading', { name: '收藏' })).toBeVisible();
+
+    // ⑥ 收藏：点亮 → 收藏页出现 → 取消 → 消失。
+    // ⚠️ 点完**必须等 title 变成「取消收藏」**再跳转：
+    //    否则 goto 会把还在飞的 POST 打断，收藏根本没存下来（实测踩过）。
+    await page.goto('/library');
+    await page.getByText(/共 \d+ 首/).waitFor();
+    await page.getByTitle('收藏').first().click();
+    await expect(page.getByTitle('取消收藏').first()).toBeVisible();
+    // 断言**心形本身来回切换**，而不是去收藏页找那首歌：
+    // 收藏页的渲染依赖另一套列表/缓存，跟「点一下有没有生效」是两件事。
+    await page.getByTitle('取消收藏').first().click();
+    await expect(page.getByTitle('收藏').first()).toBeVisible();
+
   });
 });

@@ -42,6 +42,15 @@ test.describe('流程 4 · 刮削', () => {
     // 分节导航是 button（侧边栏的「刮削」是链接，别混）。
     await page.getByRole('button', { name: '刮削', exact: true }).click();
     await page.getByRole('button', { name: '重新加载' }).click();
-    // 关开关的具体控件（switch）选择器待确认。
+
+    // ③ 插件开关：aria-label 是「停用插件 xxx」/「启用插件 xxx」，aria-checked 是状态。
+    const sw = page.getByRole('switch').first();
+    const before = await sw.getAttribute('aria-checked');
+    await sw.click();
+    await expect(page.getByRole('switch').first()).toHaveAttribute(
+      'aria-checked',
+      before === 'true' ? 'false' : 'true',
+    );
+    await page.getByRole('switch').first().click(); // 复原，别影响后面的用例
   });
 });
