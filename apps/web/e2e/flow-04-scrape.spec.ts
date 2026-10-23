@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ensureAdmin, ensureScanned, login } from './helpers.ts';
+import { ensureAdmin, ensureScanned, login, snapshotLibrary } from './helpers.ts';
 
 /**
  * 流程 4 · 刮削（P1）。**未验证** —— 选择器是按源码文案写的，第一次跑需要确认。
@@ -23,6 +23,9 @@ test.describe('流程 4 · 刮削', () => {
 
   test('查一下只填表单，关掉插件后不再出现', async ({ page }) => {
     await login(page);
+
+    // 整条流程的快照：查一下 / 用这条 / 批量只入库，**都不该碰文件**。
+    const filesBefore = snapshotLibrary();
     await page.goto('/library');
     await page.locator('[title="更多操作"]').first().click();
     await page.getByText('编辑标签').click();
@@ -62,5 +65,8 @@ test.describe('流程 4 · 刮削', () => {
     await page.goto('/library');
     await page.getByText(/共 \d+ 首/).waitFor();
     await expect(page.getByText('示例专辑').first()).toBeVisible();
+
+    // ⑥ 磁盘验证：库变了，但文件**一个字节都没变**（这是「只入库」的定义）。
+    expect(snapshotLibrary()).toEqual(filesBefore);
   });
 });

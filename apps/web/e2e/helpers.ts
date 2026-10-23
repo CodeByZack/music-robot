@@ -1,4 +1,6 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { expect, type APIRequestContext, type Page } from '@playwright/test';
 
 /** 隔离库里唯一的账号（第一个注册的自动是 admin）。 */
@@ -70,4 +72,23 @@ export async function login(page: Page) {
   await page.getByPlaceholder('请输入密码').fill(ADMIN.password);
   await page.locator('button[type="submit"]').click();
   await expect(page.getByPlaceholder('搜索歌曲 / 歌手 / 专辑')).toBeVisible();
+}
+
+/**
+ * 把隔离曲库里每个音频文件的 sha256 拍个快照。
+ *
+ * 为什么用哈希而不是读标签：
+ *   · 读标签得依赖 ffprobe（CI 上不一定有）或我们自己的解析器（读写同源，错了可能一起错）；
+ *   · 而「这个文件有没有被碰过」只需要**字节有没有变** —— 哈希是最中性的证据。
+ *
+ * 断言方式：`expect(await snapshot()).toEqual(before)` 表示"一个字节都没动"。
+ */
+export function snapshotLibrary(): Record<string, string> {
+  const dir = fs.readFileSync('/tmp/mr-e2e-library-path', 'utf8').trim();
+  const out: Record<string, string> = {};
+  for (const f of fs.readdirSync(dir).sort()) {
+    if (!/\.(mp3|flac|wav|m4a)$/i.test(f)) continue;
+    out[f] = crypto.createHash('sha256').update(fs.readFileSync(path.join(dir, f))).digest('hex');
+  }
+  return out;
 }

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ensureAdmin, ensureScanned, login } from './helpers.ts';
+import { ensureAdmin, ensureScanned, login, snapshotLibrary } from './helpers.ts';
 
 /**
  * 流程 3 · 管理员改标签（P0）。
@@ -58,6 +58,9 @@ test.describe('流程 3 · 改标签', () => {
     await expect(page.getByText(/已写入文件/)).toBeVisible({ timeout: 15_000 });
 
     // ⑤ 换封面：上传 1×1 PNG → 预览 → 写入。
+    //    写入之前先拍个哈希快照 —— 写完之后**字节必须真的变了**。
+    //    只断言界面上的「已写入文件」是不够的：那句话和磁盘没有任何必然关系。
+    const before = snapshotLibrary();
     //    文件输入是隐藏的（点「选择封面」才触发），setInputFiles 不需要它可见。
     const PNG = Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -73,7 +76,10 @@ test.describe('流程 3 · 改标签', () => {
     await page.getByRole('button', { name: /写入/ }).click();
     await expect(page.getByText(/已写入文件/)).toBeVisible({ timeout: 15_000 });
 
-    // ⑥ 回列表：标题是上一步改的。
+    // ⑥ 磁盘验证：文件字节确实变了。
+    expect(snapshotLibrary()).not.toEqual(before);
+
+    // ⑦ 回列表：标题是上一步改的。
     await page.goto('/library');
     await expect(page.getByText(NEW, { exact: true }).first()).toBeVisible();
   });
