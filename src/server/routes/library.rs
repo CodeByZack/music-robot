@@ -1851,11 +1851,15 @@ mod tests {
         // 换成一个**真实存在**的目录：readable 要能与「路径不存在」区分开。
         let dir = std::env::temp_dir().join("s16-stats-root");
         std::fs::create_dir_all(&dir).expect("建库根目录");
-        let mut cfg = (*state.config).clone();
-        cfg.storage.library_roots = vec![
+        // 两条根**直接写进数据库**，不走 config 种子。
+        // 原因：种子只收「真实存在」的目录（避免内置默认 /music 连累整表校验），
+        // 而这条用例要测的恰恰是「不可读的根也要如实显示成 readable: false」。
+        let roots = vec![
             dir.display().to_string(),
             "/tmp/s16-不存在的库根".to_string(),
         ];
+        crate::server::library_roots::save(&state.db, &roots).expect("写库根");
+        let cfg = (*state.config).clone();
         state = AppState::new(Arc::clone(&state.db), Arc::new(cfg));
 
         {
@@ -1936,13 +1940,13 @@ mod tests {
         assert_eq!(sum, counts["songs"].as_i64().expect("整数"));
 
         // 库根来源那一层。取值必须是两个稳定字面量之一（前端按它判分支）；
-        // 这条测试**没往库里写过库根**，所以应当报「来自配置」那一态。
+        // 这条测试**把根写进了数据库**，所以应当报「来自数据库」那一态。
         let source = body["roots_source"].as_str().expect("roots_source 应是字符串");
         assert!(
             source == "database" || source == "config_seed",
             "roots_source 取值必须稳定：{source}"
         );
-        assert_eq!(source, "config_seed", "没写过库 → 应报「来自配置」");
+        assert_eq!(source, "database", "写过库 → 应报「来自数据库」");
 
         // 普通用户拿不到（响应里有服务器绝对路径）
         let user = issue_token_with_role(&state, Role::User);

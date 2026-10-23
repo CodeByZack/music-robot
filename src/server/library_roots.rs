@@ -81,7 +81,22 @@ pub fn effective(db: &DbPool, config: &Config) -> Result<(Vec<String>, RootsSour
     let row =
         server_settings::value(&conn, ROOTS_KEY).map_err(|e| RootsError::Database(e.to_string()))?;
     let Some(raw) = row else {
-        return Ok((config.storage.library_roots.clone(), RootsSource::ConfigSeed));
+        // 首次种子：**只收真实存在的目录**。
+        //
+        // 内置默认是 `/music`（容器里的挂载点），本机通常没有这个目录。
+        // 无条件塞进去的后果不是「多一行」，而是**连累整个库根列表不可用**：
+        // `PUT /api/library/roots` 是整表校验，用户加自己的路径时请求里带着
+        // 这条不存在的根 → 整单 400，界面上「添加」永远失败（2026-10-22 实测）。
+        //
+        // 过滤掉的只是**不存在的种子**；数据库里已经存着的值不受影响（上面那条分支）。
+        let seed: Vec<String> = config
+            .storage
+            .library_roots
+            .iter()
+            .filter(|p| std::path::Path::new(p).is_dir())
+            .cloned()
+            .collect();
+        return Ok((seed, RootsSource::ConfigSeed));
     };
     let roots = split_roots(&raw);
     if roots.is_empty() {
