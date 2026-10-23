@@ -4,7 +4,7 @@
  * 为什么单独一个文件：主页面要同时管「编辑字段」「刮削」「预览 / 写入」三件事，
  * 全塞一处已经过千行。这里的东西与业务无关（谁都能用），搬出来两边都清爽。
  */
-import type { ReactNode } from 'react';
+import { cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from 'react';
 import type { SongTagValues, TagFieldPatch } from '@music-robot/core';
 
 /** 表单形态：全部用字符串表示，提交时再转成后端的类型。 */
@@ -160,11 +160,36 @@ export const INPUT =
  * 提示（“多个用逗号分隔”这种）放在**输入框下面**而不是右侧一个独立列 ——
  * 右侧列在窄一点的时候会被压成竖排（“总/数”），很难看。
  */
+/**
+ * 一行「标签 + 输入」。
+ *
+ * ## 为什么冒号左边是 <span> 但输入框仍然有名字
+ *
+ * 以前左边只有一句 `<span>标题</span>`，和 input 之间**没有任何关联** ——
+ * 读屏软件读不出这个框叫什么（「编辑框，空白」），E2E 也没法 `getByLabel` 定位
+ * （2026-10-23 写流程 3 时撞到）。
+ *
+ * 现在给标签一个 `useId()`，再用 `aria-labelledby` 指到它：
+ * 视觉上仍然是「左边一列文字」，语义上却是**真正的字段名**。
+ * 用 `aria-labelledby` 而不是 `<label htmlFor>` 是因为 children 是任意节点，
+ * 拿不到它的 id；`cloneElement` 注入对 input/textarea 都生效。
+ *
+ * ⚠️ 组合控件（如 `NumberPair` 的两个输入）只能被标一次——它接受不到这个 prop。
+ * 那两个框靠 placeholder 区分（总数那格写着「总数」）。
+ */
 export function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  const labelId = useId();
+  const labelled = isValidElement(children)
+    ? cloneElement(children as ReactElement<{ 'aria-labelledby'?: string }>, {
+        'aria-labelledby': labelId,
+      })
+    : children;
   return (
     <div className="grid grid-cols-[84px_minmax(0,1fr)] items-center gap-x-4">
-      <span className="text-nav text-ink-3">{label}</span>
-      <div className="min-w-0 py-1">{children}</div>
+      <span id={labelId} className="text-nav text-ink-3">
+        {label}
+      </span>
+      <div className="min-w-0 py-1">{labelled}</div>
       {hint ? (
         <>
           <span />

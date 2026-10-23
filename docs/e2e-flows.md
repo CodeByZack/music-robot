@@ -7,16 +7,16 @@
 
 | # | 流程 | 文件 | 状态 |
 |---|---|---|---|
-| 1 | 管理员首次开张 | `flow-01-onboarding.spec.ts` | ✅ 4.7s |
-| 2 | 听歌 | `flow-02-listening.spec.ts` | ✅ 1.4s |
-| 7 | 问题标记 | `flow-07-reports.spec.ts` | ✅ 2.0s |
-| 3 | 改标签 | — | ⬜ 待写 |
-| 4 | 刮削 | — | ⬜ 待写 |
-| 5 | 歌单 | flow-05-playlists.spec.ts | ⚠️ fixme（子菜单点不开，见文件内注释） |
-| 6 | 点歌 | — | ⬜ 待写 |
-| 8 | 设置与用户管理 | — | ⬜ 待写 |
+| 1 | 管理员首次开张 | flow-01-onboarding.spec.ts | ✅ 4.8s |
+| 2 | 听歌 | flow-02-listening.spec.ts | ✅ 1.4s |
+| 3 | 改标签 | flow-03-tags.spec.ts | ⚠️ fixme（卡在 ⋯ 菜单/按钮定位） |
+| 4 | 刮削 | flow-04-scrape.spec.ts | ⚠️ fixme（**未验证**，选择器待确认） |
+| 5 | 歌单 | flow-05-playlists.spec.ts | ⚠️ fixme（子菜单） |
+| 6 | 点歌 | flow-06-requests.spec.ts | ⚠️ fixme（**未验证**） |
+| 7 | 问题标记 | flow-07-reports.spec.ts | ✅ 1.9s |
+| 8 | 设置与用户管理 | flow-08-settings.spec.ts | ⚠️ fixme（**未验证**，2 条） |
 
-合计 3 条通过 + 1 条 fixme，9.3s（全速）。
+合计 3 条通过 + 6 条 fixme，9.2s（全速）。
 
 ---
 

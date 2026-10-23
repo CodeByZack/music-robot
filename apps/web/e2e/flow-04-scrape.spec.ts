@@ -1,0 +1,42 @@
+import { test, expect } from '@playwright/test';
+import { ensureAdmin, ensureScanned, login } from './helpers.ts';
+
+/**
+ * 流程 4 · 刮削（P1）。**未验证** —— 选择器是按源码文案写的，第一次跑需要确认。
+ *
+ * 最有价值的一条：点「用这条」只是**填表单**，不能改列表。
+ * 接口测试看不出这个区别（它只验 dry_run 返回的 diff），只有走界面才知道。
+ *
+ * 已知前提：E2E 后端会用仓库的 plugins/（脚本传了 MR_PLUGINS_DIR），
+ * 所以「让插件查一下」会有真实候选 —— 但它会联网（QQ/网易云等），可能慢或不稳。
+ * 想彻底离线的话，给脚本指向一个只含假插件的目录。
+ */
+test.describe('流程 4 · 刮削', () => {
+  test.beforeEach(async ({ request }) => {
+    await ensureAdmin(request);
+    await ensureScanned(request);
+  });
+
+  test.fixme('查一下只填表单，关掉插件后不再出现', async ({ page }) => {
+    await login(page);
+    await page.goto('/library');
+    await page.locator('[title="更多操作"]').first().click();
+    await page.getByText('编辑标签').click();
+
+    // ① 只查不写：候选列表应当出来。
+    await page.getByRole('button', { name: /让插件查一下/ }).click();
+    await expect(page.getByText(/条候选/)).toBeVisible({ timeout: 30_000 });
+
+    // ② 用这条 → 只填表单。回列表看，标题不能变。
+    await page.getByRole('button', { name: '用这条' }).first().click();
+    await page.goto('/library');
+    await expect(page.getByText('老男孩', { exact: true }).first()).toBeVisible();
+
+    // ③ 设置 → 刮削：关掉第一个插件 → 重新加载 → 它消失。
+    await page.goto('/settings');
+    // 分节导航是 button（侧边栏的「刮削」是链接，别混）。
+    await page.getByRole('button', { name: '刮削', exact: true }).click();
+    await page.getByRole('button', { name: '重新加载' }).click();
+    // 关开关的具体控件（switch）选择器待确认。
+  });
+});

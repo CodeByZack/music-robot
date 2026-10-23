@@ -17,7 +17,9 @@ test.describe('流程 5 · 歌单', () => {
   // 断言「E2E 歌单」在子菜单里可见会超时。要么改成 hover 展开，要么给子菜单加
   // 一个可测试的入口（例如直接调 api.playlists.addItem 之后只验证歌单页）。
   // 前半段（建歌单 → 空态）是好的，只是被后半段拖住，所以整条 fixme。
-  // ⚠️ **未跑通**：卡在「添加到歌单」子菜单打不开（click / hover 都不行）。
+  // ⚠️ **未跑通**：卡在「添加到歌单」子菜单（menu.tsx 的 openSub）。
+  //    已经知道它是 role=menuitem 点开的，但换成 getByRole('menuitem') 仍然超时——
+  //    说明卡在更早的一步（多半是 ⋯ 菜单本身没展开）。用 --ui 逐步看最省事。
   //    前半段（建歌单 → 空态）已通。
   test.fixme('建歌单 → 加歌 → 移除 → 删除', async ({ page }) => {
     await login(page);
