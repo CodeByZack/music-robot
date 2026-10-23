@@ -1,22 +1,63 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { api } from '@/lib/client.ts';
 import { messageOf, useSession } from '@/lib/session.tsx';
 
 /**
  * 登录页。形态照 fnOS 那版（不对称构图 + 宽字距全大写小标签 + 白底主按钮），
  * 理由见 docs/design.md §7.1 与 §7.2。
+ *
+ * ## 为什么这里还有「创建管理员」
+ *
+ * 后端 `POST /api/auth/register` 只在**库为空**时可用（第一个注册的成为 admin，
+ * 之后一律 403）。以前前端没接它 —— 自托管部署完的人只能翻文档 curl，
+ * 这是个真实的产品缺口（2026-10-22 补上）。
+ *
+ * 所以进页面先问一次 `GET /api/auth/status`：
+ *   · `registration_open: true`  → 显示「首次使用？创建管理员」；
+ *   · `false`                    → 只显示登录，跟以前一样。
+ * 建号成功后**直接登录**（register 不返回令牌，顺手调一次 login）。
  */
 export default function LoginPage() {
   const { login } = useSession();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
+  const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** 库里有没有用户 —— null = 还在问后端，按钮先不给。 */
+  const [canRegister, setCanRegister] = useState<boolean | null>(null);
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+
+  useEffect(() => {
+    let alive = true;
+    api.auth
+      .status()
+      .then((s) => {
+        if (alive) setCanRegister(s.registration_open);
+      })
+      // 状态查不到就当注册不可用：宁可少给一个入口，也不给一个点下去 403 的。
+      .catch(() => {
+        if (alive) setCanRegister(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const registering = mode === 'register';
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (registering && password !== confirm) {
+      setError('两次输入的密码不一致');
+      return;
+    }
     setBusy(true);
     try {
+      if (registering) {
+        await api.auth.register(username.trim(), password);
+      }
       await login(username.trim(), password);
     } catch (err) {
       setError(messageOf(err));
@@ -25,9 +66,11 @@ export default function LoginPage() {
     }
   }
 
+  const field =
+    'h-11 w-full rounded-lg border-0 bg-surface px-4 text-ink outline-0 transition-shadow placeholder:text-ink-4 focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-accent)_34%,transparent)]';
+
   return (
     <div className="fixed inset-0 z-50 flex">
-      {/* 角落的宽字距小标签：成本几乎为零，但立刻显得"有人设计过" */}
       <span className="absolute top-[38px] left-[40px] text-micro tracking-[.28em] text-ink-4 uppercase max-[640px]:hidden">
         Personal Music Archive
       </span>
@@ -50,7 +93,9 @@ export default function LoginPage() {
           </span>
           <span>
             <b className="block text-brand leading-8 font-semibold">music-robot</b>
-            <span className="text-xs text-ink-3">自建音乐服务器</span>
+            <span className="text-xs text-ink-3">
+              {registering ? '首次使用：创建管理员' : '自建音乐服务器'}
+            </span>
           </span>
         </div>
 
@@ -61,7 +106,7 @@ export default function LoginPage() {
             onChange={(e) => setUsername(e.target.value)}
             autoComplete="username"
             placeholder="请输入用户名"
-            className="h-11 w-full rounded-lg border-0 bg-surface px-4 text-ink outline-0 transition-shadow placeholder:text-ink-4 focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-accent)_34%,transparent)]"
+            className={field}
           />
         </label>
 
@@ -71,11 +116,25 @@ export default function LoginPage() {
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
+            autoComplete={registering ? 'new-password' : 'current-password'}
             placeholder="请输入密码"
-            className="h-11 w-full rounded-lg border-0 bg-surface px-4 text-ink outline-0 transition-shadow placeholder:text-ink-4 focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-accent)_34%,transparent)]"
+            className={field}
           />
         </label>
+
+        {registering && (
+          <label className="mb-4 block">
+            <span className="mb-2 block text-xs text-ink-3">再输一次密码</span>
+            <input
+              type="password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              autoComplete="new-password"
+              placeholder="请再次输入密码"
+              className={field}
+            />
+          </label>
+        )}
 
         {error && (
           <p className="mb-4 rounded-md bg-accent-soft px-4 py-3 text-note leading-[18px] text-accent">
@@ -84,19 +143,36 @@ export default function LoginPage() {
         )}
 
         <div className="mt-1 mb-5 flex items-center justify-between text-xs text-ink-3">
-          <label className="flex cursor-pointer items-center gap-2">
-            <input type="checkbox" className="accent-accent" />
-            记住账号
-          </label>
+          {registering ? (
+            <span>第一个账号自动成为管理员</span>
+          ) : (
+            <label className="flex cursor-pointer items-center gap-2">
+              <input type="checkbox" className="accent-accent" />
+              记住账号
+            </label>
+          )}
         </div>
 
         <button
           type="submit"
-          disabled={busy || !username || !password}
+          disabled={busy || !username || !password || (registering && !confirm)}
           className="h-11 w-full rounded-lg bg-ink text-sm font-medium text-[#14121b] transition-opacity hover:opacity-[.88] disabled:cursor-not-allowed disabled:opacity-40"
         >
-          {busy ? '登录中…' : '登录'}
+          {busy ? (registering ? '创建中…' : '登录中…') : registering ? '创建管理员' : '登录'}
         </button>
+
+        {canRegister === true && (
+          <button
+            type="button"
+            onClick={() => {
+              setMode(registering ? 'login' : 'register');
+              setError(null);
+            }}
+            className="mt-4 w-full text-center text-xs text-ink-3 transition-colors hover:text-ink"
+          >
+            {registering ? '已经有账号？去登录' : '首次使用？创建管理员'}
+          </button>
+        )}
       </form>
     </div>
   );

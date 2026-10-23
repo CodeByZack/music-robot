@@ -45,6 +45,14 @@ import type {
 export function createApi(http: Http) {
   return {
     auth: {
+      /**
+       * 初始化状态：**库为空时注册才开着**。
+       *
+       * 登录页靠它决定要不要显示「首次使用？创建管理员」——
+       * 不显示的话，自托管部署完根本无从下手（只能翻文档 curl）。
+       */
+      status: () =>
+        http.get<{ registration_open: boolean; user_count: number }>('/api/auth/status'),
       /** 仅在库为空时可用（初始化引导）；库非空返回 403。**不返回令牌**，之后要再调 login。 */
       register: (username: string, password: string) =>
         http.post<{ user: User }>('/api/auth/register', { username, password }),

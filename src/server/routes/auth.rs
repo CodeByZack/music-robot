@@ -259,6 +259,21 @@ pub async fn admin_create_user(
 /// 这条保证只能有一处实现，抄第二份迟早漂移。
 ///
 /// 顺序由 `users::list` 决定（按 id 升序 = 建号先后），这里**不重排**：
+/// `GET /api/auth/status` —— 初始化状态（**公开**，不需要令牌）。
+///
+/// 前端登录页靠它决定要不要显示「首次使用？创建管理员」：库空时注册开着，
+/// 有一个用户之后 `register` 就会 403（见上面的注释）。
+///
+/// 只回布尔与计数，不回任何用户信息 —— 它要能在登录页被匿名调用。
+pub async fn status(State(state): State<AppState>) -> ApiResult<Json<Value>> {
+    let db = Arc::clone(&state.db);
+    let n = run_db(db, |conn| Ok(users::list(conn)?.len())).await?;
+    Ok(Json(json!({
+        "registration_open": n == 0,
+        "user_count": n,
+    })))
+}
+
 /// 管理列表按建号先后看最自然，也省掉一次内存排序。
 pub async fn admin_list_users(
     State(state): State<AppState>,

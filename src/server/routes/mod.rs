@@ -282,6 +282,8 @@ pub fn build_router(state: AppState) -> AppRouter {
     Router::new()
         .route("/healthz", get(healthz))
         // 公开的认证路由：注册 / 登录不要求携带令牌。
+        // 公开：登录页要知道「首个管理员是否还没建」，才能决定显不显示注册。
+        .route("/api/auth/status", get(auth::status))
         .route("/api/auth/register", post(auth::register))
         .route("/api/auth/login", post(auth::login))
         // 登出也不要求令牌：令牌过期后更需要能登出（cookie 是 HttpOnly，JS 删不掉）
