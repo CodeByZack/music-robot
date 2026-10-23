@@ -25,8 +25,10 @@ import { defineConfig } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './e2e',
-  // 一条用例最多 30 秒。本地库 + 本地服务，正常都在 2 秒内跑完。
-  timeout: 30_000,
+  // 一条用例 60 秒。正常情况下 2 秒内跑完，但**单跑一条**时每条都要自己
+  // 做前置（注册 + 加库根 + 扫描），刮削那条还要联网 —— 30 秒会被前后夹死。
+  // 整套跑反而快（前面的用例已经把库准备好了）。
+  timeout: 60_000,
   // ⚠️ **必须串行**：所有用例共用同一套 webServer（一个隔离库）。
   // 并行的话两个文件会抢着注册第一个用户，谁后到谁的注册就 403。
   fullyParallel: false,

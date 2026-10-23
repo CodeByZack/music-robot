@@ -12,6 +12,10 @@ import { ensureAdmin, ensureScanned, login } from './helpers.ts';
  * 想彻底离线的话，给脚本指向一个只含假插件的目录。
  */
 test.describe('流程 4 · 刮削', () => {
+  // 这条**要联网**（真实插件：QQ / 网易云 / 酷狗…），而且前置还要扫描一次。
+  // 默认 30s 不够 —— 单独跑（--grep 刮削）时尤其明显，整套跑反而快（前面已扫过）。
+  test.setTimeout(120_000);
+
   test.beforeEach(async ({ request }) => {
     await ensureAdmin(request);
     await ensureScanned(request);
