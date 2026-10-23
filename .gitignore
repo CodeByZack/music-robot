@@ -46,3 +46,8 @@ apps/*/dist/
 # 本地运行时数据：serve 用的 SQLite 库（tmp/music.db）与服务端日志（tmp/logs）。
 # 这是**本机跑出来的东西**，不是源码 —— 每个人的库都不一样，别入库。
 /tmp/
+
+# Playwright 的产物：HTML 报告与失败现场的 trace/截图，都不入库。
+# 不带前导 /：测试在 apps/web 下跑，产物落在那一层。
+playwright-report/
+test-results/
