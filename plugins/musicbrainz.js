@@ -542,7 +542,30 @@ function buildCandidate(cand, conf, song) {
 /// 它们 title 一模一样。插件比服务端更懂 MusicBrainz 的结构（哪些 release 是合辑、
 /// 哪个是原版），所以筛选在这里做；而「用户到底要哪一条」交给界面 ——
 /// 服务端只负责「默认取 confidence 最高」。
-function buildOk(id, ranked, song) {
+// 二进制下载必须走 Buffer（不设 encoding）：setEncoding('utf8') 会把 0xFF 这类
+// 非法 UTF-8 字节替换掉，转回字节就永久损坏（qq.js 踩过：JPEG 头 FF D8 FF → D8 FF）。
+async function getBinary(url, dest, timeoutMs) {
+  // 这个插件用全局 fetch（Node 18+），不用 https 模块。
+  // fetch 天然是二进制安全的：arrayBuffer() 拿到的就是原始字节，
+  // 不像 setEncoding('utf8') 那样会把 0xFF 换成 U+FFFD（qq.js 踩过）。
+  const u = String(url).replace(/^http:\/\//, 'https://');
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs || 8000);
+  try {
+    const resp = await fetch(u, {
+      headers: { 'User-Agent': USER_AGENT },
+      signal: ctl.signal,
+    });
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const buf = Buffer.from(await resp.arrayBuffer());
+    if (buf.length === 0) throw new Error('封面为空');
+    require('fs').writeFileSync(dest, buf);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function buildOk(id, ranked, song, cover) {
   const candidates = [];
   const seenIds = new Set();
   for (const cand of ranked) {
@@ -553,6 +576,8 @@ function buildOk(id, ranked, song) {
     candidates.push(buildCandidate(cand, conf, song));
     if (candidates.length >= MAX_CANDIDATES) break;
   }
+  // 封面只挂首选那条：批量路径只写首选，备选是给人挑的。
+  if (cover && candidates.length > 0) candidates[0].cover = cover;
   return {
     id: id,
     protocol: 1,
@@ -696,7 +721,19 @@ async function scrape(req) {
     );
   }
 
-  return buildOk(req.id, ranked, song);
+  // 封面在 Cover Art Archive，不在 MusicBrainz 本身。
+  // 拿所选 release 的 mbid 去取 front-500；拿不到就算了（不写文件、不影响命中）。
+  let cover = null;
+  try {
+    const bestRelease = releaseOf(best, song);
+    if (bestRelease && bestRelease.id) {
+      const dest = require('path').join(req.work_dir, 'cover.jpg');
+      await getBinary('https://coverartarchive.org/release/' + bestRelease.id + '/front-500', dest, 10000);
+      cover = { path: 'cover.jpg', mime: 'image/jpeg' };
+    }
+  } catch (e) { log('封面失败（忽略）：' + e.message); }
+
+  return buildOk(req.id, ranked, song, cover);
 }
 
 function handleLine(line) {
