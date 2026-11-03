@@ -71,8 +71,40 @@ function getJson(url, timeoutMs) {
   });
 }
 
+// 二进制下载**必须走 Buffer**：`get()` 里 setEncoding('utf8') 会把 0xFF 这类
+// 非法 UTF-8 字节替换成 U+FFFD，再用 Buffer.from(str, 'binary') 转回去就永久丢了 ——
+// JPEG 的 FF D8 FF 会变成 D8 FF，封面于是少了开头一个字节，
+// 服务端嗅探不出 MIME（application/octet-stream），浏览器直接不渲染。
+// 2026-11-03 用户反馈「刮削成功但封面不显示」，根因就是这里。
 function getBinary(url, dest, timeoutMs) {
-  return get(url, timeoutMs).then((t) => { fs.writeFileSync(dest, Buffer.from(t, 'binary')); });
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, {
+      headers: { 'User-Agent': UA, Referer: 'https://y.qq.com/', Accept: '*/*' },
+      timeout: timeoutMs || 8000,
+    }, (res) => {
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        res.resume();
+        reject(new Error('HTTP ' + res.statusCode));
+        return;
+      }
+      // 关键：**不设 encoding**，收到的就是 Buffer
+      const chunks = [];
+      let size = 0;
+      res.on('data', (c) => {
+        size += c.length;
+        if (size > 16 * 1024 * 1024) { req.destroy(new Error('封面过大')); return; }
+        chunks.push(c);
+      });
+      res.on('end', () => {
+        try {
+          fs.writeFileSync(dest, Buffer.concat(chunks));
+          resolve();
+        } catch (e) { reject(e); }
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('请求超时')));
+    req.on('error', reject);
+  });
 }
 
 // ───────────────────────── 纯函数 ─────────────────────────

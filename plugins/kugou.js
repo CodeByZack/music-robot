@@ -59,6 +59,36 @@ function req(url, timeoutMs, asJson) {
 
 // ───────────────────────── 纯函数 ─────────────────────────
 
+// 二进制下载必须走 Buffer：setEncoding('utf8') 会把 0xFF 这类非法 UTF-8 字节
+// 替换掉，再转回字节就永久损坏（qq.js 踩过：JPEG 头 FF D8 FF → D8 FF，封面不显示）。
+function getBinary(url, dest, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const u = String(url).replace(/^http:\/\//, 'https://');
+    const req = https.get(u, {
+      headers: { 'User-Agent': UA, Referer: 'https://www.kugou.com/', Accept: '*/*' },
+      timeout: timeoutMs || 8000,
+    }, (res) => {
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        res.resume();
+        reject(new Error('HTTP ' + res.statusCode));
+        return;
+      }
+      const chunks = [];
+      let size = 0;
+      res.on('data', (c) => {
+        size += c.length;
+        if (size > 16 * 1024 * 1024) { req.destroy(new Error('封面过大')); return; }
+        chunks.push(c);
+      });
+      res.on('end', () => {
+        try { fs.writeFileSync(dest, Buffer.concat(chunks)); resolve(); } catch (e) { reject(e); }
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('请求超时')));
+    req.on('error', reject);
+  });
+}
+
 function parseFileName(p) {
   if (typeof p !== 'string' || !p) return null;
   const base = p.split(/[\\/]/).pop() || '';
@@ -193,6 +223,18 @@ async function scrape(req) {
     confidence: best.conf, source: 'kugou:' + (s.FileHash || ''), tags,
   };
   if (lyrics) out.lyrics = lyrics;
+
+  // 封面：kugou 的搜索项里有 `Image`（带 {size} 占位）。
+  // 拿不到就算了 —— 封面是锦上添花，绝不能因为它让整次刮削失败。
+  const imgTpl = s.Image ? String(s.Image) : '';
+  if (imgTpl) {
+    try {
+      await sleep(120);
+      const dest = require('path').join(req.work_dir, 'cover.jpg');
+      await getBinary(imgTpl.replace('{size}', '480'), dest, 8000);
+      out.cover = { path: 'cover.jpg', mime: 'image/jpeg' };
+    } catch (e) { log('封面失败（忽略）：' + e.message); }
+  }
   return out;
 }
 

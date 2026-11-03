@@ -189,6 +189,36 @@ async function fetchLyric(musicId) {
   return buildLrc(d && d.data && d.data.lrclist);
 }
 
+// 二进制下载必须走 Buffer（不设 encoding）：setEncoding('utf8') 会把 0xFF 这类
+// 非法 UTF-8 字节替换掉，转回字节就永久损坏（qq.js 踩过：JPEG 头 FF D8 FF → D8 FF）。
+function getBinary(url, dest, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const u = String(url).replace(/^http:\/\//, 'https://');
+    const req = https.get(u, {
+      headers: { 'User-Agent': 'Mozilla/5.0 ( Macintosh ) music-robot/1.0', Referer: 'https://www.kuwo.cn/', Accept: '*/*' },
+      timeout: timeoutMs || 8000,
+    }, (res) => {
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        res.resume();
+        reject(new Error('HTTP ' + res.statusCode));
+        return;
+      }
+      const chunks = [];
+      let size = 0;
+      res.on('data', (c) => {
+        size += c.length;
+        if (size > 16 * 1024 * 1024) { req.destroy(new Error('封面过大')); return; }
+        chunks.push(c);
+      });
+      res.on('end', () => {
+        try { fs.writeFileSync(dest, Buffer.concat(chunks)); resolve(); } catch (e) { reject(e); }
+      });
+    });
+    req.on('timeout', () => req.destroy(new Error('请求超时')));
+    req.on('error', reject);
+  });
+}
+
 async function scrape(req2) {
   const song = req2.song || {};
   const local = parseFileName(song.file_path) || {};
@@ -235,6 +265,18 @@ async function scrape(req2) {
     confidence: best.conf, source: 'kuwo:' + mid, tags,
   };
   if (lyrics) out.lyrics = lyrics;
+
+  // 封面：kuwo 的搜索项里有 `web_albumpic_short`（相对路径，如 `120/78/3/xxx.jpg`），
+  // 拼到 img1.kuwo.cn 上就是一张可用的专辑图（实测 200 / image/jpeg / 合法 JPEG 头）。
+  // 拿不到就算了 —— 封面绝不能因为它让整次刮削失败。
+  const pic = String(s.web_albumpic_short || s.web_artistpic_short || '').trim();
+  if (pic) {
+    try {
+      const dest = require('path').join(req2.work_dir, 'cover.jpg');
+      await getBinary('https://img1.kuwo.cn/star/albumcover/' + pic, dest, 8000);
+      out.cover = { path: 'cover.jpg', mime: 'image/jpeg' };
+    } catch (e) { log('封面失败（忽略）：' + e.message); }
+  }
   return out;
 }
 
