@@ -157,6 +157,33 @@ impl From<rusqlite::Error> for MigrationError {
 }
 
 /// 全部迁移，按版本号严格递增排列。
+/// 每次刮削、每首歌一条记录（详情在 detail 这个 JSON 里）。
+///
+/// 为什么单独一张表而不是写在 songs 上：songs 只该有「当前状态」，
+/// 「这一批每首歌发生了什么」是**历史**，两者生命周期不同。
+/// 保留策略：只留最近 20 批（见 scrape::prune_logs）。
+const MIGRATION_8_SCRAPE_LOGS: &str = r#"
+CREATE TABLE scrape_logs (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    batch_id    TEXT    NOT NULL,
+    song_id     INTEGER NOT NULL,
+    outcome     TEXT    NOT NULL,
+    plugin      TEXT,
+    confidence  REAL,
+    elapsed_ms  INTEGER,
+    detail      TEXT    NOT NULL,
+    created_at  INTEGER NOT NULL
+);
+CREATE INDEX idx_scrape_logs_batch ON scrape_logs(batch_id);
+CREATE INDEX idx_scrape_logs_song  ON scrape_logs(song_id);
+"#;
+
+/// 删掉 `songs.scrape_error`：它只写不读（列表接口刻意不暴露），
+/// 而逐曲原因现在由 `scrape_logs` 承载 —— 两处真相迟早不一致。
+const MIGRATION_9_DROP_SCRAPE_ERROR: &str = r#"
+ALTER TABLE songs DROP COLUMN scrape_error;
+"#;
+
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -192,6 +219,16 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 7,
         name: "song_reports",
         sql: MIGRATION_7_SONG_REPORTS,
+    },
+    Migration {
+        version: 8,
+        name: "scrape_logs",
+        sql: MIGRATION_8_SCRAPE_LOGS,
+    },
+    Migration {
+        version: 9,
+        name: "drop_scrape_error",
+        sql: MIGRATION_9_DROP_SCRAPE_ERROR,
     },
 ];
 
@@ -393,6 +430,9 @@ CREATE INDEX idx_songs_audio_hash ON songs(audio_hash);
 /// 与规范一一对应。
 ///
 /// 存量行 timed_lyrics 为 NULL —— 这是**如实**的：那些文件的歌词确实存在 USLT 里。
+///
+/// ⚠️ 后续（2026-11-02）这一列**不再只对应 SYLT**：刮削插件返回的 LRC 文本也会写进来。
+/// 想看「文件里有没有 SYLT 帧」，得读标签（`SongTagValues.lyrics_timed`），不是这一列。
 const MIGRATION_4_SONGS_TIMED_LYRICS: &str = r#"
 ALTER TABLE songs ADD COLUMN timed_lyrics TEXT;
 "#;

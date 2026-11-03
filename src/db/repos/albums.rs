@@ -26,6 +26,11 @@ pub struct AlbumSummary {
     pub year: Option<i64>,
     /// 现算的曲目数
     pub song_count: i64,
+    /// 封面取这一首的（专辑里 id 最小的那首 = 最早入库的那首）。
+    ///
+    /// 封面存在音频文件里，不落库 —— 列表页要靠这个 id 去调
+    /// `/api/songs/{id}/cover`。None 表示这张专辑下没有可用歌曲（全软删了）。
+    pub cover_song_id: Option<i64>,
     /// 更新时间（Unix 毫秒）
     pub updated_at: i64,
 }
@@ -151,7 +156,8 @@ pub fn list_with_song_count(
     offset: i64,
 ) -> RepoResult<Vec<AlbumSummary>> {
     let mut stmt = conn.prepare(
-        "SELECT a.id, a.name, a.album_artist, a.year, a.updated_at, COUNT(s.id) AS song_count
+        "SELECT a.id, a.name, a.album_artist, a.year, a.updated_at, COUNT(s.id) AS song_count,
+               MIN(s.id) AS cover_song_id
            FROM albums a
            LEFT JOIN songs s ON s.album_id = a.id AND s.deleted_at IS NULL
           GROUP BY a.id, a.name, a.album_artist, a.year, a.updated_at
@@ -167,6 +173,7 @@ pub fn list_with_song_count(
             album_artist: row.get("album_artist")?,
             year: row.get("year")?,
             song_count: row.get("song_count")?,
+            cover_song_id: row.get("cover_song_id")?,
             updated_at: row.get("updated_at")?,
         });
     }

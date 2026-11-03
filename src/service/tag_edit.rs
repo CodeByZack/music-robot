@@ -239,7 +239,6 @@ impl TagEditService {
         // 这些列 `update_tags` 目前并不写，但仍然显式带上原值 ——
         // 将来那个 UPDATE 扩列时不至于静默把它们重置掉。
         updated.scrape_status = old.scrape_status;
-        updated.scrape_error = old.scrape_error.clone();
         updated.added_at = old.added_at;
         if !lyrics_touched {
             updated.lyrics = old.lyrics.clone();

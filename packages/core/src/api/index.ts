@@ -3,6 +3,7 @@ import type {
   Album,
   AlbumSummary,
   AutoScanState,
+  ScrapeLogEntry,
   ArtistName,
   ArtistRow,
   HistoryEntry,
@@ -223,6 +224,9 @@ export function createApi(http: Http) {
        */
       startScrape: (body?: ScrapeRequest) => http.post<JobAccepted>('/api/scrape', body),
       scrape: (batchId: string) => http.get<Job>(`/api/scrape/${batchId}`),
+      /** 逐曲刮削日志（admin）。参数都可选：只看某一批 / 只看失败。 */
+      scrapeLogs: (params: { batch_id?: string; outcome?: string; limit?: number } = {}) =>
+        http.get<{ items: ScrapeLogEntry[]; count: number }>(`/api/scrape/logs${qs(params)}`),
       /**
        * 定时刷新（自动扫描）的设置与账本。**仅 admin**。
        *
@@ -231,8 +235,11 @@ export function createApi(http: Http) {
        */
       autoScan: () => http.get<AutoScanState>('/api/auto-scan'),
       /** 改间隔（分钟，0 = 关闭）。落库并立即生效，重启后照旧。 */
-      setAutoScan: (minutes: number) =>
-        http.put<AutoScanState>('/api/auto-scan', { auto_interval_minutes: minutes }),
+      setAutoScan: (minutes: number, afterScan?: boolean) =>
+        http.put<AutoScanState>('/api/auto-scan', {
+          auto_interval_minutes: minutes,
+          ...(afterScan === undefined ? {} : { after_scan: afterScan }),
+        }),
     },
 
     /**

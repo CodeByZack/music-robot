@@ -300,6 +300,7 @@ fn album_summary_json(summary: &AlbumSummary) -> Value {
         "album_artist": summary.album_artist,
         "year": summary.year,
         "song_count": summary.song_count,
+        "cover_song_id": summary.cover_song_id,
         "updated_at": summary.updated_at,
     })
 }
@@ -1352,11 +1353,6 @@ mod tests {
                     ..Default::default()
                 },
             );
-            conn.execute(
-                "UPDATE songs SET scrape_error = ?2 WHERE id = ?1",
-                params![id, "插件全部未命中（内部原因）"],
-            )
-            .expect("写内部字段");
             id
         };
 
@@ -1737,11 +1733,6 @@ mod tests {
                     ..Default::default()
                 },
             );
-            conn.execute(
-                "UPDATE songs SET scrape_error = '内部失败原因' WHERE id = ?1",
-                params![id],
-            )
-            .expect("写内部字段");
             album
         };
 

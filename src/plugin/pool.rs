@@ -485,7 +485,10 @@ impl PoolInner {
         cmd.args(self.meta.command.iter().skip(1));
         cmd.stdin(Stdio::piped());
         cmd.stdout(Stdio::piped());
-        cmd.stderr(Stdio::null());
+        // 插件的 stderr 以前直接丢进 null —— 插件里 log() 写的「为什么没搜到」
+        // 全都没人接（2026-11-02 用户反馈「看不到细节」的元凶之一）。
+        // 现在接上管道、由一个读线程转进服务端日志（debug 级，避免真插件刷屏）。
+        cmd.stderr(Stdio::piped());
         cmd.current_dir(work_dir);
         sandbox::apply(&mut cmd, &self.sandbox)
             .map_err(|e| PoolError::Spawn(std::io::Error::other(e.to_string())))?;
@@ -502,6 +505,21 @@ impl PoolInner {
                 work_dir.display()
             ),
         );
+        // stderr 读线程：只在该插件进程活着期间跑，读完即退出。
+        if let Some(err) = child.stderr.take() {
+            let name = self.meta.name.clone();
+            std::thread::spawn(move || {
+                use std::io::BufRead;
+                let reader = std::io::BufReader::new(err);
+                for line in reader.lines().map_while(Result::ok) {
+                    let line = line.trim();
+                    if !line.is_empty() {
+                        crate::serverlog::debug("plugin", format!("[{name}] {line}"));
+                    }
+                }
+            });
+        }
+
         let stdin = match child.stdin.take() {
             Some(s) => s,
             None => {

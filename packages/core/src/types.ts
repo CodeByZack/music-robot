@@ -69,6 +69,13 @@ export interface AlbumSummary {
   album_artist: string | null;
   year: number | null;
   song_count: number;
+  /**
+   * 封面取这一首的（专辑里最早入库的那首）。
+   *
+   * 封面存在音频文件里、不落库，所以列表页要靠这个 id 去调
+   * `/api/songs/{id}/cover`。null 表示这张专辑下没有可用歌曲。
+   */
+  cover_song_id?: number | null;
   updated_at?: number;
 }
 
@@ -82,6 +89,8 @@ export interface AlbumSummary {
 export interface ArtistRow {
   name: string;
   song_count: number;
+  /** 封面取这首歌的；没有封面可用时为 null。 */
+  cover_song_id?: number | null;
   album_count: number;
 }
 
@@ -282,7 +291,7 @@ export interface Job {
  * - `{song_ids:[1,2]}` → 只听点名的，**可含已 done 的**（唯一的「重新刮削」入口）
  */
 export interface ScrapeRequest {
-  mode?: 'pending' | 'failed';
+  mode?: 'pending' | 'failed' | 'all';
   song_ids?: number[];
   /**
    * `false` = **只入库，绝不碰原文件**。缺省 `true`（与历史行为一致）。
@@ -566,6 +575,8 @@ export interface PluginInventory {
  * 时间字段都是 Unix 毫秒，`null` 表示「从没跑过」或「没排期」。
  */
 export interface AutoScanState {
+  /** 扫描结束后是否自动刮削新入库的歌（存在数据库里，可改）。 */
+  after_scan: boolean;
   /** 间隔（分钟），**0 = 关闭** */
   interval_minutes: number;
   /** 后端允许的上限（24 小时），界面拿它做校验 */
@@ -599,4 +610,21 @@ export interface ReportRow {
   // 写成 string[] 会让界面调 .join 时直接抛错、整页空白（2026-10-21 踩过）。
   song: { id: number; title: string | null; artists: string | null } | null;
   user: { id: number; username: string } | null;
+}
+
+/** 一条逐曲刮削记录（`GET /api/scrape/logs`）。 */
+export interface ScrapeLogEntry {
+  batch_id: string;
+  song_id: number;
+  /** done | failed | skipped_busy | error */
+  outcome: string;
+  plugin: string | null;
+  confidence: number | null;
+  elapsed_ms: number | null;
+  /** 现在是 `{ error }`；后续会扩成 attempts / wrote_db / cover / lyrics。 */
+  detail: { error?: string } & Record<string, unknown>;
+  created_at: number;
+  /** 连表拿的，歌被硬删时为 null */
+  title: string | null;
+  artists: string | null;
 }

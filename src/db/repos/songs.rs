@@ -98,7 +98,7 @@ pub fn get_many(conn: &Connection, ids: &[i64]) -> RepoResult<Vec<Song>> {
 /// 查询 / 返回统一使用的列清单，与 [row_to_song] 一一对应。
 const COLUMNS: &str = "id, file_path, album_id, title, artists, album_artist, year, genres, \
      track, disc, duration_ms, bitrate_bps, format, audio_hash, file_size, file_mtime, \
-     search_text, lyrics, timed_lyrics, scrape_status, scrape_error, scrape_at, deleted_at, added_at, updated_at";
+     search_text, lyrics, timed_lyrics, scrape_status, scrape_at, deleted_at, added_at, updated_at";
 
 /// 插入一首歌，返回新行 id。
 ///
@@ -110,10 +110,10 @@ pub fn insert(conn: &Connection, song: &Song) -> RepoResult<i64> {
         "INSERT INTO songs (
              file_path, album_id, title, artists, album_artist, year, genres, track, disc,
              duration_ms, bitrate_bps, format, audio_hash, file_size, file_mtime,
-             search_text, lyrics, timed_lyrics, scrape_status, scrape_error, scrape_at, added_at, updated_at
+             search_text, lyrics, timed_lyrics, scrape_status, scrape_at, added_at, updated_at
          ) VALUES (
              ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9,
-             ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23
+             ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22
          )",
         params![
             song.file_path,
@@ -135,7 +135,6 @@ pub fn insert(conn: &Connection, song: &Song) -> RepoResult<i64> {
             song.lyrics,
             song.timed_lyrics,
             song.scrape_status.as_str(),
-            song.scrape_error,
             song.scrape_at,
             now,
             now,
@@ -338,18 +337,14 @@ pub fn update_tags(conn: &Connection, song: &Song) -> RepoResult<usize> {
 }
 
 /// 改刮削状态（可选带错误信息），同时把 scrape_at / updated_at 盖成当前时间。
-pub fn update_scrape_status(
-    conn: &Connection,
-    id: i64,
-    status: ScrapeStatus,
-    scrape_error: Option<&str>,
-) -> RepoResult<usize> {
+pub fn update_scrape_status(conn: &Connection, id: i64, status: ScrapeStatus) -> RepoResult<usize> {
     let now = crate::db::now_unix_ms();
+    // 失败原因不再写这一列：逐曲原因归 scrape_logs（迁移 v9 删掉了 scrape_error）。
     let changed = conn.execute(
         "UPDATE songs
-            SET scrape_status = ?2, scrape_error = ?3, scrape_at = ?4, updated_at = ?4
+            SET scrape_status = ?2, scrape_at = ?3, updated_at = ?3
           WHERE id = ?1",
-        params![id, status.as_str(), scrape_error, now],
+        params![id, status.as_str(), now],
     )?;
     Ok(changed)
 }
@@ -431,7 +426,6 @@ fn row_to_song(row: &Row<'_>) -> RepoResult<Song> {
         lyrics: row.get("lyrics")?,
         timed_lyrics: row.get("timed_lyrics")?,
         scrape_status,
-        scrape_error: row.get("scrape_error")?,
         scrape_at: row.get("scrape_at")?,
         deleted_at: row.get("deleted_at")?,
         added_at: row.get("added_at")?,
@@ -678,7 +672,6 @@ mod tests {
             lyrics: None,
             timed_lyrics: None,
             scrape_status: ScrapeStatus::Pending,
-            scrape_error: None,
             scrape_at: None,
             deleted_at: None,
             added_at: 0,
@@ -707,7 +700,7 @@ mod tests {
             (ids[5], ScrapeStatus::Done),
             (ids[6], ScrapeStatus::Failed),
         ] {
-            update_scrape_status(&conn, id, status, None).expect("改状态");
+            update_scrape_status(&conn, id, status).expect("改状态");
         }
 
         let b = count_by_scrape_status(&conn).expect("计数");
@@ -786,20 +779,19 @@ mod tests {
 
         // 改：刮削状态
         assert_eq!(
-            update_scrape_status(&conn, id, ScrapeStatus::Done, None).expect("改状态"),
+            update_scrape_status(&conn, id, ScrapeStatus::Done).expect("改状态"),
             1
         );
         let scraped = get(&conn, id, false).expect("重查").expect("应能查到");
         assert_eq!(scraped.scrape_status, ScrapeStatus::Done);
         assert!(scraped.scrape_at.is_some(), "刮削时间应被盖章");
         assert_eq!(
-            update_scrape_status(&conn, id, ScrapeStatus::Failed, Some("全部插件未命中"))
+            update_scrape_status(&conn, id, ScrapeStatus::Failed)
                 .expect("改失败状态"),
             1
         );
         let failed = get(&conn, id, false).expect("重查").expect("应能查到");
         assert_eq!(failed.scrape_status, ScrapeStatus::Failed);
-        assert_eq!(failed.scrape_error.as_deref(), Some("全部插件未命中"));
 
         // 删：先软删（默认查询看不到），再物理清除
         assert_eq!(mark_deleted(&conn, id).expect("标记删除"), 1);

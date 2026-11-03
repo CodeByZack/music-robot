@@ -256,6 +256,8 @@ pub fn build_runner(
         plugins,
         config.scrape.clone(),
         Arc::clone(self_write),
+        // 只入库模式下抓到的封面要落这里（库里没有封面列）
+        Some(std::path::PathBuf::from(&config.audio.cover_dir)),
     );
     Arc::new(BatchRunner::new(Arc::new(service)))
 }

@@ -153,6 +153,11 @@ pub struct WatcherConfig {
 /// `scrape` 段。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScrapeConfig {
+    /// 扫描结束后是否自动刮削新入库的歌（只入库，不写文件）。
+    ///
+    /// 默认**开**：加歌进去自动补全元数据。关掉之后只能手动点「开始刮削」。
+    /// 测试里默认关，避免「扫完队列还在」这类假设被后台批次抢掉。
+    pub after_scan: bool,
     /// 同时进行的刮削任务数（>= 1）
     pub concurrency: u32,
     /// 每批送进刮削器的曲目数（>= 1）
@@ -355,6 +360,7 @@ impl Config {
                 self_write_suppress_ms: crate::watcher::suppress::DEFAULT_TTL.as_millis() as u64,
             },
             scrape: ScrapeConfig {
+                after_scan: true,
                 concurrency: 3,
                 batch_size: 100,
                 // 与插件清单缺省超时同一个常量：30_000ms → 30s

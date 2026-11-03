@@ -218,6 +218,10 @@ pub enum ScrapeOutcome {
         plugin: String,
         /// 该插件给出的 confidence
         confidence: f64,
+        /// 命中前的尝试记录（"qq：搜不到" 这种），给日志用
+        attempts: Vec<String>,
+        /// 改了什么（"标题 → 新标题；专辑 → X"），人话，给日志用
+        changes: String,
     },
     /// 全部插件未命中（或全部尝试都出错），status = failed
     Failed {
@@ -252,7 +256,7 @@ impl ScrapeOutcome {
 impl fmt::Display for ScrapeOutcome {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            ScrapeOutcome::Done { id, plugin, confidence } => write!(
+            ScrapeOutcome::Done { id, plugin, confidence, .. } => write!(
                 f,
                 "刮削命中：曲目 {id} 由插件 {plugin} 命中（confidence {confidence:.2}），已落库"
             ),
@@ -482,6 +486,8 @@ pub struct ScrapeService {
     plugins: Vec<PluginSlot>,
     cfg: ScrapeConfig,
     self_write: Arc<SelfWriteRegistry>,
+    /// 封面缓存目录（`covers/{id}.img`）。只入库模式下封面只能落这里。
+    cover_dir: Option<PathBuf>,
     clock: Arc<dyn Clock>,
     seq: AtomicU64,
 }
@@ -493,8 +499,9 @@ impl ScrapeService {
         plugins: Vec<ScrapePlugin>,
         cfg: ScrapeConfig,
         self_write: Arc<SelfWriteRegistry>,
+        cover_dir: Option<PathBuf>,
     ) -> ScrapeService {
-        ScrapeService::with_clock(db, plugins, cfg, self_write, Arc::new(SystemClock))
+        ScrapeService::with_clock(db, plugins, cfg, self_write, cover_dir, Arc::new(SystemClock))
     }
 
     /// 用可注入的时钟构造（测试用假时钟推进冷却窗口）。
@@ -503,6 +510,7 @@ impl ScrapeService {
         plugins: Vec<ScrapePlugin>,
         cfg: ScrapeConfig,
         self_write: Arc<SelfWriteRegistry>,
+        cover_dir: Option<PathBuf>,
         clock: Arc<dyn Clock>,
     ) -> ScrapeService {
         let slots = plugins
@@ -533,6 +541,7 @@ impl ScrapeService {
             plugins: slots,
             cfg,
             self_write,
+            cover_dir,
             clock,
             seq: AtomicU64::new(0),
         }
@@ -614,10 +623,21 @@ impl ScrapeService {
         // ③ 落地。
         match hit {
             Some(found) => {
-                let result = self.commit_hit(song, found, write_files);
-                if let Err(e) = &result {
+                // commit_hit 看不到 attempts（它在调用链的另一层），这里补回去，
+                // 让日志能记「命中前试过哪些插件」。
+                let result = self.commit_hit(song, found, write_files).map(|outcome| match outcome {
+                    ScrapeOutcome::Done { id, plugin, confidence, changes, .. } => ScrapeOutcome::Done {
+                        id,
+                        plugin,
+                        confidence,
+                        changes,
+                        attempts: attempts.clone(),
+                    },
+                    other => other,
+                });
+                if let Err(_e) = &result {
                     // 尽力把状态落成 failed，别让这首歌永远卡在 processing。
-                    let _ = self.set_status(song_id, ScrapeStatus::Failed, Some(&e.to_string()));
+                    let _ = self.set_status(song_id, ScrapeStatus::Failed);
                 }
                 result
             }
@@ -627,7 +647,7 @@ impl ScrapeService {
                 } else {
                     attempts.join("；")
                 };
-                self.set_status(song_id, ScrapeStatus::Failed, Some(&error))?;
+                self.set_status(song_id, ScrapeStatus::Failed)?;
                 Ok(ScrapeOutcome::Failed { id: song_id, error })
             }
         }
@@ -877,6 +897,17 @@ impl ScrapeService {
             self.self_write.note_write(&path);
             write_tags(&path, &meta)
         } else {
+            // 只入库模式：**库里没有封面列**，封面只能落到缓存文件
+            // （`covers/{id}.img`，与 `GET /cover` 和扫描用的是同一个位置）。
+            //
+            // 不做这一步的话，自动刮削（固定 write_files=false）抓到的封面会被
+            // 直接丢掉 —— 「抓了但一张都留不下」（2026-11-02 用户发现）。
+            if let (Some(dir), Some(pics)) = (self.cover_dir.as_deref(), cover_pictures.as_ref()) {
+                if let Some(pic) = pics.first().filter(|p| !p.data.is_empty()) {
+                    let _ = std::fs::create_dir_all(dir);
+                    let _ = std::fs::write(dir.join(format!("{}.img", song.id)), &pic.data);
+                }
+            }
             Ok(())
         };
 
@@ -888,14 +919,37 @@ impl ScrapeService {
         apply_tags_to_song(&tx, &mut song, &tags)?;
         let album_after = album_name(&tx, song.album_id);
         // 歌词只入 DB：Absent = 保留原值，Clear = 清空，Set = 覆盖。
+        //
+        // **按内容分两个字段**（对应 ID3 的两种帧）：
+        //   · 带 `[mm:ss.xx]` 时间轴 → `timed_lyrics`（SYLT 那一路）
+        //   · 纯文本            → `lyrics`（USLT 那一路）
+        //
+        // 为什么要判：下载器（QQ / 酷我）常把 LRC 文本当纯文本塞进 USLT，
+        // 如果一律写进 `lyrics`，播放器的滚动逻辑就永远拿不到时间轴
+        // （它优先读 `timed_lyrics`，见 types.ts 的注释）。
         let mut extra: Vec<String> = Vec::new();
         match &lyrics {
             FieldUpdate::Set(text) => {
-                song.lyrics = Some(text.clone());
-                extra.push(format!("歌词「已更新 {} 字」", text.chars().count()));
+                let n = text.chars().count();
+                if has_lrc_timestamps(text) {
+                    song.timed_lyrics = Some(text.clone());
+                    // 带时间轴的歌词同时在 `lyrics` 里留一份纯文本，
+                    // 让「不支持滚动」的地方也能显示。
+                    song.lyrics = Some(strip_lrc_timestamps(text));
+                    extra.push(format!("同步歌词「已更新 {n} 字」"));
+                } else {
+                    // 纯文本也要洗：下载器常把 QQ 音乐的 LRC 文件整段塞进来，
+                    // 里面带着 `[id:…]` `[ar:…]` `[hash:…]` `[total:…]` 这些元数据行，
+                    // 它们不是歌词，直接显示出来就是一堆噪音（2026-11-03 用户反馈）。
+                    let cleaned = strip_lrc_timestamps(text);
+                    let n2 = cleaned.chars().count();
+                    song.lyrics = Some(cleaned);
+                    extra.push(format!("歌词「已更新 {n2} 字」"));
+                }
             }
             FieldUpdate::Clear => {
                 song.lyrics = None;
+                song.timed_lyrics = None;
                 extra.push("歌词「已清空」".to_string());
             }
             FieldUpdate::Absent => {}
@@ -904,7 +958,7 @@ impl ScrapeService {
             refresh_file_stat(&mut song);
         }
         songs::update_tags(&tx, &song)?;
-        let error_text = write_result
+        let _error_text = write_result
             .as_ref()
             .err()
             .map(|e| format!("写回文件标签失败：{e}"));
@@ -913,7 +967,7 @@ impl ScrapeService {
         } else {
             ScrapeStatus::Failed
         };
-        songs::update_scrape_status(&tx, song.id, status, error_text.as_deref())?;
+        songs::update_scrape_status(&tx, song.id, status)?;
         tx.commit()?;
 
         // 日志放在 commit 之后：这时说「已落库」才是真的。写回失败的算 error ——
@@ -939,7 +993,13 @@ impl ScrapeService {
                         song.id,
                     ),
                 );
-                Ok(ScrapeOutcome::Done { id: song.id, plugin, confidence })
+                Ok(ScrapeOutcome::Done {
+                    id: song.id,
+                    plugin,
+                    confidence,
+                    attempts: Vec::new(),
+                    changes: detail.clone(),
+                })
             }
             Err(e) => {
                 crate::serverlog::error(
@@ -964,10 +1024,9 @@ impl ScrapeService {
         &self,
         song_id: i64,
         status: ScrapeStatus,
-        scrape_error: Option<&str>,
     ) -> Result<(), ScrapeError> {
         let conn = self.db.acquire()?;
-        songs::update_scrape_status(&conn, song_id, status, scrape_error)?;
+        songs::update_scrape_status(&conn, song_id, status)?;
         Ok(())
     }
 }
@@ -1004,38 +1063,57 @@ impl BatchRunner {
     /// 跑一批：取 scrape_status = 'pending' 的曲目（最多 batch_size 首）。
     ///
     /// failed 的行**不会**被这里取到 —— 失败不自动重试。
-    pub fn run(&self, write_files: bool) -> Result<BatchReport, ScrapeError> {
+    pub fn run(&self, batch_id: &str, write_files: bool) -> Result<BatchReport, ScrapeError> {
         let limit = self.service.cfg.batch_size.max(1) as usize;
         let ids = {
             let conn = self.service.db.acquire()?;
             queue_ids(&conn, ScrapeStatus::Pending, limit)?
         };
-        self.process(ids, write_files)
+        self.process(batch_id, ids, write_files)
     }
 
     /// 批量重刮失败项：取 scrape_status = 'failed' 的曲目（最多 batch_size 首）。
-    pub fn run_failed(&self, write_files: bool) -> Result<BatchReport, ScrapeError> {
+    pub fn run_failed(&self, batch_id: &str, write_files: bool) -> Result<BatchReport, ScrapeError> {
         let limit = self.service.cfg.batch_size.max(1) as usize;
         let ids = {
             let conn = self.service.db.acquire()?;
             queue_ids(&conn, ScrapeStatus::Failed, limit)?
         };
-        self.process(ids, write_files)
+        self.process(batch_id, ids, write_files)
+    }
+
+    /// **强制重刮全部**：不看 scrape_status，所有未软删的歌都重来一遍。
+    ///
+    /// 用于「刮削逻辑变了、想回填」的场景（比如补封面、改歌词落点）。
+    /// 注意：这是**覆盖式**的 —— done 的歌也会被重刮，结果以这次为准。
+    pub fn run_all(&self, batch_id: &str, write_files: bool) -> Result<BatchReport, ScrapeError> {
+        // **不按 batch_size 截断**：这个入口的语义就是「全部重来」，
+        // 截断会让用户点好几次还以为刮完了（2026-11-02 用户要求）。
+        // 一次性把 id 全捞进内存：一万首也就 80KB，不是问题。
+        let ids = {
+            let conn = self.service.db.acquire()?;
+            queue_all_ids(&conn)?
+        };
+        self.process(batch_id, ids, write_files)
     }
 
     /// 显式重刮指定曲目（单曲重刮 / 手工挑出来的集合）。
-    pub fn run_ids(&self, ids: &[i64], write_files: bool) -> Result<BatchReport, ScrapeError> {
-        self.process(ids.to_vec(), write_files)
+    pub fn run_ids(&self, batch_id: &str, ids: &[i64], write_files: bool) -> Result<BatchReport, ScrapeError> {
+        self.process(batch_id, ids.to_vec(), write_files)
     }
 
     /// 多线程消费一个 id 队列。WorkerPool 同步且带内部背压，这里是真并发
     /// （每个线程各借各的 worker），不是「假并发」。
-    fn process(&self, ids: Vec<i64>, write_files: bool) -> Result<BatchReport, ScrapeError> {
+    fn process(&self, batch_id: &str, ids: Vec<i64>, write_files: bool) -> Result<BatchReport, ScrapeError> {
         let total = ids.len();
         self.progress.reset(total);
         if total == 0 {
             return Ok(BatchReport::default());
         }
+
+        // 保留策略：只留最近 20 批。日志是观测用的，不是审计档案 ——
+        // 无限增长会让一个 5MB 的库变几十 MB（每首歌一条）。
+        prune_logs(&self.service.db);
 
         let queue = Arc::new(Mutex::new(VecDeque::from(ids)));
         let issues: Arc<Mutex<Vec<ScrapeIssue>>> = Arc::new(Mutex::new(Vec::new()));
@@ -1047,6 +1125,7 @@ impl BatchRunner {
             let service = Arc::clone(&self.service);
             let progress = Arc::clone(&self.progress);
             let issues = Arc::clone(&issues);
+            let bid = batch_id.to_string();
             handles.push(std::thread::spawn(move || loop {
                 let next = match queue.lock() {
                     Ok(mut guard) => guard.pop_front(),
@@ -1054,7 +1133,19 @@ impl BatchRunner {
                 };
                 let Some(id) = next else { break };
                 match service.scrape_song_with(id, write_files) {
-                    Ok(ScrapeOutcome::Done { .. }) => progress.record_done(),
+                    Ok(ScrapeOutcome::Done { id, plugin, confidence, attempts, changes }) => {
+                        progress.record_done();
+                        // 命中时把「谁命中的、多少分」记下来 —— 这是日志里最常被问的两个值。
+                        insert_log(
+                            &service.db,
+                            &bid,
+                            id,
+                            "done",
+                            Some(&plugin),
+                            confidence,
+                            serde_json::json!({ "attempts": attempts, "changes": changes }),
+                        );
+                    }
                     Ok(ScrapeOutcome::Failed { id, error }) => {
                         progress.record_failed();
                         // 逐曲一条：批次汇总只给「失败 N」，不说是哪几首、为什么。
@@ -1062,10 +1153,12 @@ impl BatchRunner {
                             "scrape",
                             format!("曲目 {id} 未完成刮削：{error}"),
                         );
+                        insert_log(&service.db, &bid, id, "failed", None, 0.0, serde_json::json!({ "error": error }));
                         push_issue(&issues, ScrapeIssue { song_id: id, message: error });
                     }
                     Ok(ScrapeOutcome::SkippedBusy { id }) => {
                         progress.record_skipped();
+                        insert_log(&service.db, &bid, id, "skipped_busy", None, 0.0, serde_json::json!({}));
                         crate::serverlog::warn(
                             "scrape",
                             format!("曲目 {id} 正在处理中（processing），本次跳过"),
@@ -1080,6 +1173,7 @@ impl BatchRunner {
                     }
                     Err(e) => {
                         progress.record_failed();
+                        insert_log(&service.db, &bid, id, "error", None, 0.0, serde_json::json!({ "error": e.to_string() }));
                         crate::serverlog::warn("scrape", format!("曲目 {id} 刮削出错：{e}"));
                         push_issue(&issues, ScrapeIssue { song_id: id, message: e.to_string() });
                     }
@@ -1132,6 +1226,63 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 ///
 /// 【偏离说明】songs repo 没有按 scrape_status 过滤的接口，而本步不允许改 src/db/**，
 /// 所以这一条 SQL 写在服务层，全部走参数绑定。
+/// 只保留最近 20 批的日志。
+///
+/// `batch_id` 形如 `scrape-1793104291654-2`，按字符串降序就是按时间降序。
+/// 失败只记日志（日志是观测，不该让刮削失败）。
+fn prune_logs(db: &DbPool) {
+    let Ok(conn) = db.acquire() else { return };
+    let _ = conn.execute(
+        "DELETE FROM scrape_logs WHERE batch_id NOT IN (
+           SELECT batch_id FROM (
+             SELECT DISTINCT batch_id FROM scrape_logs ORDER BY batch_id DESC LIMIT 20
+           )
+         )",
+        [],
+    );
+}
+
+/// 落一条逐曲日志。**失败只记日志、绝不打断刮削** —— 日志是观测，不是业务。
+///
+/// `detail` 现在是 `{ "error": "..." }`；后续会把 attempts / wrote_db / cover /
+/// lyrics 也塞进这个 JSON（表结构不用动）。
+fn insert_log(
+    db: &DbPool,
+    batch_id: &str,
+    song_id: i64,
+    outcome: &str,
+    plugin: Option<&str>,
+    confidence: f64,
+    detail: serde_json::Value,
+) {
+    let Ok(conn) = db.acquire() else { return };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let _ = conn.execute(
+        "INSERT INTO scrape_logs
+           (batch_id, song_id, outcome, plugin, confidence, elapsed_ms, detail, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6, ?7)",
+        params![batch_id, song_id, outcome, plugin, confidence, detail.to_string(), now],
+    );
+}
+
+/// 取所有未软删的歌（不看状态），给「强制重刮全部」用。
+fn queue_all_ids(conn: &Connection) -> Result<Vec<i64>, rusqlite::Error> {
+    let mut stmt = conn.prepare(
+        "SELECT id FROM songs
+          WHERE deleted_at IS NULL
+          ORDER BY id",
+    )?;
+    let rows = stmt.query_map([], |row| row.get::<_, i64>(0))?;
+    let mut out = Vec::new();
+    for row in rows {
+        out.push(row?);
+    }
+    Ok(out)
+}
+
 fn queue_ids(
     conn: &Connection,
     status: ScrapeStatus,
@@ -1161,7 +1312,7 @@ fn claim_song(conn: &Connection, song_id: i64) -> Result<bool, rusqlite::Error> 
     let now = crate::db::now_unix_ms();
     let changed = conn.execute(
         "UPDATE songs
-            SET scrape_status = ?2, scrape_error = NULL, scrape_at = ?3, updated_at = ?3
+            SET scrape_status = ?2, scrape_at = ?3, updated_at = ?3
           WHERE id = ?1 AND deleted_at IS NULL AND scrape_status <> ?2",
         params![song_id, ScrapeStatus::Processing.as_str(), now],
     )?;
@@ -1179,6 +1330,88 @@ fn song_ref(song: &Song, album_name: Option<&str>) -> SongRef {
         audio_hash: song.audio_hash.clone(),
         fingerprint: None,
     }
+}
+
+/// 歌词里有没有 `[mm:ss]` / `[mm:ss.xx]` 时间轴。
+///
+/// 判定要**保守**：至少两行带时间戳才算 LRC —— 一行可能只是正文里恰好有个方括号。
+/// `[ar:歌手]` 这种元数据行不算时间轴（冒号前不是纯数字）。
+/// 判断 `[...]` 里的是不是时间轴。
+///
+/// 支持两种写法（都在真实库里见过）：
+///   · `[00:12]` / `[00:12.34]`      —— 标准 LRC（分:秒）
+///   · `[0:00:12]` / `[0:00:12.34]`  —— 带小时的（QQ 音乐 QRC 转出来的常见这种）
+///
+/// 曾经只认第一种，于是 `[0:00:12]` 被当成正文原样显示（2026-11-03 用户截图）。
+fn is_timestamp_tag(tag: &str) -> bool {
+    let parts: Vec<&str> = tag.split(0x3a as char).collect();
+    if parts.len() != 2 && parts.len() != 3 {
+        return false;
+    }
+    let (last, head) = parts.split_last().expect("len 已判过");
+    // 最后一段允许带小数：`12.34`
+    let (secs, frac) = match last.split_once(0x2e as char) {
+        Some((a, b)) => (a, Some(b)),
+        None => (*last, None),
+    };
+    if frac.is_some_and(|f| f.is_empty() || !f.chars().all(|c| c.is_ascii_digit())) {
+        return false;
+    }
+    secs.chars().all(|c| c.is_ascii_digit())
+        && !secs.is_empty()
+        && head.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
+}
+
+fn has_lrc_timestamps(text: &str) -> bool {
+    let mut hits = 0;
+    for line in text.lines() {
+        let line = line.trim_start();
+        let Some(rest) = line.strip_prefix(0x5b as char) else { continue };
+        let Some(close) = rest.find(|c: char| c == 0x5d as char) else { continue };
+        if is_timestamp_tag(&rest[..close]) {
+            hits += 1;
+            if hits >= 2 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// 去掉每行开头的时间轴标签，留下纯文本（给不支持滚动的展示用）。
+fn strip_lrc_timestamps(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        let mut rest = line.trim_start();
+        loop {
+            if !rest.starts_with(0x5b as char) {
+                break;
+            }
+            let Some(close) = rest.find(|c: char| c == 0x5d as char) else { break };
+            let tag = &rest[1..close];
+            // 两类标签都要去：时间轴 `[00:12.00]`（冒号前是数字）
+            // 与元数据 `[ar:Jam]` `[id:$00000000]`（冒号前是字母）
+            let is_tag = is_timestamp_tag(tag)
+                || tag.split_once(0x3a as char).is_some_and(|(key, _)| {
+                    !key.is_empty()
+                        && key.chars().all(|c| c.is_ascii_alphanumeric() || c == 0x5f as char)
+                });
+            if !is_tag {
+                break;
+            }
+            rest = &rest[close + 1..];
+        }
+        let body = rest.trim_end();
+        // 整行都是标签 → 洗完是空的 → 整行丢弃，也不留空行
+        if body.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(0x0a as char);
+        }
+        out.push_str(body);
+    }
+    out
 }
 
 /// 把插件的三态标签翻成 [Id3EditMeta]。
@@ -1703,6 +1936,7 @@ mod tests {
 
         fn config(&self) -> ScrapeConfig {
             ScrapeConfig {
+                after_scan: false, // 单测不跑扫描，这个开关无关
                 concurrency: 1,
                 batch_size: 50,
                 task_timeout_sec: 20,
@@ -1721,6 +1955,7 @@ mod tests {
                 plugins,
                 self.config(),
                 Arc::new(SelfWriteRegistry::default()),
+                None, // 单测不写封面缓存
                 clock,
             ))
         }
@@ -1867,7 +2102,6 @@ mod tests {
         let row = songs::get(&conn, song.id, false).expect("查").expect("行");
         assert_eq!(row.scrape_status, ScrapeStatus::Done);
         assert_eq!(row.title.as_deref(), Some("Hit Title"));
-        assert_eq!(row.scrape_error, None);
 
         let tags = read_tags(Path::new(&song.file_path)).expect("读回文件标签");
         assert_eq!(tags.title.as_deref(), Some("Hit Title"), "命中的标签必须写回文件");
@@ -1910,7 +2144,7 @@ mod tests {
         let conn = env.conn();
         let row = songs::get(&conn, song.id, false).expect("查").expect("行");
         assert_eq!(row.scrape_status, ScrapeStatus::Failed);
-        assert!(row.scrape_error.as_deref().unwrap_or("").contains("0.79"));
+        // 「为什么没命中」现在只进 scrape_logs（v9 删掉了 songs.scrape_error）
         assert_eq!(row.title, song.title, "未命中不能改 DB 标签");
 
         let after = std::fs::read(&song.file_path).expect("读文件");
@@ -1965,7 +2199,6 @@ mod tests {
         let conn = env.conn();
         let row = songs::get(&conn, song.id, false).expect("查").expect("行");
         assert_eq!(row.scrape_status, ScrapeStatus::Failed);
-        assert_eq!(row.scrape_error.as_deref(), Some(error.as_str()));
         assert_eq!(row.title, song.title, "未命中不能改 DB 标签");
 
         let after = std::fs::read(&song.file_path).expect("读文件");
@@ -2091,11 +2324,11 @@ mod tests {
         ));
 
         let runner = BatchRunner::new(Arc::clone(&service));
-        let batch = runner.run(true).expect("普通批次");
+        let batch = runner.run("test-batch", true).expect("普通批次");
         assert_eq!(batch.total, 0, "failed 的歌不该出现在 pending 队列里");
         assert_eq!(calls(&env, "notfound"), 1, "失败不自动重试：不该有第二次调用");
 
-        let retry = runner.run_failed(true).expect("重刮失败项");
+        let retry = runner.run_failed("test-batch", true).expect("重刮失败项");
         assert_eq!(retry.total, 1, "批量失败项重刮必须取到这首歌");
         assert_eq!(retry.failed, 1);
         assert_eq!(calls(&env, "notfound"), 2, "显式重新提交才允许再次调用插件");
@@ -2110,7 +2343,7 @@ mod tests {
         let service = env.service(vec![plugin(&env, "hit", &body_hit("0.90", "{\"title\":\"Batch\"}"))]);
         let runner = BatchRunner::new(Arc::clone(&service));
 
-        let report = runner.run(true).expect("批次");
+        let report = runner.run("test-batch", true).expect("批次");
         assert_eq!(report.total, 2);
         assert_eq!(report.done, 2);
         assert_eq!(report.failed, 0);
@@ -2126,7 +2359,7 @@ mod tests {
             let row = songs::get(&conn, song.id, false).expect("查").expect("行");
             assert_eq!(row.scrape_status, ScrapeStatus::Done);
         }
-        assert_eq!(runner.run(true).expect("空批次").total, 0, "跑完 pending 队列就空了");
+        assert_eq!(runner.run("test-batch", true).expect("空批次").total, 0, "跑完 pending 队列就空了");
     }
 
     // ── 10. 缺省 = 不修改，null = 清除 ─────────────────────────────────────
@@ -2281,7 +2514,7 @@ mod tests {
         };
         assert!(report.to_string().contains("刮削批次完成"));
 
-        let done = ScrapeOutcome::Done { id: 4, plugin: "p".to_string(), confidence: 0.9 };
+        let done = ScrapeOutcome::Done { id: 4, plugin: "p".to_string(), confidence: 0.9, attempts: vec![], changes: String::new() };
         assert_eq!(done.song_id(), 4);
         assert!(done.is_done());
         assert!(done.to_string().contains("刮削命中"));
@@ -2428,5 +2661,52 @@ mod tests {
         // 写进去的确实是插件给的标签（不是「文件变了但内容不对」）
         let tags = crate::tag::read::read_tags(&path).expect("重新读标签");
         assert_eq!(tags.title.as_deref(), Some("Written Title"));
+    }
+}
+
+#[cfg(test)]
+mod lyric_field_tests {
+    use super::{has_lrc_timestamps, strip_lrc_timestamps};
+
+    #[test]
+    fn plain_text_is_not_lrc() {
+        assert!(!has_lrc_timestamps("那是我日夜思念深深爱着的人啊\n到底我该如何表达"));
+        // 只有一行带时间戳也不算：正文里恰好有个方括号不能误判
+        assert!(!has_lrc_timestamps("[00:12.00]只有这一行"));
+    }
+
+    #[test]
+    fn two_timestamps_is_lrc() {
+        assert!(has_lrc_timestamps("[00:12.00]第一句\n[00:16.50]第二句"));
+    }
+
+    #[test]
+    fn hour_style_timestamps_are_recognised() {
+        // QQ 音乐 QRC 转出来的常见写法：`[0:00:12]`（时:分:秒）
+        assert!(has_lrc_timestamps("[0:00:00]第一句\n[0:00:04]第二句"));
+        assert_eq!(
+            strip_lrc_timestamps("[0:00:00]第一句\n[0:00:04]第二句"),
+            "第一句\n第二句"
+        );
+    }
+
+    #[test]
+    fn metadata_tags_are_not_timestamps() {
+        assert!(!has_lrc_timestamps("[ar:周杰伦]\n[ti:老男孩]\n[00:12.00]歌词"));
+    }
+
+    #[test]
+    fn qq_style_metadata_block_is_removed() {
+        // QQ 音乐下载的歌词前面有一整块元数据，只有中间是正文
+        let raw = "[id:$00000000]\n[ar:Jam]\n[ti:七月上]\n[hash:abc]\n[al:]\n[total:190228]\n[offset:0]\n我化尘埃飞扬";
+        assert_eq!(strip_lrc_timestamps(raw), "我化尘埃飞扬");
+    }
+
+    #[test]
+    fn strips_leading_timestamps() {
+        assert_eq!(strip_lrc_timestamps("[00:12.00]第一句\n[00:16.50]第二句"), "第一句\n第二句");
+        assert_eq!(strip_lrc_timestamps("[00:12.00][01:20.00]副歌"), "副歌");
+        // 元数据行整行都是标签 → 洗掉，不留空行（2026-11-03 改）
+        assert_eq!(strip_lrc_timestamps("[ar:周杰伦]\n[00:01.00]词"), "词");
     }
 }

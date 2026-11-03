@@ -238,12 +238,15 @@ pub struct Song {
     ///
     /// 为什么存文本而不是原始 SYLT 字节：SYLT 是二进制帧，库里没法比较 / 搜索 / 展示；
     /// 而 LRC 是同步歌词事实上的文本表示，播放页拿到就能直接对时间轴。
-    /// Vorbis（FLAC）没有对应键，所以这一列对 FLAC 恒为 NULL。
+    /// **来源有两条**，不只是 SYLT：
+    ///   · 扫描读文件时的 SYLT 帧；
+    ///   · 刮削插件返回的 LRC 文本（2026-11-02 起，见 scrape::commit_hit）。
+    ///
+    /// 所以它**不等于**「这个文件有 SYLT 帧」—— FLAC 也可能有值（从插件来）。
+    /// 判断「文件里有没有 SYLT」要看标签值（`SongTagValues.lyrics_timed`），不是这一列。
     pub timed_lyrics: Option<String>,
     /// 刮削状态
     pub scrape_status: ScrapeStatus,
-    /// 最近一次刮削错误
-    pub scrape_error: Option<String>,
     /// 最近一次刮削时间（Unix 毫秒）
     pub scrape_at: Option<i64>,
     /// 入库时间（Unix 毫秒）
@@ -510,7 +513,6 @@ mod tests {
             lyrics: None,
             timed_lyrics: None,
             scrape_status: ScrapeStatus::Pending,
-            scrape_error: None,
             scrape_at: None,
             added_at: 0,
             updated_at: 0,

@@ -319,6 +319,16 @@ impl LibraryService {
     /// 流程：遍历每个库根 → 逐个音频文件与库里比对（新增 / 更新 / 跳过）→
     /// 一个点都不漏地走完后，只有在「扫描可信」时才把磁盘上已消失的行标记软删。
     pub fn scan(&self) -> Result<ScanReport, LibraryError> {
+        self.scan_with_progress(None)
+    }
+
+    /// 同 [`Self::scan`]，但每遍历到一个文件就回调一次（给实时进度用）。
+    ///
+    /// 回调里**不要做重活**：它在扫描主循环上、还持着数据库连接。
+    pub fn scan_with_progress(
+        &self,
+        hook: Option<&ScanProgressHook<'_>>,
+    ) -> Result<ScanReport, LibraryError> {
         // 快照：这一轮扫的根集合从头到尾不变，中途改根不影响本轮。
         let roots = self.roots();
         if roots.is_empty() {
@@ -331,6 +341,14 @@ impl LibraryService {
         // 收集「本轮不可信」的理由：只要非空，整轮不碰标记删除
         let mut prune_blockers: Vec<String> = Vec::new();
 
+        // ── 第一阶段：只遍历目录，把路径收进来 ──
+        //
+        // 这样在处理第一个文件之前 total 就是准确值，进度条能算百分比。
+        // 目录遍历（readdir + stat）比解析 ID3 便宜一个数量级，多一遍值得
+        // （2026-10-23：之前流式边遍历边处理，总数永远未知，界面只能显示跑马灯）。
+        //
+        // 内存：每首一个 PathBuf，几千首约几百 KB，可以接受。
+        let mut paths: Vec<std::path::PathBuf> = Vec::new();
         for root in &roots {
             report.roots_scanned += 1;
 
@@ -344,44 +362,54 @@ impl LibraryService {
                 }
             };
 
-            for path in walker.by_ref() {
-                report.files_seen += 1;
-                match apply_file(&mut conn, &path, cover_dir.as_deref()) {
-                    Ok(FileOutcome::Added { hash_missing }) => {
-                        report.added += 1;
-                        record_hash_issue(&mut report, &path, hash_missing);
-                    }
-                    Ok(FileOutcome::Updated { restored, hash_missing }) => {
-                        report.updated += 1;
-                        if restored {
-                            report.restored += 1;
-                        }
-                        record_hash_issue(&mut report, &path, hash_missing);
-                    }
-                    Ok(FileOutcome::Restored { hash_missing }) => {
-                        report.restored += 1;
-                        record_hash_issue(&mut report, &path, hash_missing);
-                    }
-                    Ok(FileOutcome::Deduped) => report.deduped += 1,
-                    Ok(FileOutcome::Skipped) => report.skipped += 1,
-                    Err(failure) => {
-                        match &failure {
-                            StepFailure::Io(_) => report.io_failed += 1,
-                            StepFailure::Tags(_) => report.tag_failed += 1,
-                            StepFailure::Db(_) => report.db_failed += 1,
-                        }
-                        report.issues.push(ScanIssue {
-                            path: path.display().to_string(),
-                            message: failure.message().to_string(),
-                        });
-                    }
-                }
-            }
+            paths.extend(walker.by_ref());
 
             // 迭代必须跑到底，files_seen 才是完整值（WalkStats 的惰性语义）
             let stats = walker.stats();
             if !stats.may_prune() {
                 prune_blockers.push(describe_suspicion(root, stats));
+            }
+        }
+
+        if let Some(hook) = hook {
+            (hook.on_total)(paths.len());
+        }
+
+        // ── 第二阶段：逐个处理 ──
+        for path in &paths {
+            report.files_seen += 1;
+            if let Some(hook) = hook {
+                (hook.on_file)();
+            }
+            match apply_file(&mut conn, path, cover_dir.as_deref()) {
+                Ok(FileOutcome::Added { hash_missing }) => {
+                    report.added += 1;
+                    record_hash_issue(&mut report, path, hash_missing);
+                }
+                Ok(FileOutcome::Updated { restored, hash_missing }) => {
+                    report.updated += 1;
+                    if restored {
+                        report.restored += 1;
+                    }
+                    record_hash_issue(&mut report, path, hash_missing);
+                }
+                Ok(FileOutcome::Restored { hash_missing }) => {
+                    report.restored += 1;
+                    record_hash_issue(&mut report, path, hash_missing);
+                }
+                Ok(FileOutcome::Deduped) => report.deduped += 1,
+                Ok(FileOutcome::Skipped) => report.skipped += 1,
+                Err(failure) => {
+                    match &failure {
+                        StepFailure::Io(_) => report.io_failed += 1,
+                        StepFailure::Tags(_) => report.tag_failed += 1,
+                        StepFailure::Db(_) => report.db_failed += 1,
+                    }
+                    report.issues.push(ScanIssue {
+                        path: path.display().to_string(),
+                        message: failure.message().to_string(),
+                    });
+                }
             }
         }
 
@@ -393,6 +421,15 @@ impl LibraryService {
 
         Ok(report)
     }
+}
+
+/// 扫描进度钩子。
+///
+/// `on_total` 在**预遍历结束、处理第一个文件之前**调一次（总数从此已知）；
+/// `on_file` 每处理一个文件调一次。回调都在扫描主循环上，别做重活。
+pub struct ScanProgressHook<'a> {
+    pub on_total: &'a dyn Fn(usize),
+    pub on_file: &'a dyn Fn(),
 }
 
 /// 记一笔「入库了但没算出 audio_hash」：计数 + 明细，绝不因此丢掉这个文件。
@@ -927,12 +964,26 @@ pub(crate) fn build_song(
             .and_then(|s| s.to_str())
             .map(|s| s.to_ascii_lowercase()),
     };
+    // 文件名兜底：ID3 里连标题都没有时，用「标题-歌手」从文件名里捞。
+    //
+    // 规则（只管一件事，别越界）：
+    //   · 去掉扩展名 → 去掉开头的轨道号（`01.`/`01-`/`01 `）→ 按第一个 `-`（含全角 `－`）切一刀
+    //   · 左边 = 标题，右边 = 歌手；**默认就是「标题-歌手」**，不猜方向
+    //   · 没有分隔符 → 整串当标题，歌手留空
+    //
+    // 为什么默认不猜：库里同时存在「老男孩-筷子兄弟」（标题-歌手）和
+    // 「毛不易-东北民谣」（歌手-标题），只看字符串分不出来。猜错会让刮削拿
+    // 歌手名当歌名去搜，比不填更糟。方向错了就让用户改标签 —— 这是可见的错，
+    // 而猜错是不可见的。
+    //
+    // 只在 ID3 缺字段时补，绝不覆盖已有标签。
+    let (fb_title, fb_artist) = parse_from_file_name(&file_path);
     Song {
         id,
         file_path: file_path.clone(),
         album_id,
-        title: meta.title.clone(),
-        artists: join_non_empty(&meta.artists, " / "),
+        title: meta.title.clone().or(fb_title),
+        artists: join_non_empty(&meta.artists, " / ").or(fb_artist),
         album_artist: meta.album_artist.clone(),
         year: meta.year.as_deref().and_then(parse_year),
         genres: join_non_empty(&meta.genres, " / "),
@@ -951,12 +1002,72 @@ pub(crate) fn build_song(
         // 新入库一律 pending（画布：这是刮削队列的来源）；已有行走 update_tags，
         // 该函数不碰 scrape_status，所以更新路径不会重置它。
         scrape_status: ScrapeStatus::Pending,
-        scrape_error: None,
         scrape_at: None,
         deleted_at: None,
         added_at: 0,
         updated_at: 0,
     }
+}
+
+/// 从文件名里兜底解析「标题」和「歌手」。
+///
+/// 只在 ID3 缺字段时用（见 `apply_file` 里的注释）。返回的标题可能是整串文件名，
+/// 歌手可能为 None —— 都交给调用方决定要不要用。
+fn parse_from_file_name(file_path: &str) -> (Option<String>, Option<String>) {
+    let Some(stem) = Path::new(file_path).file_stem().and_then(|s| s.to_str()) else {
+        return (None, None);
+    };
+    // 隐藏文件（形如 .mp3）：没有真名字，兜底不出任何东西
+    if stem.starts_with(0x2e as char) {
+        return (None, None);
+    }
+    // 去掉开头的轨道号：`03 - 标题` / `03. 标题` / `03_标题` / `03 标题`
+    let trimmed = strip_track_prefix(stem);
+    // 去掉轨道号后只剩符号（横线、下划线这类）：不算名字
+    if !trimmed.chars().any(char::is_alphanumeric) {
+        return (None, None);
+    }
+    // 第一个分隔符切两半。全角 `－` 和长破折号 `—`/`–` 跟 `-` 同等对待。
+    let mut split_at: Option<(usize, usize)> = None; // (位置, 分隔符字节长)
+    for (i, ch) in trimmed.char_indices() {
+        if matches!(ch, '-' | '－' | '—' | '–' | '_') {
+            split_at = Some((i, ch.len_utf8()));
+            break;
+        }
+    }
+    match split_at {
+        Some((i, len)) => {
+            let left = trimmed[..i].trim();
+            let right = trimmed[i + len..].trim();
+            if left.is_empty() || right.is_empty() {
+                return (Some(trimmed.to_string()), None);
+            }
+            (Some(left.to_string()), Some(right.to_string()))
+        }
+        None => (Some(trimmed.to_string()), None),
+    }
+}
+
+/// 去掉文件名开头的轨道号，如 `03 - `、`03.`、`03_`、`03 `。
+///
+/// 只在「1~3 位数字 + 分隔符/空白」时才算轨道号 —— `2015` 这种纯年份文件名原样保留。
+fn strip_track_prefix(stem: &str) -> &str {
+    let bytes = stem.as_bytes();
+    let mut digits = 0;
+    while digits < bytes.len() && digits < 3 && bytes[digits].is_ascii_digit() {
+        digits += 1;
+    }
+    if digits == 0 {
+        return stem;
+    }
+    let rest = &stem[digits..];
+    // 数字后面必须是分隔符或空白，否则 `2015` 会被当成轨道号
+    let Some(first) = rest.chars().next() else { return stem };
+    if !matches!(first, '.' | '-' | '_' | '－' | ' ' | '\t') {
+        return stem;
+    }
+    rest.trim_start_matches(|c: char| matches!(c, '.' | '-' | '_' | '－' | ' ' | '\t'))
+        .trim_start()
 }
 
 /// 用分隔符拼接非空项；一项都没有时给 None（不写空串进库）。
@@ -1172,8 +1283,7 @@ mod tests {
             lyrics: None,
             timed_lyrics: None,
             scrape_status: ScrapeStatus::Pending,
-            scrape_error: None,
-            scrape_at: None,
+                scrape_at: None,
             deleted_at: None,
             added_at: 0,
             updated_at: 0,
@@ -1538,7 +1648,7 @@ mod tests {
             let row = songs_repo::find_by_file_path(&conn, &stored)
                 .expect("查")
                 .expect("行在");
-            songs_repo::update_scrape_status(&conn, row.id, ScrapeStatus::Done, None)
+            songs_repo::update_scrape_status(&conn, row.id, ScrapeStatus::Done)
                 .expect("标记为已刮削");
         }
 
@@ -2267,3 +2377,58 @@ mod tests {
 }
 
 
+
+#[cfg(test)]
+mod filename_fallback_tests {
+    use super::parse_from_file_name as parse;
+
+    fn t(s: &str) -> (Option<String>, Option<String>) {
+        parse(s)
+    }
+
+    #[test]
+    fn splits_title_then_artist() {
+        // 库里真实存在的两种写法：空格间距 与 无空格
+        assert_eq!(t("/m/华夏传说 - 凤凰传奇.mp3"), (Some("华夏传说".into()), Some("凤凰传奇".into())));
+        assert_eq!(t("/m/老男孩-筷子兄弟.mp3"), (Some("老男孩".into()), Some("筷子兄弟".into())));
+    }
+
+    #[test]
+    fn strips_track_number_first() {
+        // `03 - 标题 - 歌手`：先去轨道号，再切第一个分隔符
+        assert_eq!(t("/m/03 - 老男孩 - 筷子兄弟.mp3"), (Some("老男孩".into()), Some("筷子兄弟".into())));
+        assert_eq!(t("/m/03.标题.mp3"), (Some("标题".into()), None));
+        assert_eq!(t("/m/03_标题_歌手.mp3"), (Some("标题".into()), Some("歌手".into())));
+    }
+
+    #[test]
+    fn year_is_not_a_track_number() {
+        // `2015` 是 4 位数字，不该被当成轨道号吃掉
+        assert_eq!(t("/m/2015.mp3"), (Some("2015".into()), None));
+    }
+
+    #[test]
+    fn handles_long_dashes_and_fullwidth() {
+        assert_eq!(t("/m/牵丝戏 — 白兀.flac"), (Some("牵丝戏".into()), Some("白兀".into())));
+        assert_eq!(t("/m/牵丝戏 – 白兀.flac"), (Some("牵丝戏".into()), Some("白兀".into())));
+        assert_eq!(t("/m/牵丝戏－白兀.mp3"), (Some("牵丝戏".into()), Some("白兀".into())));
+    }
+
+    #[test]
+    fn no_separator_keeps_whole_name_as_title() {
+        assert_eq!(t("/m/oddpad.wav"), (Some("oddpad".into()), None));
+    }
+
+    #[test]
+    fn direction_is_not_guessed() {
+        // 已知的取舍：`毛不易-东北民谣` 其实是「歌手-标题」，但规则不猜方向，
+        // 一律按「标题-歌手」。方向错了用户改标签时能看见；猜错是隐形的。
+        assert_eq!(t("/m/毛不易-东北民谣.mp3"), (Some("毛不易".into()), Some("东北民谣".into())));
+    }
+
+    #[test]
+    fn empty_or_dash_only_names_fall_back_to_none() {
+        assert_eq!(t("/m/.mp3"), (None, None));
+        assert_eq!(t("/m/-.mp3"), (None, None));
+    }
+}

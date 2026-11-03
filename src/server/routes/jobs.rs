@@ -35,16 +35,21 @@
 
 use std::sync::Arc;
 
-use axum::extract::{Path, State};
+use std::collections::HashMap;
+
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::Json;
 use serde_json::{json, Value};
+
+use rusqlite::params;
 
 use crate::server::auth::AdminUser;
 use crate::server::error::{ApiError, ApiResult};
 use crate::server::jobs::{
     AlreadyRunning, Counters, JobKind, JobOutcome, JobStatus, ProgressSource,
 };
+use crate::server::routes::library::run_db;
 use crate::server::state::AppState;
 use crate::server::auto_scan;
 use crate::service::{BatchReport, BatchRunner};
@@ -60,15 +65,23 @@ pub async fn start_scan(
     _admin: AdminUser,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     // 抢锁（与登记状态在同一个临界区完成，并发触发只有一个能过）
-    let guard = auto_scan::claim_scan(&state)
+    let (guard, progress) = auto_scan::claim_scan(&state)
         .map_err(|active| conflict_error(JobKind::Scan, &active))?;
     let batch_id = guard.batch_id().to_string();
     let library = Arc::clone(&state.library);
+    let state = state.clone();
 
     let spawned = std::thread::Builder::new()
         .name(format!("scan-{batch_id}"))
         .spawn(move || {
-            auto_scan::run_scan(guard, library);
+
+            //
+            let outcome = auto_scan::run_scan(guard, library, progress);
+            // 扫描成功才自动刮削（失败时库里可能是半截状态，先别动）。
+            // 定时扫描走的是同一个函数（auto_scan.rs 里也调它）。
+            if outcome.status == JobStatus::Done {
+                scrape_pending_in_background(&state);
+            }
         });
     if let Err(e) = spawned {
         // spawn 失败时闭包已被丢弃 → guard 的 Drop 已经释放单例锁，这里如实报 500。
@@ -94,6 +107,64 @@ pub async fn start_scan(
 /// 为什么要这个：`pending` 队列只收新入库的歌（`library.rs` 明确不重置已有行的状态），
 /// 所以在那之前，一首刮过的歌（不管成功失败）**再没有任何接口能碰到它**，
 /// 只能手改数据库。service 层的 `run_failed` / `run_ids` 早就写好了，一直没接路由。
+/// 扫描结束后自动刮削新入库的歌（**只入库，绝不写文件**）。
+///
+/// 三条约定（2026-10-27 与用户确认）：
+///   1. 档位固定 `write_files = false` —— 扫描是自动行为，不该顺带改原文件；
+///   2. 只跑 `pending`，失败项不自动重试（与「失败不自动重试」的规则一致）；
+///   3. 已有刮削在跑就**跳过**，不排队（单例锁天然挡住）。
+///
+/// 返回是否真的起了一批。
+pub(crate) fn scrape_pending_in_background(state: &AppState) -> bool {
+    // 开关存在 server_settings 里（界面上改），配置项只是默认值。
+    if !auto_scan::read_after_scan(&state.db, state.config.scrape.after_scan) {
+        return false;
+    }
+    // 没有待刮削的歌就别起线程 —— 否则界面上会闪一下「刮削完成」。
+    let pending = {
+        match state.db.acquire() {
+            Ok(conn) => crate::db::repos::songs::count_by_scrape_status(&conn)
+                .map(|b| b.pending)
+                .unwrap_or(0),
+            Err(_) => 0,
+        }
+    };
+    if pending == 0 {
+        return false;
+    }
+
+    let live: Arc<dyn ProgressSource> = Arc::new(RunnerProgress(state.scrape_runner()));
+    let guard = match state.jobs.try_start(JobKind::Scrape, Some(live)) {
+        Ok(guard) => guard,
+        Err(active) => {
+            crate::serverlog::info(
+                "scrape",
+                format!("扫描后跳过自动刮削：已有批次 {} 在跑", active.batch_id),
+            );
+            return false;
+        }
+    };
+    let batch_id = guard.batch_id().to_string();
+    crate::serverlog::info(
+        "scrape",
+        format!("扫描后发现 {pending} 首待刮削，自动开始批次 {batch_id}（只入库）"),
+    );
+    let runner = state.scrape_runner();
+    let spawned = std::thread::Builder::new()
+        .name(format!("auto-scrape-{batch_id}"))
+        .spawn(move || {
+            guard.run_catching_panic(move || match runner.run(&batch_id, false) {
+                Ok(report) => JobOutcome::done(batch_counters(&report), Some(report.to_string())),
+                Err(e) => JobOutcome::failed(e.to_string()),
+            });
+        });
+    if spawned.is_err() {
+        crate::serverlog::warn("scrape", "自动刮削线程启动失败");
+        return false;
+    }
+    true
+}
+
 pub async fn start_scrape(
     State(state): State<AppState>,
     _admin: AdminUser,
@@ -109,14 +180,17 @@ pub async fn start_scrape(
     let batch_id = guard.batch_id().to_string();
     let runner = state.scrape_runner();
 
+    // 响应里还要用 batch_id，但闭包会把它 move 走 —— 先留一份
+    let resp_id = batch_id.clone();
     let spawned = std::thread::Builder::new()
         .name(format!("scrape-{batch_id}"))
         .spawn(move || {
             guard.run_catching_panic(move || {
                 let report = match &queue {
-                    ScrapeQueue::Pending => runner.run(write_files),
-                    ScrapeQueue::Failed => runner.run_failed(write_files),
-                    ScrapeQueue::Ids(ids) => runner.run_ids(ids, write_files),
+                    ScrapeQueue::Pending => runner.run(&batch_id, write_files),
+                    ScrapeQueue::Failed => runner.run_failed(&batch_id, write_files),
+                    ScrapeQueue::All => runner.run_all(&batch_id, write_files),
+                    ScrapeQueue::Ids(ids) => runner.run_ids(&batch_id, ids, write_files),
                 };
                 match report {
                     Ok(report) => {
@@ -132,7 +206,7 @@ pub async fn start_scrape(
 
     Ok((
         StatusCode::ACCEPTED,
-        Json(accepted_body(&batch_id, JobKind::Scrape)),
+        Json(accepted_body(&resp_id, JobKind::Scrape)),
     ))
 }
 
@@ -157,6 +231,64 @@ pub async fn scrape_status(
 /// GET /api/jobs —— 列出全部任务（admin）。
 pub async fn list(State(state): State<AppState>, _admin: AdminUser) -> ApiResult<Json<Value>> {
     let items: Vec<Value> = state.jobs.list().iter().map(|job| job.to_json()).collect();
+    let count = items.len();
+    Ok(Json(json!({ "items": items, "count": count })))
+}
+
+/// GET /api/scrape/logs —— 最近批次里每首歌的刮削记录（admin）。
+///
+/// 查询参数都可选：`batch_id`、`outcome`（done/failed/skipped_busy/error）、`limit`（默认 200，上限 1000）。
+///
+/// 返回的 `detail` 是原样 JSON：现在是 `{ "error": "..." }`，后续会扩成
+/// attempts / wrote_db / cover / lyrics —— **表结构不用改**，前端按字段取即可。
+pub async fn scrape_logs(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult<Json<Value>> {
+    let limit = q
+        .get("limit")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(200)
+        .clamp(1, 1000);
+    let batch_id = q.get("batch_id").cloned();
+    let outcome = q.get("outcome").cloned();
+
+    let db = Arc::clone(&state.db);
+    let items = run_db(db, move |conn| {
+        let mut stmt = conn.prepare(
+            // 连 songs 拿标题：日志只存 id，界面要给人看的东西在 songs 里。
+            // 用 LEFT JOIN：歌被硬删了也不该让日志行消失。
+            "SELECT l.batch_id, l.song_id, l.outcome, l.plugin, l.confidence, l.elapsed_ms,
+                    l.detail, l.created_at, s.title, s.artists
+               FROM scrape_logs l
+               LEFT JOIN songs s ON s.id = l.song_id
+              WHERE (?1 IS NULL OR l.batch_id = ?1)
+                AND (?2 IS NULL OR l.outcome = ?2)
+              ORDER BY l.id DESC LIMIT ?3",
+        )?;
+        let rows = stmt.query_map(params![batch_id, outcome, limit], |row| {
+            Ok(json!({
+                "batch_id": row.get::<_, String>(0)?,
+                "song_id": row.get::<_, i64>(1)?,
+                "outcome": row.get::<_, String>(2)?,
+                "plugin": row.get::<_, Option<String>>(3)?,
+                "confidence": row.get::<_, Option<f64>>(4)?,
+                "elapsed_ms": row.get::<_, Option<i64>>(5)?,
+                "detail": serde_json::from_str::<Value>(&row.get::<_, String>(6)?)
+                    .unwrap_or(Value::Null),
+                "created_at": row.get::<_, i64>(7)?,
+                "title": row.get::<_, Option<String>>(8)?,
+                "artists": row.get::<_, Option<String>>(9)?,
+            }))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            out.push(row?);
+        }
+        Ok(out)
+    })
+    .await?;
     let count = items.len();
     Ok(Json(json!({ "items": items, "count": count })))
 }
@@ -198,6 +330,29 @@ pub async fn put_auto_scan(
             )))
         }
     }
+    // 顺带改「扫描后自动刮削」：body 里带了这个键才动，不带就保持原样。
+    if let Some(Json(body)) = body.as_ref() {
+        if let Some(on) = body.get("after_scan").and_then(Value::as_bool) {
+            let db = Arc::clone(&state.db);
+            let written =
+                tokio::task::spawn_blocking(move || auto_scan::write_after_scan(&db, on)).await;
+            match written {
+                Ok(Ok(())) => {
+                    crate::serverlog::info(
+                        "scrape",
+                        format!("扫描后自动刮削：{}", if on { "开" } else { "关" }),
+                    );
+                }
+                Ok(Err(detail)) => {
+                    return Err(ApiError::internal(format!("保存自动刮削开关失败：{detail}")))
+                }
+                Err(join) => {
+                    return Err(ApiError::internal(format!("保存自动刮削开关任务异常：{join}")))
+                }
+            }
+        }
+    }
+
     // 内存里的间隔同步改掉，下一次心跳就按新的排期走（不必等重启）
     state.auto_scan.set_interval(minutes);
     if minutes == 0 {
@@ -243,6 +398,7 @@ fn auto_scan_json(state: &AppState) -> Value {
     let next = scan.next_run_at();
     json!({
         "interval_minutes": scan.interval_minutes(),
+        "after_scan": auto_scan::read_after_scan(&state.db, state.config.scrape.after_scan),
         "max_interval_minutes": auto_scan::MAX_INTERVAL_MINUTES,
         // 定时器线程只有 serve 会启动；一次性的测试 / 运维入口里是 false
         "running": scan.is_started(),
@@ -279,6 +435,8 @@ enum ScrapeQueue {
     Pending,
     /// `{"mode":"failed"}`：只重刮失败项。
     Failed,
+    /// `{"mode":"all"}`：**强制重刮全部**（连 done 的也重来）。
+    All,
     /// `{"song_ids":[...]}`：显式指定，**可含已经 done 的**。
     Ids(Vec<i64>),
 }
@@ -360,9 +518,12 @@ fn parse_scrape_body(body: Option<&Value>) -> Result<ScrapeIntent, ApiError> {
         match mode {
             None | Some("pending") => ScrapeQueue::Pending,
             Some("failed") => ScrapeQueue::Failed,
+            // 强制重刮全部：不看 scrape_status，连 done 的也重来一遍。
+            // 用于「刮削逻辑变了、想回填」（比如补封面、改歌词落点）。
+            Some("all") => ScrapeQueue::All,
             Some(other) => {
                 return Err(ApiError::bad_request(format!(
-                    "mode 只支持 \"pending\" 或 \"failed\"，收到「{other}」"
+                    "mode 只支持 \"pending\" / \"failed\" / \"all\"，收到「{other}」"
                 )))
             }
         }
@@ -467,6 +628,9 @@ mod tests {
             migrations::apply(&mut guard).expect("应用迁移");
         }
         let mut cfg = Config::defaults();
+        // 测试里关掉「扫描后自动刮削」：这些用例要自己控制何时触发，
+        // 否则后台批次会把 pending 队列提前吃掉。
+        cfg.scrape.after_scan = false;
         cfg.server.jwt_secret = SECRET.to_string();
         cfg.storage.library_roots = roots;
         // 测试里**真的**不接插件：指到一个不存在的目录，registry 返回空列表

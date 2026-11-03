@@ -1467,7 +1467,6 @@ mod tests {
         for track in tracks {
             for leaked in [
                 "file_path",
-                "scrape_error",
                 "audio_hash",
                 "search_text",
                 "file_mtime",
