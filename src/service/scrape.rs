@@ -889,6 +889,8 @@ impl ScrapeService {
         // `source` 只有查询接口用得上（给界面看数据来源）；批量落库不需要它。
         let ScrapedHit { plugin, confidence, tags, lyrics, cover_pictures, source: _ } = hit;
         let path = PathBuf::from(&song.file_path);
+        // 只入库模式下封面落到缓存文件后置真，用来在「改动 N 处」里如实报告
+        let mut cover_saved = false;
         // 只入库模式：**一个字节都不写**。连 note_write 都不登记 —— 没写就没有自写事件，
         // 登记了反而会让监听器误以为这个文件刚被我们改过。
         let write_result = if write_files {
@@ -905,7 +907,9 @@ impl ScrapeService {
             if let (Some(dir), Some(pics)) = (self.cover_dir.as_deref(), cover_pictures.as_ref()) {
                 if let Some(pic) = pics.first().filter(|p| !p.data.is_empty()) {
                     let _ = std::fs::create_dir_all(dir);
-                    let _ = std::fs::write(dir.join(format!("{}.img", song.id)), &pic.data);
+                    if std::fs::write(dir.join(format!("{}.img", song.id)), &pic.data).is_ok() {
+                        cover_saved = true;
+                    }
                 }
             }
             Ok(())
@@ -928,6 +932,11 @@ impl ScrapeService {
         // 如果一律写进 `lyrics`，播放器的滚动逻辑就永远拿不到时间轴
         // （它优先读 `timed_lyrics`，见 types.ts 的注释）。
         let mut extra: Vec<String> = Vec::new();
+        // 封面不在 TagSnapshot 里，单独报一句 —— 否则「刮到了封面」在日志里完全不可见
+        // （2026-11-03 用户：「为什么大部分都是同步歌词，封面没有嘛」）
+        if cover_saved {
+            extra.push("封面「已缓存」".to_string());
+        }
         match &lyrics {
             FieldUpdate::Set(text) => {
                 let n = text.chars().count();

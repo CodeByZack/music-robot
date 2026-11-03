@@ -128,7 +128,7 @@ pub fn log_load_report(dir: &std::path::Path, report: &LoadReport) {
         crate::serverlog::info(
             "plugin",
             format!(
-                "已加载 {} 个刮削插件（按文件名升序尝试、命中即停）：{}",
+                "已加载 {} 个刮削插件（按优先级尝试、命中即停）：{}",
                 report.loaded.len(),
                 report.loaded.join(" / ")
             ),

@@ -88,6 +88,11 @@ pub struct PluginRegistry {
     report: LoadReport,
 }
 
+/// 刮削尝试的默认优先级（命中即停，排在前面的先试）。
+///
+/// 不在表里的插件排在后面、按文件名升序 —— 所以新加插件默认垫底，不会悄悄插队。
+const PREFERRED_ORDER: &[&str] = &["netease", "qq", "kugou", "itunes", "musicbrainz"];
+
 impl PluginRegistry {
     /// 扫 `dir`、逐个解析清单、组装有序插件表，并为每个插件建好独立工作目录。
     ///
@@ -150,7 +155,19 @@ impl PluginRegistry {
             }
             files.push((name, entry.path()));
         }
-        files.sort_by(|a, b| a.0.cmp(&b.0));
+        // 尝试顺序：**先按偏好表，表里没有的再按文件名**。
+        //
+        // 以前是纯文件名升序（itunes → kugou → musicbrainz → netease → qq），
+        // 结果中文歌大量被 kugou 抢先命中，而它的封面覆盖率不如 qq（2026-11 用户反馈）。
+        // 现在把「中文歌召回最好、封面稳定」的排在前面：netease → qq → kugou。
+        files.sort_by_key(|(name, _)| {
+            // `name` 是**文件名**（`netease.js`），不是清单里的 `netease` ——
+            // 先剥扩展名再比对，否则优先级表一个都匹配不上（踩过）。
+            let stem = name.to_string_lossy();
+            let stem = stem.trim_end_matches(".js").trim_end_matches(".py").trim_end_matches(".sh");
+            let rank = PREFERRED_ORDER.iter().position(|p| *p == stem);
+            (rank.unwrap_or(usize::MAX), name.clone())
+        });
 
         for (name, path) in files {
             let file = name.to_string_lossy().into_owned();
