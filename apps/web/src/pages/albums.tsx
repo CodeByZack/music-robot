@@ -27,8 +27,21 @@ export default function AlbumsPage() {
         <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(132px,1fr))]">
           {(data?.items ?? []).map((a) => (
             <Link key={a.id} to={`/albums/${a.id}`} className="rounded-lg p-2.5 transition-colors hover:bg-surface">
-              <div className="flex aspect-square items-center justify-center rounded-md bg-surface text-display text-ink-4">
-                ♪
+              <div className="relative flex aspect-square items-center justify-center overflow-hidden rounded-md bg-surface text-display text-ink-4">
+                {/* 封面取专辑里最早那首歌的；没有就留下面的 ♪ 占位 */}
+                <span aria-hidden>♪</span>
+                {a.cover_song_id ? (
+                  <img
+                    src={`/api/songs/${a.cover_song_id}/cover`}
+                    alt=""
+                    loading="lazy"
+                    className="absolute inset-0 size-full object-cover"
+                    // 取不到封面（那首歌没有内嵌图）时退回占位，不留一个破图标
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).style.display = 'none';
+                    }}
+                  />
+                ) : null}
               </div>
               <div className="mt-2 overflow-hidden text-nav font-medium text-ellipsis whitespace-nowrap">
                 {a.name}

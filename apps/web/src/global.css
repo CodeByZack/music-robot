@@ -1,5 +1,30 @@
 @import 'tailwindcss';
 
+/* ── 字体 ──────────────────────────────────────────────────────
+   本地 woff2，不连 CDN：这是个自托管应用，内网机器可能完全没外网。
+   DM Sans 是 OFL 授权，可以随仓库分发（见 public/fonts/）。
+   之前用的是 -apple-system —— 那等于「没选字体」，界面会落在系统默认长相上。
+   ────────────────────────────────────────────────────────────── */
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 400 700; /* 可变字体：一个文件覆盖四档 */
+  font-display: swap;
+  src: url('/fonts/rP2Yp2ywxg089UriI5-g4vlH9VoD8Cmcqbu0-K6z9mXg.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: 'DM Sans';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('/fonts/rP2Yp2ywxg089UriI5-g4vlH9VoD8Cmcqbu6-K6z9mXgjU0.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
+    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
+
 /* ── 设计令牌 ──────────────────────────────────────────────────
    来源见 docs/design.md（从飞牛音乐的生产 CSS 提取）。
    两条纪律：
@@ -7,6 +32,8 @@
    2. 彩色只出现在 logo / 主操作 / 进度条 —— 别的都不要上色
    ───────────────────────────────────────────────────────────── */
 @theme {
+  /* 字体：界面里不要写 font-family，改这一行即全站生效 */
+  --font-sans: 'DM Sans', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   /* 文字：一个基色 + alpha 分级 */
   --color-ink: #f2f3f4;
   --color-ink-2: rgba(242, 243, 244, 0.8);
@@ -87,8 +114,10 @@
   --text-lg--line-height: 28px;
   --text-xl: 22px;
   --text-xl--line-height: 30px;
-  --text-2xl: 26px;
-  --text-2xl--line-height: 34px;
+  /* 页面标题：26 → 30。再大就成「英雄标题」了 —— app-screens.md 说应用界面
+     的标题中位数是 24px，9 个被研究的屏幕甚至没有超过 16px 的标题。 */
+  --text-2xl: 30px;
+  --text-2xl--line-height: 38px;
   --text-3xl: 32px;
   --text-3xl--line-height: 40px;
 
@@ -118,6 +147,13 @@
 }
 
 @layer base {
+  /* 根字体。Tailwind v4 的 html 规则用的是 `var(--default-font-family, 系统字体)`，
+     而它没有从 @theme 的 --font-sans 接上（实测检查器仍报 -apple-system）。
+     这里显式落到 --font-sans，不走那层默认值。 */
+  html {
+    font-family: var(--font-sans);
+  }
+
   html,
   body,
   #root {
@@ -215,6 +251,12 @@
 }
 
 @layer utilities {
+  /* 不确定态进度条：总数未知时来回滑的条。
+     之前总数留 0 时直接 width:0% —— 用户看到的是「一根空槽，什么都不动」。 */
+  @keyframes mr-indeterminate {
+    0% { transform: translateX(-120%); }
+    100% { transform: translateX(360%); }
+  }
   .anim-overlay-in {
     animation: overlay-in 0.2s cubic-bezier(0.4, 0, 0.2, 1) both;
   }

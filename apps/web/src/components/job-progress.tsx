@@ -30,7 +30,10 @@ export function useJobPoll() {
 
 /** 进度条 + 一行计数。`kind` 决定文案用「扫描」还是「刮削」。 */
 export function Progress({ job }: { job: Job }) {
-  const pct = job.total > 0 ? Math.round(((job.done + job.failed + job.skipped) / job.total) * 100) : 0;
+  // 扫描是流式遍历目录的，开始前不知道总数 → total=0。
+  // 这时不能画 0% 的条（看着像卡死），改成不确定态。
+  const known = job.total > 0;
+  const pct = known ? Math.round(((job.done + job.failed + job.skipped) / job.total) * 100) : 0;
   const verb = job.kind === 'scan' ? '扫描' : '刮削';
   // ⚠️ 别写成「扫描中（已完成）」那种拼凑 —— 跑完之后还带「中」是自相矛盾的
   const label = job.status === 'running' ? `${verb}中` : job.status === 'done' ? `${verb}完成` : `${verb}失败`;
@@ -39,11 +42,17 @@ export function Progress({ job }: { job: Job }) {
       <div className="flex items-baseline gap-2.5">
         <b className="text-sm">{label}</b>
         <span className="text-note text-ink-3">
-          {job.done} 成功 · {job.failed} 失败 · {job.skipped} 跳过 / 共 {job.total}
+          {known
+            ? `${job.done} 成功 · ${job.failed} 失败 · ${job.skipped} 跳过 / 共 ${job.total}`
+            : `已扫描 ${job.done} 首 · ${job.failed} 失败 · 总数待定`}
         </span>
       </div>
       <div className="my-3 h-1.5 overflow-hidden rounded-full bg-white/12">
-        <i className="block h-full rounded-full bg-accent transition-[width]" style={{ width: `${pct}%` }} />
+        {known ? (
+          <i className="block h-full rounded-full bg-accent transition-[width]" style={{ width: `${pct}%` }} />
+        ) : (
+          <i className="block h-full w-1/3 rounded-full bg-accent [animation:mr-indeterminate_1.2s_ease-in-out_infinite]" />
+        )}
       </div>
       {job.message && <div className="text-note text-ink-3">{job.message}</div>}
     </div>

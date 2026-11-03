@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router';
 import { MenuButton } from '@/components/menu.tsx';
+import { ScrapeIndicator } from '@/components/scrape-indicator.tsx';
 import { api } from '@/lib/client.ts';
 import { useSession } from '@/lib/session.tsx';
 
@@ -271,6 +272,8 @@ export function Shell({ children }: { children: ReactNode }) {
       >
         <SideNav rail={rail} />
         <span className="flex-1" />
+        {/* 全局刮削状态：只显示「正在刮 / 刚完成」，细节在设置里 */}
+        <ScrapeIndicator rail={rail} />
         {/* 窄的时候自动收起是**强制**的，这时候切换按钮什么也做不了，干脆不显示 */}
         {!autoRail && (
           <button

@@ -39,16 +39,13 @@ const SECTIONS: SettingsSection[] = [
   // adminOnly —— 普通用户以前能看到「开始刮削」「重新扫描」两个按钮，点下去才收 403（实测过）。
   // ⛔ 别只藏按钮：这一节里没有别的普通用户能用的东西。
   { id: 'library', label: '音乐库', adminOnly: true },
-  // 「刮削」这一节 = 插件管理（抓什么）+ 落盘开关与执行（结果落哪）。
+  // 2026-10-27：「刮削」与「音乐库」合回一节。
   //
-  // 前三条接口（`GET /api/plugins`、`PUT /api/plugins/{file}`、
-  // `POST /api/plugins/reload`）**全是 `AdminUser`** —— 响应里有插件
-  // 目录与插件文件的服务器绝对路径，而 `song_json` 是特意不吐 `file_path`
-  // 的，不该另开一个口子。
+  // 这两块本来就是一个流程的两段：扫描把歌弄进来 → 刮削补全元数据。
+  // 分成两个分节，用户为了「扫完看一眼待刮削多少」要来回点两次导航。
+  // 并回来之后页内顺序是：库根 → 扫描 → 插件（抓什么）→ 刮削（怎么落）。
   //
-  // 2026-10-16 把「写入音乐文件」那档从「音乐库」搬来这儿：插件决定**抓什么**，
-  // 那个开关决定**结果落哪**，本来就是一件事的两半（用户原话：「刮削也揉杂在这里的」）。
-  { id: 'scrape', label: '刮削', adminOnly: true },
+  // 全部接口都是 `AdminUser`，所以整节 adminOnly。
 ];
 
 type SectionId = SettingsSection['id'];
@@ -129,10 +126,10 @@ export default function SettingsPage() {
         </nav>
 
         <div className="min-h-0 flex-1 overflow-auto p-5">
-          {active === 'library' && <LibrarySection />}
-
-          {active === 'scrape' && (
+          {active === 'library' && (
             <>
+              {/* 顺序 = 实际流程：先有库根、扫进来，再谈抓什么、落到哪 */}
+              <LibrarySection />
               <PluginsSection />
               <ScrapeSection />
             </>

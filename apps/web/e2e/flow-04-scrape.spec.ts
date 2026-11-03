@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ensureAdmin, ensureScanned, login, snapshotLibrary } from './helpers.ts';
+import { ensureAdmin, ensureScanned, login, snapshotLibrary, token } from './helpers.ts';
 
 /**
  * 流程 4 · 刮削（P1）。**未验证** —— 选择器是按源码文案写的，第一次跑需要确认。
@@ -18,6 +18,13 @@ test.describe('流程 4 · 刮削', () => {
 
   test.beforeEach(async ({ request }) => {
     await ensureAdmin(request);
+    // ⚠️ 关掉「扫描后自动刮削」：这条用例要**自己**点「开始刮削」，
+    // 否则 ensureScanned 触发的扫描会先起一批，手动点的时候按钮已经禁用。
+    const t = await token(request);
+    await request.put('/api/auto-scan', {
+      headers: { authorization: `Bearer ${t}` },
+      data: { auto_interval_minutes: 0, after_scan: false },
+    });
     await ensureScanned(request);
   });
 
@@ -42,8 +49,8 @@ test.describe('流程 4 · 刮削', () => {
 
     // ③ 设置 → 刮削：关掉第一个插件 → 重新加载 → 它消失。
     await page.goto('/settings');
-    // 分节导航是 button（侧边栏的「刮削」是链接，别混）。
-    await page.getByRole('button', { name: '刮削', exact: true }).click();
+    // 2026-10-27：「刮削」分节已并进「音乐库」，设置页默认就打开它，
+    // 不用再点分节导航了。
     await page.getByRole('button', { name: '重新加载' }).click();
 
     // ③ 插件开关：aria-label 是「停用插件 xxx」/「启用插件 xxx」，aria-checked 是状态。
