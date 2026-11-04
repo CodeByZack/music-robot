@@ -81,6 +81,12 @@ export function CoverEditor({
 
   const showFileCover = hasCover && fileCoverOk;
 
+  // 文件里没有内嵌封面时，缓存里可能有一张（自动刮削只入库，不写文件）。
+  // 不显示它的话，用户会以为「列表有封面、编辑页却丢了」——两边其实说的是两件事：
+  // 列表读缓存，编辑页读文件（2026-11-04 用户反馈）。
+  const [cacheCoverOk, setCacheCoverOk] = useState(false);
+  const [cacheTried, setCacheTried] = useState(false);
+
   return (
     <div className="flex flex-col gap-2.5 max-[759px]:flex-row max-[759px]:items-start max-[759px]:gap-4">
       {/* 图。窄屏固定 104px：`max-*:` 变体在 Tailwind 产物里排在基础工具类之后，
@@ -98,9 +104,21 @@ export function CoverEditor({
             onError={() => setFileCoverOk(false)}
           />
         ) : (
-          <div className="grid size-full place-items-center px-2 text-center text-cap leading-4 text-ink-4 max-[759px]:text-micro max-[759px]:leading-3.5">
-            文件里没有内嵌封面
-          </div>
+          <>
+            {/* 先隐藏加载：加载成功才显示，失败就露出下面的提示 */}
+            <img
+              src={`/api/songs/${songId}/cover?v=${nonce}`}
+              alt="缓存中的封面"
+              className={cacheCoverOk ? 'size-full object-cover' : 'hidden'}
+              onLoad={() => { setCacheCoverOk(true); setCacheTried(true); }}
+              onError={() => { setCacheCoverOk(false); setCacheTried(true); }}
+            />
+            {cacheTried && !cacheCoverOk && (
+              <div className="grid size-full place-items-center px-2 text-center text-cap leading-4 text-ink-4 max-[759px]:text-micro max-[759px]:leading-3.5">
+                文件里没有内嵌封面
+              </div>
+            )}
+          </>
         )}
 
         {/*
