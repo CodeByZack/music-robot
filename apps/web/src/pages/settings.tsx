@@ -7,49 +7,96 @@ import { ScrapeSection } from '@/pages/settings/scrape-section.tsx';
 import { StatsSection } from '@/pages/stats.tsx';
 import { UsersSection } from '@/pages/settings/users-section.tsx';
 import { useOverlayClose, useEscapeToClose } from '@/lib/use-overlay-close.ts';
+import { api } from '@/lib/client.ts';
 import { useSession } from '@/lib/session.tsx';
+import { useAsync } from '@/lib/use-async.tsx';
 
-/** 设置的分节。左边那栏就按这个渲染。 */
+/**
+ * 设置（全屏浮层）。
+ *
+ * ## 2026-11-04 重新规划：从「一条长滚动」变成「一页一块」
+ *
+ * 以前左栏 5 项，但「音乐库」那一项里塞了**四个大面板**（库根 / 自动扫描 / 插件目录 /
+ * 插件开关 / 刮削 / 批次记录），一屏滚不到底，而且没有任何页内标题告诉你现在在哪。
+ *
+ * 现在：
+ *
+ * 1. **左栏分两组**：自上而下是「管理」（音乐库 / 刮削 / 点歌请求 / 问题标记 / 用户管理）
+ *    与「我的」（统计）。分组标签比再加一层缩进更省地方。
+ * 2. **音乐库与刮削拆成两项**。2026-10-27 曾经合并过，理由是「扫完想看待刮削数
+ *    不用点两次导航」—— 这个诉求现在由**左栏上的角标**（待刮 12）解决，比合并更好：
+ *    数字直接露在导航上，一次都不用点。
+ * 3. 内容区有**页内标题 + 一行说明**，不再直接怼三个面板。
+ * 4. 内容最大宽 820 居中：设置项的说明文字太长会难读。
+ *
+ * ## 分节是 URL
+ *
+ * `/settings/scrape` 可以直接分享 / 刷新，不再只是本地状态。
+ */
 interface SettingsSection {
-  id: 'library' | 'requests' | 'reports' | 'users' | 'stats';
+  id: 'library' | 'scrape' | 'requests' | 'reports' | 'users' | 'stats';
   label: string;
-  /** 仅管理员可见（普通用户点进来只会看到 403 文案，干脆不给这一项）。 */
+  /** 左栏的两个分组 */
+  group: '管理' | '我的';
+  /** 内容区标题（比左栏标签更长、更完整） */
+  title: string;
+  /** 内容区一行说明：这一节能做什么。 */
+  desc: string;
+  /** 仅管理员可见（普通用户点进去只会看到 403 文案，干脆不给这一项）。 */
   adminOnly?: boolean;
+  /** 左栏角标：从 lib/stats 取哪个数字。 */
+  badge?: 'pending' | 'openRequests' | 'openReports';
 }
 
-// 顺序 = **标签字数多的排在上面**（用户 2026-10-16 要求）。同字数保持原有相对顺序。
-//
-// 2026-10-16 删掉了两节：
-//   · 「播放」—— 它只是把后端 user_settings 里的两个键原样显示出来，而那两个键
-//     （volume / play_mode）**从来没有代码去写**，永远显示「—」。音量与播放模式的
-//     真身都在播放器上（底部播放条），不在这儿。
-//   · 「账号」—— 和右上角那个「账号」菜单 100% 重复（同样的用户名、角色、退出登录），
-//     连菜单的 title 都叫「账号」。删掉它普通用户零损失：菜单在常驻顶栏，所有断点可见。
 const SECTIONS: SettingsSection[] = [
-  // 点歌请求与用户管理**不另开页面**，就是这里的两个分节 —— 用户 2026-10-02
-  // 明确要求并进来。理由也成立：它们是「偶尔来一下」的配置 / 管理动作，
-  // 单独占一个全屏页面反而过重。
-  { id: 'requests', label: '点歌请求' },
-  // 「问题标记」就是「点歌请求」的另一半：一个是库里没有、我想要，一个是库里有、但写错了。
-  // 两者放在相邻位置，管理员扫一眼就能看完。
-  { id: 'reports', label: '问题标记', adminOnly: true },
-  { id: 'users', label: '用户管理', adminOnly: true },
-  // 「统计」从独立页面降级到了这里（2026-11-04 界面改版）：管理员一年看两次的东西没有理由占一条一级路由，
-  // 它以前甚至没进侧栏，只能靠首页角落那个链接进来。`/stats` 仍然可用（旧的收藏夹链接不该失效）。
-  // 「音乐库」这一节 = 库根 / 扫描 / 自动扫描 / 刮削。
-  // 那几条接口（`GET /api/library/stats`、`POST /api/scan`、
-  // `POST /api/scrape` 及轮询）**全是 `AdminUser`**，所以整节标
-  // adminOnly —— 普通用户以前能看到「开始刮削」「重新扫描」两个按钮，点下去才收 403（实测过）。
-  // ⛔ 别只藏按钮：这一节里没有别的普通用户能用的东西。
-  { id: 'library', label: '音乐库', adminOnly: true },
-  // 2026-10-27：「刮削」与「音乐库」合回一节。
-  //
-  // 这两块本来就是一个流程的两段：扫描把歌弄进来 → 刮削补全元数据。
-  // 分成两个分节，用户为了「扫完看一眼待刮削多少」要来回点两次导航。
-  // 并回来之后页内顺序是：库根 → 扫描 → 插件（抓什么）→ 刮削（怎么落）。
-  //
-  // 全部接口都是 `AdminUser`，所以整节 adminOnly。
-  { id: 'stats', label: '统计', adminOnly: true },
+  {
+    id: 'library',
+    label: '音乐库',
+    group: '管理',
+    title: '音乐库',
+    desc: '曲库根、扫描与自动刷新。所有接口仅管理员可用。',
+    adminOnly: true,
+  },
+  {
+    id: 'scrape',
+    label: '刮削',
+    group: '管理',
+    title: '刮削',
+    desc: '插件决定抓什么，这里决定结果落到哪、什么时候跑。',
+    adminOnly: true,
+    badge: 'pending',
+  },
+  {
+    id: 'requests',
+    label: '点歌请求',
+    group: '管理',
+    title: '点歌请求',
+    desc: '用户搜不到时提交的请求；可以改状态、关联到已有曲目。',
+  },
+  {
+    id: 'reports',
+    label: '问题标记',
+    group: '管理',
+    title: '问题标记',
+    desc: '「这首歌有问题」的标记，处理完点完成即消失。',
+    adminOnly: true,
+    badge: 'openReports',
+  },
+  {
+    id: 'users',
+    label: '用户管理',
+    group: '管理',
+    title: '用户管理',
+    desc: '建号、改角色、改密码。新用户默认是普通用户。',
+    adminOnly: true,
+  },
+  {
+    id: 'stats',
+    label: '统计',
+    group: '我的',
+    title: '播放统计',
+    desc: '只统计你自己的播放记录（其他人的数据看不到）。',
+  },
 ];
 
 type SectionId = SettingsSection['id'];
@@ -61,38 +108,40 @@ export default function SettingsPage() {
   const section = (rawSection as SectionId | undefined) ?? 'library';
   const setSection = (id: SectionId) => navigate(`/settings/${id}`, { replace: true });
 
-  // 关闭设置：优先回上一页，带动画（见 lib/use-overlay-close.ts）
   const { closing, close } = useOverlayClose('/');
-
-  // Esc 关闭。⚠️ 用共用 hook，别自己写监听 —— 这一页里有弹窗（「点一首」），
-  // 自写监听会让一次 Esc 同时关掉弹窗和整页，详见 use-overlay-close.ts。
   useEscapeToClose(close);
   const { user } = useSession();
-  /**
-   * 当前用户能看到的分节。`adminOnly` 的那几项对普通用户**直接不渲染** ——
-   * 点进去只会看到后端 403 的文案，不如不给入口。
-   *
-   * ⚠️ 这不是权限边界：后端那几条接口各自挂 `AdminUser` 提取器，
-   * 前端这层只是为了不让人白点。
-   */
-  const visibleSections = SECTIONS.filter((s) => !s.adminOnly || user?.role === 'admin');
+
+  // 角标数字：一次拿全（曲库概况 + 待处理请求/标记）。失败就当没有角标。
+  const { data: stats } = useAsync(() => api.library.stats(), []);
+  const isAdmin = user?.role === 'admin';
+  const visibleSections = SECTIONS.filter((s) => !s.adminOnly || isAdmin);
+
   /**
    * 真正渲染的分节。
    *
-   * ⚠️ **不能直接用 `section`**：初始值是 `library`，而它是
-   * `adminOnly` —— 普通用户看不到那一项，于是所有 `section === 'x'`
-   * 都不成立、**内容区一片空白**。这里在「当前分节不可见」时退回第一个可见分节
-   * （普通用户就是「点歌请求」）。另外用户角色是异步拿到的：`user` 还是 null 时
-   * 普通用户视角先算一遍，等角色到位后 `section` 若仍可见就还是它，
-   * 不会把用户的点击弄丢。
+   * ⚠️ **不能直接用 `section`**：初始值是 `library`，而它是 adminOnly ——
+   * 普通用户看不到那一项，于是所有 `section === 'x'` 都不成立、**内容区一片空白**。
+   * 当前分节不可见时退回第一个可见分节。
    */
   const active = visibleSections.some((s) => s.id === section)
     ? section
     : (visibleSections[0]?.id ?? section);
+  const activeSection = SECTIONS.find((s) => s.id === active);
+
+  function badgeOf(s: SettingsSection): number | null {
+    if (!stats) return null;
+    if (s.badge === 'pending') return stats.counts.scrape.pending;
+    // 另外两个角标暂时没有现成的接口字段，先不显示（别为它多打一次请求）
+    return null;
+  }
+
+  const groups: { name: SettingsSection['group']; items: SettingsSection[] }[] = [
+    { name: '管理', items: visibleSections.filter((s) => s.group === '管理') },
+    { name: '我的', items: visibleSections.filter((s) => s.group === '我的') },
+  ];
 
   return (
-    /* 全屏接管（对齐飞牛的设置页）—— 不弹居中面板、不留遮罩缝隙。
-       关：右上角 ✕ / Esc。进场 / 退场动画见 global.css 的 .anim-overlay-*。 */
     <div
       data-overlay
       className={[
@@ -100,8 +149,11 @@ export default function SettingsPage() {
         closing ? 'anim-overlay-out' : 'anim-overlay-in',
       ].join(' ')}
     >
-      <div className="flex h-[58px] shrink-0 items-center gap-2 border-b border-line-weak px-5">
+      <header className="flex h-[64px] shrink-0 items-center gap-2 border-b border-line-weak px-5">
         <h2 className="text-lead font-medium">设置</h2>
+        {activeSection && (
+          <span className="text-cap text-ink-4">/ {activeSection.label}</span>
+        )}
         <span className="flex-1" />
         <button
           type="button"
@@ -114,42 +166,69 @@ export default function SettingsPage() {
             <path d="M4 4l8 8M12 4l-8 8" />
           </svg>
         </button>
-      </div>
+      </header>
 
       <div className="flex min-h-0 flex-1 flex-col min-[701px]:flex-row">
-        {/* 分节导航：窄屏横向 tab，桌面左栏 */}
-        <nav className="flex shrink-0 gap-1 overflow-x-auto border-b border-line-weak p-2 min-[701px]:w-[186px] min-[701px]:flex-col min-[701px]:border-r min-[701px]:border-b-0 min-[701px]:p-3">
-          {visibleSections.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => setSection(s.id)}
-              className={[
-                'shrink-0 rounded-md px-3 py-2 text-left text-nav whitespace-nowrap transition-colors',
-                active === s.id ? 'bg-surface text-ink' : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
-              ].join(' ')}
-            >
-              {s.label}
-            </button>
+        {/* 分节导航：窄屏横向 tab，桌面左栏。分组标签只在桌面显示。 */}
+        <nav className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line-weak p-2 min-[701px]:w-[212px] min-[701px]:flex-col min-[701px]:items-stretch min-[701px]:border-r min-[701px]:border-b-0 min-[701px]:px-3 min-[701px]:py-4">
+          {groups.map((g) => (
+            <div key={g.name} className="flex shrink-0 items-center gap-1 min-[701px]:mb-1 min-[701px]:flex-col min-[701px]:items-stretch">
+              {g.items.length > 0 && (
+                <div className="hidden px-2 pb-1 text-micro tracking-[.2em] text-ink-4 uppercase min-[701px]:block">
+                  {g.name}
+                </div>
+              )}
+              {g.items.map((s) => {
+                const badge = badgeOf(s);
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setSection(s.id)}
+                    className={[
+                      'flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left text-nav whitespace-nowrap transition-colors',
+                      active === s.id
+                        ? 'bg-surface text-ink'
+                        : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+                    ].join(' ')}
+                  >
+                    <span>{s.label}</span>
+                    {badge != null && badge > 0 && (
+                      <span className="rounded-full bg-accent-soft px-1.5 text-micro text-accent tabular-nums">
+                        {badge}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           ))}
         </nav>
 
-        <div className="min-h-0 flex-1 overflow-auto p-5">
-          {active === 'library' && (
-            <>
-              {/* 顺序 = 实际流程：先有库根、扫进来，再谈抓什么、落到哪 */}
-              <LibrarySection />
-              <PluginsSection />
-              <ScrapeSection />
-            </>
-          )}
+        <div className="min-h-0 flex-1 overflow-auto px-6 py-5 max-[1024px]:px-5 max-[640px]:px-3.5">
+          <div className="mx-auto w-full max-w-[820px]">
+            {activeSection && (
+              <div className="mb-5">
+                <h1 className="text-xl leading-8 font-semibold tracking-[-.2px]">
+                  {activeSection.title}
+                </h1>
+                <p className="mt-1 text-nav text-ink-3">{activeSection.desc}</p>
+              </div>
+            )}
 
-          {active === 'requests' && <RequestsSection />}
-          {active === 'reports' && <ReportsSection />}
-
-          {active === 'users' && <UsersSection />}
-
-          {active === 'stats' && <StatsSection />}
+            {active === 'library' && <LibrarySection />}
+            {active === 'scrape' && (
+              <>
+                {/* 顺序 = 实际流程：先定「抓什么」（插件），再定「结果落哪」（写入 / 批量） */}
+                <PluginsSection />
+                <ScrapeSection />
+              </>
+            )}
+            {active === 'requests' && <RequestsSection />}
+            {active === 'reports' && <ReportsSection />}
+            {active === 'users' && <UsersSection />}
+            {active === 'stats' && <StatsSection />}
+          </div>
         </div>
       </div>
     </div>

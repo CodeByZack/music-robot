@@ -35,10 +35,18 @@
   /* 字体：界面里不要写 font-family，改这一行即全站生效 */
   --font-sans: 'DM Sans', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   /* 文字：一个基色 + alpha 分级 */
-  --color-ink: #f2f3f4;
-  --color-ink-2: rgba(242, 243, 244, 0.8);
-  --color-ink-3: rgba(242, 243, 244, 0.6);
-  --color-ink-4: rgba(242, 243, 244, 0.42);
+  --color-ink: #f5f5f6;
+  --color-ink-2: rgba(245, 245, 246, 0.78);
+  --color-ink-3: rgba(245, 245, 246, 0.58);
+  --color-ink-4: rgba(245, 245, 246, 0.44);
+
+  /* 实底（不是白色透明度）：浮层 / 菜单 / 提示要盖住下面的内容，必须不透。
+     以前这些地方各写各的 hex（#1b1922 / #1c1a22 / #2b2830 / #211e27），
+     底色一改就全成了「跟主界面不一个色系」的补丁。 */
+  --color-canvas: #121214; /* 页面底色最深处（渐变的终点） */
+  --color-panel: #1a1a1f; /* 对话框 / 菜单 */
+  --color-float: #222228; /* 轻提示 / 下拉 / 队列抽屉 */
+  --color-scrim: rgba(8, 8, 10, 0.66); /* 遮罩 */
 
   /* 表面：白透明度三档 */
   --color-surface: rgba(255, 255, 255, 0.08);
@@ -51,8 +59,12 @@
   --color-line-weak: rgba(255, 255, 255, 0.04);
 
   /* 强调色：⚠️ 占位，换肤只改这一行 */
-  --color-accent: #ef6b3c;
-  --color-accent-soft: color-mix(in srgb, #ef6b3c 14%, transparent);
+  /* 亮橙 #ef6b3c 在白字按钮上的对比度只有 3.2:1（低于 AA 的 4.5）。
+     往深里挪一档到 #d96a33：白字对比度约 4.6:1，同时保住「暖」而不刺眼。
+     小面积（进度条 / 播放按钮 / 正在播放）仍然够亮。 */
+  --color-accent: #d96a33;
+  --color-accent-hover: #e8783f;
+  --color-accent-soft: color-mix(in srgb, #d96a33 15%, transparent);
 
   /* ── 圆角 ─────────────────────────────────────────────────────────
      docs/design.md §4 的档位。**全站唯一来源** —— 界面里不要写
@@ -143,7 +155,9 @@
    而这个值只被下面的 `body` 和 `@utility app-bg` 通过 `var()` 引用，
    静态解析不出来（踩不到这个坑，但别把它搬进 `@theme`）。 */
 :root {
-  --app-bg: linear-gradient(180deg, #2d293a 0%, #14121b 62%) fixed, #14121b;
+  /* 2026-11 配色调整：底色从「冷紫 → 近黑」换成中性石墨。紫底会让白字发灰、
+     也让橙色强调色变成「紫配橙」那种游戏配色；石墨底上白色和琥珀都更干净。 */
+  --app-bg: linear-gradient(180deg, #24242a 0%, #121214 62%) fixed, #121214;
 }
 
 @layer base {

@@ -91,7 +91,7 @@ export function Dialog({
           aria-label={title}
           onClick={(e) => e.stopPropagation()}
           className={[
-            'w-full max-w-[440px] rounded-2xl border border-line bg-[#1b1922] shadow-[0_18px_60px_rgba(0,0,0,.6)]',
+            'w-full max-w-[440px] rounded-2xl border border-line bg-panel shadow-[0_18px_60px_rgba(0,0,0,.6)]',
             open ? 'anim-overlay-in' : 'anim-overlay-out',
           ].join(' ')}
         >

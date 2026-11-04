@@ -129,7 +129,7 @@ export function MenuButton({
           role="menu"
           onClick={(e) => e.stopPropagation()}
           className={[
-            'absolute z-40 min-w-[188px] rounded-lg border border-line bg-[#1b1922] py-1 shadow-[0_10px_34px_rgba(0,0,0,.55)]',
+            'absolute z-40 min-w-[188px] rounded-lg border border-line bg-panel py-1 shadow-[0_10px_34px_rgba(0,0,0,.55)]',
             align === 'right' ? 'right-0' : 'left-0',
             up ? 'bottom-full mb-1' : 'top-full mt-1',
           ].join(' ')}

@@ -52,7 +52,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       {children}
       {pending && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center px-5">
-          <div className="absolute inset-0 bg-black/60" onClick={() => finish(false)} />
+          <div className="absolute inset-0 bg-scrim" onClick={() => finish(false)} />
           <div role="dialog" aria-modal="true" className="anim-overlay-in relative w-full max-w-[420px] rounded-xl bg-[#211e27] p-5 shadow-[0_24px_64px_#000c] ring-1 ring-white/10">
             <h2 className="text-lead font-medium">{pending.title}</h2>
             {pending.body && <div className="mt-2 text-nav leading-6 text-ink-3">{pending.body}</div>}

@@ -27,7 +27,7 @@ export function Panel({
   children: ReactNode;
 }) {
   return (
-    <div className="mb-4 rounded-lg bg-surface p-5">
+    <div className="mb-4 rounded-xl bg-white/[.04] p-5">
       <div className="mb-3 flex items-center gap-3">
         {/* 分区标题。`docs/design.md` §2.2 给这一档留的是 18–20px。
             以前用的是「宽字距全大写小标签」那档（11px + 最弱色）—— 那是**分组标签**的

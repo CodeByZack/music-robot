@@ -197,7 +197,7 @@ export default function PlayerBar() {
       </button>
 
       {queueOpen && (
-        <div className="absolute right-2 bottom-[calc(100%+10px)] z-20 w-[320px] rounded-xl border border-line bg-[#1c1a22] p-2 shadow-[0_16px_48px_#000a]">
+        <div className="absolute right-2 bottom-[calc(100%+10px)] z-20 w-[320px] rounded-xl border border-line bg-float p-2 shadow-[0_16px_48px_#000a]">
           <div className="flex items-baseline gap-2 px-2 pt-1 pb-2 text-cap text-ink-4">
             <span>播放队列</span>
             <span className="flex-1" />

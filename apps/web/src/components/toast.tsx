@@ -42,7 +42,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {items.map((t) => (
           <div
             key={t.id}
-            className="anim-toast rounded-full bg-[#2b2830] px-4 py-2 text-nav text-ink shadow-[0_8px_28px_#000a] ring-1 ring-white/10"
+            className="anim-toast rounded-full bg-float px-4 py-2 text-nav text-ink shadow-[0_8px_28px_#000a] ring-1 ring-white/10"
           >
             {t.text}
           </div>

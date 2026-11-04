@@ -306,7 +306,7 @@ function SearchBox() {
       </div>
 
       {open && q.trim().length >= 2 && (
-        <div className="absolute top-[42px] left-0 z-50 w-full overflow-hidden rounded-xl border border-line bg-[#1c1a22] py-1 shadow-[0_16px_48px_#000a]">
+        <div className="absolute top-[42px] left-0 z-50 w-full overflow-hidden rounded-xl border border-line bg-float py-1 shadow-[0_16px_48px_#000a]">
           {hits.length === 0 ? (
             <p className="px-4 py-3 text-cap text-ink-4">没有匹配的歌曲</p>
           ) : (
@@ -483,8 +483,8 @@ export function Shell({ children }: { children: ReactNode }) {
       {/* 窄屏抽屉：盖在内容上，点遮罩 / 点导航 / 按 Esc 都关 */}
       {drawer && (
         <div className="fixed inset-0 z-50 min-[901px]:hidden">
-          <div className="absolute inset-0 bg-black/60" onClick={() => setDrawer(false)} />
-          <aside className="absolute inset-y-0 left-0 flex w-[240px] flex-col border-r border-line bg-[#141218] p-[14px_10px_10px] shadow-[0_0_40px_#000a]">
+          <div className="absolute inset-0 bg-scrim" onClick={() => setDrawer(false)} />
+          <aside className="absolute inset-y-0 left-0 flex w-[240px] flex-col border-r border-line bg-canvas p-[14px_10px_10px] shadow-[0_0_40px_#000a]">
             <SideNav rail={false} onNavigate={() => setDrawer(false)} />
           </aside>
         </div>
