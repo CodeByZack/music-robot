@@ -31,7 +31,12 @@ use crate::service::{CoverOp, TagEditError};
 use crate::tag::read::{AudioMetadata, Picture};
 use crate::tag::write::intent::{is_unset_key, sniff_image_mime, WritableFields};
 
-use super::library::parse_id;
+use std::sync::Arc;
+
+use super::library::{parse_id, run_db};
+use crate::db::repos::{albums, songs};
+use crate::db::models::Song;
+use crate::db::repos::RepoResult;
 
 /// 封面数据的上限。
 ///
@@ -884,4 +889,113 @@ mod cover_tests {
         assert_eq!(f.title.as_deref(), Some("新标题"));
         assert!(f.replace_cover.is_some());
     }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PATCH /api/songs/{id} —— **只改数据库**，不碰文件
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// 修改一首歌的元数据（**只写数据库**）。
+///
+/// 与 `PATCH /api/songs/{id}/tags` 的区别：那个是「预览 → 写入文件」，
+/// 这个只更新 `songs` 行。两者是**两层**：
+///   · 应用层的真相 = 数据库（列表、详情、本接口）
+///   · 文件同步 = 另一个显式动作
+///
+/// body 里出现的字段才改，`null` = 清空。没出现的保持原值。
+pub async fn update_song_meta(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(raw_id): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let id: i64 = raw_id
+        .parse()
+        .map_err(|_| ApiError::bad_request("歌曲 id 必须是正整数"))?;
+    // 克隆一份：下面整块要 move 进 spawn_blocking 的闭包
+    let obj = body
+        .as_object()
+        .ok_or_else(|| ApiError::bad_request("请求体必须是 JSON 对象"))?
+        .clone();
+
+    let db = Arc::clone(&state.db);
+    let updated = run_db(db, move |conn| {
+        let Some(mut song) = songs::get(conn, id, false)? else {
+            return Ok(None);
+        };
+        // 文本字段：给了就改，null 清空
+        for (key, slot) in [
+            ("title", &mut song.title),
+            ("album_artist", &mut song.album_artist),
+            ("lyrics", &mut song.lyrics),
+            ("timed_lyrics", &mut song.timed_lyrics),
+        ] {
+            if let Some(v) = obj.get(key) {
+                *slot = v.as_str().map(str::to_string);
+            }
+        }
+        // 数组字段：前端传字符串数组，用「 / 」拼成一列（与扫描入库的口径一致）
+        for (key, slot) in [
+            ("artists", &mut song.artists),
+            ("genres", &mut song.genres),
+        ] {
+            if let Some(v) = obj.get(key) {
+                *slot = v.as_array().map(|arr| {
+                    arr.iter()
+                        .filter_map(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join(" / ")
+                });
+            }
+        }
+        // 数字字段
+        for (key, slot) in [
+            ("year", &mut song.year),
+            ("track", &mut song.track),
+            ("disc", &mut song.disc),
+        ] {
+            if let Some(v) = obj.get(key) {
+                *slot = v.as_i64();
+            }
+        }
+        // 搜索串必须跟着重建，否则改了标题搜不到
+        song.search_text = rebuild_search_text_db(conn, &song)?;
+        songs::update_tags(conn, &song)?;
+        Ok(Some(song.id))
+    })
+    .await?;
+
+    match updated {
+        Some(_) => Ok(Json(json!({ "ok": true }))),
+        None => Err(ApiError::not_found("请求的歌曲不存在")),
+    }
+}
+
+/// 按 `songs` 行重建 search_text（标题 / 歌手 / 专辑艺术家 / 专辑 / 流派 + 文件名主干）。
+fn rebuild_search_text_db(conn: &rusqlite::Connection, song: &Song) -> RepoResult<Option<String>> {
+    let mut parts: Vec<String> = Vec::new();
+    let mut push = |s: &str| {
+        let t = s.trim();
+        if !t.is_empty() && !parts.iter().any(|x| x == t) {
+            parts.push(t.to_string());
+        }
+    };
+    if let Some(v) = song.title.as_deref() { push(v); }
+    if let Some(v) = song.artists.as_deref() { push(v); }
+    if let Some(v) = song.album_artist.as_deref() { push(v); }
+    if let Some(v) = song.genres.as_deref() { push(v); }
+    if let Some(album_id) = song.album_id {
+        if let Some(album) = albums::get(conn, album_id)? {
+            push(&album.name);
+        }
+    }
+    if let Some(stem) = std::path::Path::new(&song.file_path)
+        .file_stem()
+        .and_then(|s| s.to_str())
+    {
+        push(stem);
+    }
+    Ok(if parts.is_empty() { None } else { Some(parts.join(" ")) })
 }

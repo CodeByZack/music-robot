@@ -132,7 +132,11 @@ pub fn build_router(state: AppState) -> AppRouter {
         .route("/api/library/stats", get(library::library_stats))
         // 库根的**运行期**替换（全量，仅 admin）。写库即权威，见 server::library_roots。
         .route("/api/library/roots", put(library::put_roots))
-        .route("/api/songs/{id}", get(library::song))
+        // GET 读库里的行；PATCH 只改库（应用层的真相）。写文件是另一个动作，走 /tags。
+        .route(
+            "/api/songs/{id}",
+            get(library::song).patch(tags::update_song_meta),
+        )
         // S26 标签编辑：GET 读当前**文件**标签（登录即可），PATCH 预览 / 写入标签。
         // PATCH 会**直接覆盖原文件**且不可撤销（atomic_replace 无备份），所以它
         // 在 handler 里用 AdminUser 提取器要求管理员，与 /api/scrape 同档；
