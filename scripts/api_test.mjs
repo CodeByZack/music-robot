@@ -474,6 +474,11 @@ async function main() {
 
     // ───────────────────────── 扫描入库 ─────────────────────────
     section('2. 扫描入库与刮削（S5 / S13 / S17）');
+    // ⚠️ 先关掉「扫描后自动刮削」。它默认是**开**的（config.rs 的 after_scan: true），
+    //    扫描一完成后台就自己起一批；下面那次手动 POST /api/scrape 会撞上单例锁拿 409，
+    //    连带 4 条断言一起挂（2026-11-04 实测）。这条脚本要**自己**控制刮削时机。
+    [st] = await c.json('PUT', '/api/auto-scan', { auto_interval_minutes: 0, after_scan: false });
+    check('关掉「扫描后自动刮削」→ 200', st, 200);
     [st, , body] = await c.json('POST', '/api/scan');
     check('触发扫描 → 202', st, 202);
     const batch = body?.batch_id ?? null;
@@ -592,6 +597,23 @@ async function main() {
     [st, , body] = await c.json('POST', '/api/scrape', { song_ids: [] });
     check('空 song_ids → 400', st, 400);
 
+    // 批次汇总（设置页那个「一批一批」的列表）。上面已经真跑过几批，这里至少该有一行。
+    [st, , body] = await c.json('GET', '/api/scrape/batches?limit=3');
+    check('GET /api/scrape/batches → 200', st, 200);
+    checkTrue('批次汇总返回 items', Array.isArray(body?.items), brief(body?.count));
+    checkTrue(
+      '每批带总/命中/未命中/插件分布',
+      (body?.items ?? []).every(
+        (b) =>
+          Number.isInteger(b?.total) &&
+          Number.isInteger(b?.done) &&
+          Number.isInteger(b?.failed) &&
+          Array.isArray(b?.plugins),
+      ),
+      brief(body?.items?.[0]),
+    );
+    checkTrue('limit 生效（最多 3 批）', (body?.items ?? []).length <= 3, brief(body?.items?.length));
+
     // ── 登出：清掉媒体 cookie；且**不要求令牌**（过期后更需要能登出）──
     {
       const anon = new Client(base);
@@ -650,6 +672,23 @@ async function main() {
 
       const jobs = await core.jobs.list();
       checkTrue('core: jobs.list 返回 items', Array.isArray(jobs.items), brief(jobs));
+
+      // 批次汇总 + 「只改数据库」的 PATCH —— 两条都是 2026-11 新增的端点。
+      // core 这层是手写转写，路径 / 方法猜错了只有对着真服务跑才看得出来。
+      const batches = await core.jobs.scrapeBatches({ limit: 3 });
+      checkTrue(
+        'core: jobs.scrapeBatches 返回 items',
+        Array.isArray(batches.items) && batches.items.length <= 3,
+        brief(batches.count),
+      );
+
+      // 把标题写回**它现在的值**：只验路径 / 方法 / 返回形状，不动数据。
+      const written = await core.library.update(lib.items[0].id, { title: one.song.title ?? null });
+      checkTrue(
+        'core: library.update 返回更新后的整首歌',
+        written?.song?.id === lib.items[0].id && written.song.title === (one.song.title ?? null),
+        brief(written?.song?.title),
+      );
 
       const albumsPage = await core.albums.list({ page_size: 5 });
       checkTrue('core: albums.list 返回 items/total', Array.isArray(albumsPage.items) && typeof albumsPage.total === 'number', brief(albumsPage));

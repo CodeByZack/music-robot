@@ -49,6 +49,7 @@ use crate::server::error::{ApiError, ApiResult};
 use crate::server::jobs::{
     AlreadyRunning, Counters, JobKind, JobOutcome, JobStatus, ProgressSource,
 };
+use crate::db::repos::scrape_logs;
 use crate::server::routes::library::run_db;
 use crate::server::state::AppState;
 use crate::server::auto_scan;
@@ -235,6 +236,53 @@ pub async fn list(State(state): State<AppState>, _admin: AdminUser) -> ApiResult
     Ok(Json(json!({ "items": items, "count": count })))
 }
 
+/// GET /api/scrape/batches —— 最近几批刮削的**汇总**（admin）。
+///
+/// 为什么单独一条而不是让前端自己按 `logs` 分组：数据量一大就是「拉 1000 行日志只为了算出
+/// 四组计数」。SQL 的 `GROUP BY` 本来就是干这个的，界面上要显示的也正是它。
+///
+/// 想看某一批的逐曲明细，仍然走 [scrape_logs]（`?batch_id=`）。
+pub async fn scrape_batches(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult<Json<Value>> {
+    // 默认 20 批，上限 100（`prune_logs` 只留 20 批，正常情况下也到不了上限）。
+    let limit = q
+        .get("limit")
+        .and_then(|s| s.parse::<i64>().ok())
+        .unwrap_or(20)
+        .clamp(1, 100);
+
+    let db = Arc::clone(&state.db);
+    let batches = run_db(db, move |conn| Ok(scrape_logs::batches(conn, limit)?)).await?;
+
+    let items: Vec<Value> = batches.iter().map(batch_json).collect();
+    let count = items.len();
+    Ok(Json(json!({ "items": items, "count": count })))
+}
+
+/// 一批刮削 → 对外 JSON。
+fn batch_json(b: &scrape_logs::BatchSummary) -> Value {
+    let plugins: Vec<Value> = b
+        .plugins
+        .iter()
+        .map(|(name, hits)| json!({ "name": name, "hits": hits }))
+        .collect();
+    json!({
+        "batch_id": b.batch_id,
+        "started_at": b.started_at,
+        "finished_at": b.finished_at,
+        // 用时按「第一条到最后一曲」算 —— 批次结束不会补一条总账，这是最接近的近似。
+        "elapsed_ms": (b.finished_at - b.started_at).max(0),
+        "total": b.total,
+        "done": b.done,
+        "failed": b.failed,
+        "skipped_busy": b.skipped_busy,
+        "error": b.error,
+        "plugins": plugins,
+    })
+}
 /// GET /api/scrape/logs —— 最近批次里每首歌的刮削记录（admin）。
 ///
 /// 查询参数都可选：`batch_id`、`outcome`（done/failed/skipped_busy/error）、`limit`（默认 200，上限 1000）。

@@ -3,6 +3,7 @@ import type {
   Album,
   AlbumSummary,
   AutoScanState,
+  ScrapeBatch,
   ScrapeLogEntry,
   ArtistName,
   ArtistRow,
@@ -234,6 +235,14 @@ export function createApi(http: Http) {
        */
       startScrape: (body?: ScrapeRequest) => http.post<JobAccepted>('/api/scrape', body),
       scrape: (batchId: string) => http.get<Job>(`/api/scrape/${batchId}`),
+      /**
+       * 最近几批刮削的**汇总**（admin）。
+       *
+       * 与 `scrapeLogs` 的分工：这个是「批次的账」（一批一行），那个是「逐曲的账」。
+       * 默认 20 批，上限 100 —— 后端只保留最近 20 批。
+       */
+      scrapeBatches: (params: { limit?: number } = {}) =>
+        http.get<{ items: ScrapeBatch[]; count: number }>(`/api/scrape/batches${qs(params)}`),
       /** 逐曲刮削日志（admin）。参数都可选：只看某一批 / 只看失败。 */
       scrapeLogs: (params: { batch_id?: string; outcome?: string; limit?: number } = {}) =>
         http.get<{ items: ScrapeLogEntry[]; count: number }>(`/api/scrape/logs${qs(params)}`),

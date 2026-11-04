@@ -160,6 +160,8 @@ pub fn build_router(state: AppState) -> AppRouter {
         // 同类任务已在跑时由注册表的原子单例锁拒绝 → 409。
         .route("/api/scan", post(jobs::start_scan))
         .route("/api/scan/{batch_id}", get(jobs::scan_status))
+        // 批次汇总（界面上「一批一批」看的那个列表）在前，逐曲明细在后。
+        .route("/api/scrape/batches", get(jobs::scrape_batches))
         .route("/api/scrape/logs", get(jobs::scrape_logs))
         .route("/api/scrape", post(jobs::start_scrape))
         .route("/api/scrape/{batch_id}", get(jobs::scrape_status))

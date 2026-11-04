@@ -40,6 +40,8 @@ pub mod history;
 pub mod playlists;
 pub mod reports;
 pub mod requests;
+/// 刮削批次记录（只读：把 `scrape_logs` 折成一批一行，写入在 `service::scrape`）。
+pub mod scrape_logs;
 /// 服务端**全局**设置（自动扫描间隔 / 库根 / 插件开关）。
 pub mod server_settings;
 pub mod songs;

@@ -641,6 +641,33 @@ export interface ReportRow {
   user: { id: number; username: string } | null;
 }
 
+/**
+ * 一批刮削的汇总（`GET /api/scrape/batches`）。
+ *
+ * 为什么要有这一层：逐曲日志是给「这一首为什么没刮到」看的，而「最近几批刮得怎么样」
+ * 得先折成一批一行 —— 否则界面上就是一串日志流（2026-11-04 用户反馈）。
+ */
+export interface ScrapeBatch {
+  /** 形如 `scrape-1793710442449-0`；也拿它当展开状态与明细查询的键。 */
+  batch_id: string;
+  /** 批次开始时间（毫秒，从 batch_id 里解析）。 */
+  started_at: number;
+  finished_at: number;
+  /** 第一条到最后一曲的时间差。批次结束不补总账，这是最接近的近似。 */
+  elapsed_ms: number;
+  total: number;
+  /** 命中并落库的曲目数 */
+  done: number;
+  /** 所有插件都没到阈值 */
+  failed: number;
+  /** 被别的批次占着而跳过 */
+  skipped_busy: number;
+  /** 过程出错 */
+  error: number;
+  /** 命中的插件分布，按命中数降序 */
+  plugins: { name: string; hits: number }[];
+}
+
 /** 一条逐曲刮削记录（`GET /api/scrape/logs`）。 */
 export interface ScrapeLogEntry {
   batch_id: string;

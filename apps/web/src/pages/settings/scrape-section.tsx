@@ -3,6 +3,7 @@ import type { Job } from '@music-robot/core';
 import { Progress, useJobPoll } from '@/components/job-progress.tsx';
 import { Panel } from '@/components/panel.tsx';
 import { api } from '@/lib/client.ts';
+import { ScrapeBatches } from './scrape-batches.tsx';
 import { setWriteFiles as setWriteFilesPref, useWriteFiles } from '@/lib/scrape-prefs.ts';
 import { messageOf } from '@/lib/session.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
@@ -30,7 +31,6 @@ export function ScrapeSection() {
   const [tick, setTick] = useState(0);
   const { data: stats } = useAsync(() => api.library.stats(), [tick]);
   const { data: auto } = useAsync(() => api.jobs.autoScan(), [tick]);
-  const { data: logs } = useAsync(() => api.jobs.scrapeLogs({ limit: 100 }), [tick]);
   const [afterScan, setAfterScan] = useState<boolean | null>(null);
   useEffect(() => {
     if (auto) setAfterScan(auto.after_scan);
@@ -255,41 +255,7 @@ export function ScrapeSection() {
 
       {scrapeJob && <Progress job={scrapeJob} />}
 
-      {logs && logs.items.length > 0 && (
-        <details className="mt-4 rounded-md bg-surface px-4 py-3">
-          <summary className="cursor-pointer text-nav text-ink-2">
-            最近刮削记录（{logs.count}）
-          </summary>
-          <ul className="mt-3 space-y-1.5">
-            {logs.items.map((l) => (
-              <li key={l.batch_id + l.song_id + l.created_at} className="text-xs">
-                <span className={l.outcome === 'done' ? 'text-ink-4' : 'text-accent'}>
-                  {l.outcome === 'done' ? '✅' : '❌'}
-                </span>{' '}
-                <span className="text-ink-2">{l.title ?? '#' + l.song_id}</span>
-                {l.artists && <span className="text-ink-4"> · {l.artists}</span>}
-                {l.plugin && (
-                  <span className="text-ink-4">
-                    {' · '}{l.plugin}
-                    {l.confidence != null ? ` ${l.confidence.toFixed(2)}` : ''}
-                  </span>
-                )}
-                {typeof l.detail.changes === 'string' && l.detail.changes && (
-                  <span className="mt-0.5 block pl-5 text-ink-3">{l.detail.changes}</span>
-                )}
-                {Array.isArray(l.detail.attempts) && l.detail.attempts.length > 0 && (
-                  <span className="mt-0.5 block pl-5 text-ink-4">
-                    {'过程：'}{(l.detail.attempts as string[]).join('；')}
-                  </span>
-                )}
-                {l.detail.error && (
-                  <span className="mt-0.5 block pl-5 text-ink-4">{l.detail.error}</span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
+      <ScrapeBatches refreshKey={tick} runningId={scrapeJob?.batch_id ?? null} />
     </Panel>
   );
 }

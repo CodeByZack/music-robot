@@ -48,12 +48,23 @@
 
 ### 新接口
 
+- `GET /api/scrape/batches?limit=20` —— **批次汇总**（一批一行，界面那个列表的数据源）。
 - `GET /api/scrape/logs?batch_id=&outcome=&limit=` —— 逐曲刮削记录。
 - `PATCH /api/songs/{id}` —— **只改数据库，不碰文件**（应用层真相）。
   写文件仍然是 `PATCH /api/songs/{id}/tags`，两者是两层。
   字段类型是**严格**的（`{"track":"三"}` 直接 400）：拖到写入时才失败会变成「保存成功但数字没了」。
   `artists` / `genres` 收的是**一整串**（库里就这么存），不收数组 —— 拆分会把
   「Earth, Wind & Fire」拆坏。
+
+### 刮削记录改成「一批一行」（2026-11-04）
+
+- 以前设置页里是一个逐曲日志的流水账（`最近刮削记录（100）`），一屏几十上百行，
+  看不出「这一批整体怎么样」—— 用户原话「像日志一样」。
+- 现在：**一批一行**（时间 · 总数 · 命中 · 未命中 · 跳过 · 用时），点开才拉逐曲明细；
+  明细里**先只列没刮到的**，命中的折起来；「跳过」单独一组（它不是失败，混进去数字会对不上）。
+- 新接口 `GET /api/scrape/batches?limit=20` —— 聚合在 SQL 里做（`GROUP BY batch_id`），
+  不要让前端拉 1000 行日志自己算四组计数。逐曲明细仍是 `GET /api/scrape/logs?batch_id=`。
+- 批次开始时间从 `batch_id` 里解析（`scrape-<毫秒>-<序号>`），比「第一条日志的时间」准。
 
 ### 编辑页改成「以数据库为准」（2026-11-04）
 
@@ -71,8 +82,9 @@
 ## 当前状态
 
 ```
-Rust: 684 通过 / 0 失败 / 0 警告
-E2E: 9 通过 / 0 失败（整套跑，32s）
+Rust: 688 通过 / 0 失败 / 0 警告
+API 脚本: 267 通过 / 0 失败
+E2E: 9 通过 / 0 失败（整套跑，25～40s）
 schema 版本: 9
 插件: itunes / kugou / musicbrainz / netease / qq（各 selftest 全过）
 后端: ./target/debug/music-robot serve --host 127.0.0.1 --port 8080
@@ -87,6 +99,7 @@ schema 版本: 9
 | 插件顺序不能拖 | 现在是硬编码优先级表，要拖动得加 `server_settings` 存顺序 + `PUT /api/plugins/order`。 |
 | musicbrainz 基本没封面 | Cover Art Archive 需要 release mbid，而 recording 搜索返回的 releases 被截断，`releaseOf` 几乎恒为空。 |
 | **扫描会用文件覆盖数据库** | 文件 mtime/size 变了就 `update_tags` 覆盖 18 列（含刮削补的标题和歌词）。拆分真相层后必须加冲突检测。 |
+| 设置页偶尔「未命中」对不上 | 批次的 `failed` 只算「所有插件都没到阈值」，`error`（插件崩溃/写库失败）另有字段；界面上「未命中」= failed + error。netease 偶尔整批报 `INTERNAL 插件内部错误`（未捕获异常），是网络抖动时插件抛错没被兜住 —— 会记成 error，不影响其它插件。 |
 | ~~E2E 两条用例整套跑会挂~~ | 已修（2026-11-04）：① `flow-04` 先等正在跑的刮削结束，批量刮削改用「强制重刮全部」（队列可能是空的，`pending=0` 时按钮恒禁用）；② 插件开关在 `重新加载` 之后必须**等那次 GET 回来**再点，否则点在被替换的节点上，请求根本不会发出（trace 里只有 GET、没有 PUT）——两处都写在用例注释里。 |
 
 ## 关键概念（别搞混）
@@ -110,3 +123,6 @@ schema 版本: 9
 - `Buffer.from(t, 'binary')` 只在别人已经设了 utf8 解码时出现，是坏味道。
 - 改 `songs` 表列数时，`INSERT` 的占位符个数要一起改（报错是运行时的 "N values for M columns"）。
 - 删列漏了 `scrape.rs` 里手写的 `claim_song` SQL（不在 `db/repos` 里，grep 容易漏）。
+- **`scripts/api_test.mjs` 必须在开头关掉「扫描后自动刮削」**（`after_scan` 默认 true）。
+  不然扫描一完成后台就自己起一批，脚本那次手动 `POST /api/scrape` 撞上单例锁拿 409，
+  连带 4 条断言挂掉。E2E 的 `flow-04` 也有同一个坑，处理方式一样。

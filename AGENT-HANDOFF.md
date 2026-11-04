@@ -66,14 +66,14 @@ curl -X POST localhost:8080/api/auth/register -H 'content-type: application/json
 
 | 项 | 实测值 | 怎么复现 |
 |---|---|---|
-| `cargo test --lib` | **533 passed / 0 failed / 1 ignored** | `cargo test` |
+| `cargo test --lib` | **557 passed / 0 failed / 1 ignored** | `cargo test` |
 | `cargo test`（`tests/`，11 个文件） | **131 passed / 0 failed** | 同上 |
-| Rust 合计 | **664 passed / 1 ignored**（另有 3 条 doc test 是 ignored） | 同上 |
+| Rust 合计 | **688 passed / 1 ignored**（另有 3 条 doc test 是 ignored） | 同上 |
 | 编译警告 | **0** | `cargo check --lib --bins` |
-| 端到端 API 脚本 | **260 通过 / 0 失败** | `node scripts/api_test.mjs` |
+| 端到端 API 脚本 | **267 通过 / 0 失败** | `node scripts/api_test.mjs` |
 | core 单测（零依赖，node:test） | **23 通过 / 0 失败**（删断点续播时少了 11 个） | `cd packages/core && node --test src/*.test.ts` |
-| Web 构建 | **138 modules**，JS 398.67 kB（gzip 117.53）· CSS 47.87 kB（gzip 9.00） | `pnpm --filter @music-robot/web build` |
-| HTTP 接口 | **41 条路径**（删了 `/api/settings` 那两条） | `grep -ohE '"/api[^"]*"' src/server/routes/mod.rs \| sort -u \| wc -l` |
+| Web 构建 | **141 modules**，JS 413 kB（gzip 122）· CSS 49 kB（gzip 9.5） | `pnpm --filter @music-robot/web build` |
+| HTTP 接口 | **47 条路径**（2026-11 加了刮削批次 / 只改库的 PATCH） | `grep -ohE '"/api[^"]*"' src/server/routes/mod.rs \| sort -u \| wc -l` |
 | 前端页面 | **15 条路由 = 15 个页面文件**（含 3 个全屏浮层页：`/settings` `/now` `/songs/:id/edit`） | `ls apps/web/src/pages/` |
 | 画布进度 | **26 / 28**；未绿的仍是 **S27 文件整理** 与 **S28 集成打包** | `music-server-architecture.excalidraw` |
 | 代码量 | Rust 44400 行左右 · `apps/web` 7720 行 · `packages/core` 1500 行（删表后略降） | `wc -l` |
