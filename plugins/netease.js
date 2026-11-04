@@ -72,6 +72,41 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/**
+ * 网络类异常 → 协议错误码。
+ *
+ * 为什么要分类：一律报 INTERNAL 会让日志说「插件内部错误」—— 那是在说插件坏了，
+ * 实际往往只是抖了一下。限流更该单独报：服务端收到 RATE_LIMITED 会给这个插件记冷却，
+ * 后面几十首直接跳过，不再傻等（见 service::scrape 的错误分支）。
+ */
+function classifyNetError(e) {
+  const msg = String((e && e.message) || e);
+  if (/HTTP 429|限流/.test(msg)) return 'RATE_LIMITED';
+  if (/超时|timeout|ETIMEDOUT/i.test(msg)) return 'TIMEOUT';
+  return 'NETWORK';
+}
+
+/**
+ * 包一层抗抖：失败后**重试一次**，仍失败就把异常交给调用方分类。
+ *
+ * 为什么必须有：这些请求偶尔撞上网易云的 5xx / 连接重置。以前那条异常会一路冒到
+ * 最外层的 catch，被统一报成 INTERNAL「插件内部错误」—— 2026-11-04 实测某一批里
+ * 14 首全是这句，看起来像整个插件废了，其实重试一下就好。
+ */
+async function resilient(run) {
+  try {
+    return { ok: true, value: await run() };
+  } catch (e) {
+    log('首次请求失败，重试一次：' + (e && e.message ? e.message : e));
+    await sleep(400);
+    try {
+      return { ok: true, value: await run() };
+    } catch (e2) {
+      return { ok: false, error: e2 };
+    }
+  }
+}
+
 /** GET 一个 JSON 接口。超时 / 非 2xx / 非 JSON 一律 reject，由调用方兜底。 */
 function getJson(url, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -306,7 +341,19 @@ async function scrape(req) {
     return buildError(req.id, 'BAD_REQUEST', '没有歌名可用（文件名与标签都没解析出歌名）', false);
   }
 
-  const songs = await searchNetease(title);
+  // 搜索是唯一「失败就没有下文」的一步。网络抖动在这里必须变成一次**有类别的错误**，
+  // 让服务端记成「这次没查到（可重试）」，而不是「插件内部错误」。
+  const found = await resilient(() => searchNetease(title));
+  if (!found.ok) {
+    const why = found.error;
+    return buildError(
+      req.id,
+      classifyNetError(why),
+      '搜索失败：' + String((why && why.message) || why),
+      true,
+    );
+  }
+  const songs = found.value;
   if (!songs.length) {
     log('搜不到：' + title);
     // 低 confidence = 未命中 → 服务端回落下一个插件（正常路径，不是错误）
@@ -331,6 +378,13 @@ async function scrape(req) {
   }
 
   const best = ranked[0];
+  if (!best) {
+    // 有候选，但**一条都过不了歌名闸门**（搜索把同名不同歌的噪声全塞进来了）。
+    // 与「搜不到」同一个口径：低 confidence = 未命中，服务端回落下一个插件。
+    // ⚠️ 以前这里直接读 best.conf —— 空数组时是 TypeError，整首被记成「插件内部错误」。
+    log('有 ' + songs.length + ' 条候选，但歌名都不像同一首：' + title);
+    return { id: req.id, protocol: 1, action: 'scrape', ok: true, confidence: 0.1 };
+  }
   if (best.conf < HIT) {
     log('未达命中阈值（' + best.conf + ' < ' + HIT + '）：' + title);
     return { id: req.id, protocol: 1, action: 'scrape', ok: true, confidence: best.conf };
@@ -436,6 +490,20 @@ function selftest() {
   eq('本地没歌手、时长很近 → 0.82', confidenceOf(1, 1500), 0.82);
   eq('本地没歌手、时长也远 → 0.55', confidenceOf(1, 60000), 0.55);
   eq('歌手明确不吻合 → 0.55（哪怕时长只差 1 秒）', confidenceOf(0, 1000), 0.55);
+
+  // ⚠️ rankCandidates 可能返回**空数组**：候选全被歌名闸门剔掉。所以 scrape 里取
+  // [0] 之前必须判空 —— 以前没判，空数组直接 TypeError，整首记成「插件内部错误」。
+  const noneRanked = rankCandidates(
+    [{ name: '完全不相干的歌', artists: [{ name: '别人' }], duration: 200000 }],
+    '某歌手',
+    '目标歌',
+    200000,
+  );
+  eq('歌名都不像 → 候选被剔成空', noneRanked, []);
+
+  eq('网络错误分类：429 → 限流', classifyNetError(new Error('HTTP 429')), 'RATE_LIMITED');
+  eq('网络错误分类：超时', classifyNetError(new Error('请求超时')), 'TIMEOUT');
+  eq('网络错误分类：连接重置', classifyNetError(new Error('ECONNRESET')), 'NETWORK');
 
   if (confidenceOf(2, 3000) < HIT) failures.push('歌手吻合的候选必须过阈值');
   if (confidenceOf(0, 1000) >= HIT) failures.push('歌手不吻合的候选不能过阈值（否则会写错歌）');

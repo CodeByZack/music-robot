@@ -65,6 +65,36 @@ function buildError(id, code, message, retryable) {
   };
 }
 
+function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
+
+/** 网络类异常 → 协议错误码（限流要单报：服务端会给这个插件记冷却，后面不再傻等）。 */
+function classifyNetError(e) {
+  const msg = String((e && e.message) || e);
+  if (/HTTP 429|限流/.test(msg)) return 'RATE_LIMITED';
+  if (/超时|timeout|ETIMEDOUT/i.test(msg)) return 'TIMEOUT';
+  return 'NETWORK';
+}
+
+/**
+ * 包一层抗抖：失败后重试一次，仍失败就把异常交给调用方分类。
+ *
+ * 没有这层的话，一次连接重置会一路冒到最外层的 catch，被报成 INTERNAL
+ * 「插件内部错误」—— 日志说插件坏了，实际只是抖了一下（netease 上实测过整批都这样）。
+ */
+async function resilient(run) {
+  try {
+    return { ok: true, value: await run() };
+  } catch (e) {
+    log('首次请求失败，重试一次：' + (e && e.message ? e.message : e));
+    await sleep(400);
+    try {
+      return { ok: true, value: await run() };
+    } catch (e2) {
+      return { ok: false, error: e2 };
+    }
+  }
+}
+
 function getJson(url, timeoutMs) {
   return new Promise((resolve, reject) => {
     const req = https.get(
@@ -279,10 +309,22 @@ async function scrape(req) {
 
   // 先带歌手查，查不到再只查歌名 —— 但 iTunes 的 term 是自由文本，
   // 带上歌手反而能压掉同名翻唱，所以这是主路径。
-  let results = await searchItunes(artist ? title + ' ' + artist : title);
-  if (!results.length && artist) {
-    results = await searchItunes(title);
+  // 两次搜索包在一起重试：第一次失败就整段重来，别让抖动变成「插件内部错误」。
+  const found = await resilient(async () => {
+    let list = await searchItunes(artist ? title + ' ' + artist : title);
+    if (!list.length && artist) list = await searchItunes(title);
+    return list;
+  });
+  if (!found.ok) {
+    const why = found.error;
+    return buildError(
+      req.id,
+      classifyNetError(why),
+      '搜索失败：' + String((why && why.message) || why),
+      true,
+    );
   }
+  const results = found.value;
   if (!results.length) {
     log('搜不到：' + title);
     return { id: req.id, protocol: 1, action: 'scrape', ok: true, confidence: 0.1 };

@@ -46,6 +46,34 @@ function err(id, code, message, retryable) {
 }
 function sleep(ms) { return new Promise((r) => setTimeout(r, ms)); }
 
+/** 网络类异常 → 协议错误码（限流要单报：服务端会给这个插件记冷却，后面不再傻等）。 */
+function classifyNetError(e) {
+  const msg = String((e && e.message) || e);
+  if (/HTTP 429|限流/.test(msg)) return 'RATE_LIMITED';
+  if (/超时|timeout|ETIMEDOUT/i.test(msg)) return 'TIMEOUT';
+  return 'NETWORK';
+}
+
+/**
+ * 包一层抗抖：失败后重试一次，仍失败就把异常交给调用方分类。
+ *
+ * 没有这层的话，一次连接重置会一路冒到最外层的 catch，被报成 INTERNAL
+ * 「插件内部错误」—— 日志说插件坏了，实际只是抖了一下（netease 上实测过整批都这样）。
+ */
+async function resilient(run) {
+  try {
+    return { ok: true, value: await run() };
+  } catch (e) {
+    log('首次请求失败，重试一次：' + (e && e.message ? e.message : e));
+    await sleep(400);
+    try {
+      return { ok: true, value: await run() };
+    } catch (e2) {
+      return { ok: false, error: e2 };
+    }
+  }
+}
+
 function get(url, timeoutMs) {
   return new Promise((resolve, reject) => {
     const req = https.get(url, {
@@ -212,8 +240,22 @@ async function scrape(req) {
   const artist = (local.artist || song.artist || '').trim();
   if (!title) return err(req.id, 'BAD_REQUEST', '没有歌名可用（文件名与标签都没解析出歌名）', false);
 
-  let list = await search(artist ? title + ' ' + artist : title);
-  if (!list.length && artist) list = await search(title);
+  // 两次搜索包在一起重试：第一次失败就整段重来，别让抖动变成「插件内部错误」。
+  const found = await resilient(async () => {
+    let list = await search(artist ? title + ' ' + artist : title);
+    if (!list.length && artist) list = await search(title);
+    return list;
+  });
+  if (!found.ok) {
+    const why = found.error;
+    return err(
+      req.id,
+      classifyNetError(why),
+      '搜索失败：' + String((why && why.message) || why),
+      true,
+    );
+  }
+  const list = found.value;
   if (!list.length) {
     log('搜不到：' + title);
     return { id: req.id, protocol: 1, action: 'scrape', ok: true, confidence: 0.1 };

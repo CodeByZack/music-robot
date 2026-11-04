@@ -56,6 +56,23 @@
   `artists` / `genres` 收的是**一整串**（库里就这么存），不收数组 —— 拆分会把
   「Earth, Wind & Fire」拆坏。
 
+### 插件抗抖：网络抖动不再冒充「插件坏了」（2026-11-04）
+
+- 症状：某一批里 14 首都记成 `netease：插件报错（INTERNAL）：插件内部错误`，看起来像
+  整个插件废了。单独拿同一首歌手动跑插件却是 0.95 命中 —— 说明只是抖了一下。
+- **两个真 bug**（netease）：
+  1. `const best = ranked[0]; if (best.conf < HIT)` —— `ranked` 可能为空（候选全被
+     歌名闸门剔掉），空数组是 `undefined.conf` → TypeError → INTERNAL。另外三个插件
+     早就写了 `!best` 判空，只有 netease 漏了。现在与「搜不到」同口径：`confidence 0.1`。
+  2. 第一次搜索没有 try/catch：连接重置 / 5xx / 非 JSON 全都会冒到最外层，被统一报成
+     INTERNAL。现在包一层 `resilient()`（**重试一次**），仍失败就按类别返回
+     `RATE_LIMITED / TIMEOUT / NETWORK` + 真实原因。限流单报很重要：服务端收到
+     `RATE_LIMITED` 会给这个插件记冷却，后面几十首直接跳过，而不是每次傻等超时。
+- 四个网络插件（netease / qq / kugou / itunes）都加了同一套 `resilient + classifyNetError`，
+  各自 selftest 加了分类断言。它们是**单文件守护进程**，所以是复制而不是共享 —— 这是协议约定。
+- 验证方式（可复现）：把 `{"song":{"title":"林俊杰"}}` 发给 netease.js —— 搜索能搜到 10 条，
+  但歌名都对不上，正好走空候选那条路。修前是 INTERNAL，修后是 `ok:true confidence:0.1`。
+
 ### 刮削记录改成「一批一行」（2026-11-04）
 
 - 以前设置页里是一个逐曲日志的流水账（`最近刮削记录（100）`），一屏几十上百行，
@@ -99,7 +116,7 @@ schema 版本: 9
 | 插件顺序不能拖 | 现在是硬编码优先级表，要拖动得加 `server_settings` 存顺序 + `PUT /api/plugins/order`。 |
 | musicbrainz 基本没封面 | Cover Art Archive 需要 release mbid，而 recording 搜索返回的 releases 被截断，`releaseOf` 几乎恒为空。 |
 | **扫描会用文件覆盖数据库** | 文件 mtime/size 变了就 `update_tags` 覆盖 18 列（含刮削补的标题和歌词）。拆分真相层后必须加冲突检测。 |
-| 设置页偶尔「未命中」对不上 | 批次的 `failed` 只算「所有插件都没到阈值」，`error`（插件崩溃/写库失败）另有字段；界面上「未命中」= failed + error。netease 偶尔整批报 `INTERNAL 插件内部错误`（未捕获异常），是网络抖动时插件抛错没被兜住 —— 会记成 error，不影响其它插件。 |
+| 「未命中」为什么分 failed / error | 批次的 `failed` 只算「所有插件都没到阈值」，`error` 是过程故障（插件崩溃、写库失败）；界面上「未命中」= failed + error。插件侧网络抖动已改成 `NETWORK/TIMEOUT/RATE_LIMITED`，不再冒充 INTERNAL。 |
 | ~~E2E 两条用例整套跑会挂~~ | 已修（2026-11-04）：① `flow-04` 先等正在跑的刮削结束，批量刮削改用「强制重刮全部」（队列可能是空的，`pending=0` 时按钮恒禁用）；② 插件开关在 `重新加载` 之后必须**等那次 GET 回来**再点，否则点在被替换的节点上，请求根本不会发出（trace 里只有 GET、没有 PUT）——两处都写在用例注释里。 |
 
 ## 关键概念（别搞混）
