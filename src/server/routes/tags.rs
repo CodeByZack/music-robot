@@ -899,34 +899,42 @@ mod cover_tests {
 ///
 /// 与 `PATCH /api/songs/{id}/tags` 的区别：那个是「预览 → 写入文件」，
 /// 这个只更新 `songs` 行。两者是**两层**：
-///   · 应用层的真相 = 数据库（列表、详情、本接口）
-///   · 文件同步 = 另一个显式动作
+///   · 应用层的真相 = 数据库（列表、详情、搜索、播放都读它）
+///   · 文件同步 = 另一个显式动作（本接口一个字节都不写文件）
 ///
-/// body 里出现的字段才改，`null` = 清空。没出现的保持原值。
+/// body 里出现的字段才改，`null` = 清空，没出现的保持原值。
+/// 改动返回**更新后的整首歌**（与 `GET /api/songs/{id}` 同一形状），前端不用再取一次。
 pub async fn update_song_meta(
     State(state): State<AppState>,
     _admin: AdminUser,
     Path(raw_id): Path<String>,
     Json(body): Json<Value>,
 ) -> ApiResult<Json<Value>> {
-    let id: i64 = raw_id
-        .parse()
-        .map_err(|_| ApiError::bad_request("歌曲 id 必须是正整数"))?;
+    let id = parse_id(&raw_id)?;
     // 克隆一份：下面整块要 move 进 spawn_blocking 的闭包
     let obj = body
         .as_object()
         .ok_or_else(|| ApiError::bad_request("请求体必须是 JSON 对象"))?
         .clone();
+    check_meta_types(&obj)?;
 
     let db = Arc::clone(&state.db);
     let updated = run_db(db, move |conn| {
         let Some(mut song) = songs::get(conn, id, false)? else {
             return Ok(None);
         };
-        // 文本字段：给了就改，null 清空
+        // ① 文本字段：给了就改，null 清空。
+        //
+        // `artists` / `genres` 也是文本 —— 库里就是一列字符串，多个用 ` / ` 分隔
+        // （扫描入库时 `join(" / ")` 写进来的）。这里刻意**不收数组**：
+        // 一旦在接口层做「数组 → 拼串」，前端就得在「拆开编辑」和「拼回去」之间
+        // 来回转，而歌手名里带逗号（Earth, Wind & Fire）就会被拆错。
+        // 界面因此也按原样编辑这一串，不做多值控件。
         for (key, slot) in [
             ("title", &mut song.title),
+            ("artists", &mut song.artists),
             ("album_artist", &mut song.album_artist),
+            ("genres", &mut song.genres),
             ("lyrics", &mut song.lyrics),
             ("timed_lyrics", &mut song.timed_lyrics),
         ] {
@@ -934,23 +942,7 @@ pub async fn update_song_meta(
                 *slot = v.as_str().map(str::to_string);
             }
         }
-        // 数组字段：前端传字符串数组，用「 / 」拼成一列（与扫描入库的口径一致）
-        for (key, slot) in [
-            ("artists", &mut song.artists),
-            ("genres", &mut song.genres),
-        ] {
-            if let Some(v) = obj.get(key) {
-                *slot = v.as_array().map(|arr| {
-                    arr.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::trim)
-                        .filter(|s| !s.is_empty())
-                        .collect::<Vec<_>>()
-                        .join(" / ")
-                });
-            }
-        }
-        // 数字字段
+        // ② 数字字段
         for (key, slot) in [
             ("year", &mut song.year),
             ("track", &mut song.track),
@@ -960,17 +952,72 @@ pub async fn update_song_meta(
                 *slot = v.as_i64();
             }
         }
+        // ④ 专辑：库里只存 album_id，给的是一个**名字**，得先 upsert 成专辑行。
+        //    必须排在第 ① 之后 —— 专辑是按 (name, album_artist) 找行的，
+        //    专辑艺术家刚改过的话，这里用的得是新值。
+        if let Some(v) = obj.get("album") {
+            let name = v.as_str().map(str::trim).filter(|s| !s.is_empty());
+            song.album_id = match name {
+                Some(name) => crate::service::library::upsert_album_by(
+                    conn,
+                    name,
+                    song.album_artist.as_deref().unwrap_or(""),
+                    song.year,
+                )?,
+                // 清空专辑：只断开关联，**不删专辑行**（别的曲子可能还在里面）
+                None => None,
+            };
+        }
         // 搜索串必须跟着重建，否则改了标题搜不到
         song.search_text = rebuild_search_text_db(conn, &song)?;
         songs::update_tags(conn, &song)?;
-        Ok(Some(song.id))
+        // 出口形状与 GET /api/songs/{id} 完全一致（含专辑名与歌词）
+        let mut rows = super::library::songs_json(conn, std::slice::from_ref(&song), true);
+        Ok(rows.pop())
     })
     .await?;
 
     match updated {
-        Some(_) => Ok(Json(json!({ "ok": true }))),
+        Some(song) => Ok(Json(json!({ "song": song }))),
         None => Err(ApiError::not_found("请求的歌曲不存在")),
     }
+}
+
+/// 请求体类型校验。
+///
+/// 为什么要单独做一遍：`Value::as_str()` / `as_i64()` 拿不到值就返回 None，
+/// 而这里 None 的语义是**清空**。于是 `{"track": "三"}` 会被静默当成 track = null，
+/// 用户看到「保存成功」、数字却没了。宁可 400。
+fn check_meta_types(obj: &serde_json::Map<String, Value>) -> Result<(), ApiError> {
+    const TEXT: &[&str] = &[
+        "title",
+        "artists",
+        "album",
+        "album_artist",
+        "genres",
+        "lyrics",
+        "timed_lyrics",
+    ];
+    const NUMS: &[&str] = &["year", "track", "disc"];
+
+    for (key, value) in obj {
+        if !TEXT.contains(&key.as_str()) && !NUMS.contains(&key.as_str()) {
+            return Err(ApiError::bad_request(format!(
+                "未知字段：{key}（可用：{}）",
+                [TEXT, NUMS].concat().join(", ")
+            )));
+        }
+        if value.is_null() {
+            continue;
+        }
+        if TEXT.contains(&key.as_str()) && !value.is_string() {
+            return Err(ApiError::bad_request(format!("字段 {key} 期望字符串或 null")));
+        }
+        if NUMS.contains(&key.as_str()) && value.as_i64().is_none() {
+            return Err(ApiError::bad_request(format!("字段 {key} 期望整数或 null")));
+        }
+    }
+    Ok(())
 }
 
 /// 按 `songs` 行重建 search_text（标题 / 歌手 / 专辑艺术家 / 专辑 / 流派 + 文件名主干）。
@@ -998,4 +1045,54 @@ fn rebuild_search_text_db(conn: &rusqlite::Connection, song: &Song) -> RepoResul
         push(stem);
     }
     Ok(if parts.is_empty() { None } else { Some(parts.join(" ")) })
+}
+
+#[cfg(test)]
+mod meta_tests {
+    use super::*;
+
+    fn check(body: Value) -> Result<(), ApiError> {
+        check_meta_types(body.as_object().expect("应是对象"))
+    }
+
+    #[test]
+    fn valid_body_passes() {
+        check(json!({
+            "title": "新标题",
+            "artists": "A / B",
+            "album": "新专辑",
+            "year": 2015,
+            "track": 3,
+            "lyrics": null,
+        }))
+        .expect("应通过");
+    }
+
+    #[test]
+    fn null_is_allowed_for_every_field() {
+        // null = 清空，每个字段都得能传
+        for key in [
+            "title", "artists", "album", "album_artist", "genres", "lyrics", "timed_lyrics",
+            "year", "track", "disc",
+        ] {
+            // 注意 `(key)` 的括号：不带括号时 json! 会把 `key` 当字面量键名 "key"。
+            assert!(check(json!({ (key): null })).is_ok(), "{key} 传 null 应通过");
+        }
+    }
+
+    #[test]
+    fn wrong_types_are_rejected_not_coerced_to_null() {
+        // 关键：`as_i64()` 拿不到值就是 None，而 None 在这里等于「清空」。
+        // 不在这里挡住的话，`{"track": "三"}` 会静默把音轨清掉还回「保存成功」。
+        assert!(check(json!({ "track": "三" })).is_err(), "字符串不能被当成数字");
+        assert!(check(json!({ "track": 3.5 })).is_err(), "小数不是整数");
+        assert!(check(json!({ "title": 42 })).is_err(), "数字不能当标题");
+        assert!(check(json!({ "artists": ["A", "B"] })).is_err(), "artists 只收字符串（库里的形状）");
+    }
+
+    #[test]
+    fn unknown_field_is_rejected() {
+        // 拼错字段名必须报错，不能「保存成功但没生效」
+        assert!(check(json!({ "titel": "x" })).is_err());
+    }
 }

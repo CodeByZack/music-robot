@@ -1,13 +1,25 @@
 /**
- * 标签编辑页的**表单原子**与字段转换。
+ * 歌曲信息编辑页的**表单原子**与字段转换。
  *
- * 为什么单独一个文件：主页面要同时管「编辑字段」「刮削」「预览 / 写入」三件事，
+ * 两个方向各一个函数，别混用：
+ *   * [`dbPatchOf`] —— 表单 → 数据库（`PATCH /api/songs/{id}`）
+ *   * [`fileFieldsOf`] —— 数据库里的歌 → 文件标签（`PATCH /api/songs/{id}/tags`）
+ *
+ * 为什么单独一个文件：主页面要同时管「编辑字段」「刮削」「同步到文件」三件事，
  * 全塞一处已经过千行。这里的东西与业务无关（谁都能用），搬出来两边都清爽。
  */
 import { cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from 'react';
-import type { SongTagValues, TagFieldPatch } from '@music-robot/core';
+import type { Song, SongMetaPatch, TagFieldPatch } from '@music-robot/core';
 
-/** 表单形态：全部用字符串表示，提交时再转成后端的类型。 */
+/**
+ * 表单形态：全部用字符串表示，提交时再转成后端的类型。
+ *
+ * 字段就是 `songs` 表**真有的那些** —— 数据库是这一页的真相，
+ * 文件里才有的作曲 / 注释 / 音轨总数 / 碟号总数不在其中（见页面上的「仅文件」一栏）。
+ *
+ * `artists` / `genres` 是**一整串**（库里就是这么存，多个用 ` / ` 分隔），
+ * 不做多值控件：拆开再拼回去会把「Earth, Wind & Fire」这种名字拆坏。
+ */
 export interface Form {
   title: string;
   artists: string;
@@ -15,14 +27,10 @@ export interface Form {
   album_artist: string;
   year: string;
   track: string;
-  track_total: string;
   disc: string;
-  disc_total: string;
   genres: string;
-  composers: string;
-  comment: string;
   lyrics: string;
-  lyrics_timed: string;
+  timed_lyrics: string;
 }
 
 /**
@@ -40,16 +48,17 @@ export const SCRAPE_FIELDS: { key: string; formKey: keyof Form; label: string }[
   { key: 'track', formKey: 'track', label: '音轨' },
 ];
 
-/** 多值字段在界面上用逗号分隔（中英文逗号都收）。 */
-export function splitList(raw: string): string[] {
+/**
+ * 库里的多值串 → 文件层的数组。分隔符**只有** ` / `（带空格）。
+ *
+ * 为什么不用逗号：`artists` 在库里是扫描时 `join(" / ")` 写进去的，
+ * 一列字符串。用逗号拆会把「Earth, Wind & Fire」拆成两个歌手。
+ */
+export function splitSlash(raw: string): string[] {
   return raw
-    .split(/[,，]/)
+    .split(' / ')
     .map((s) => s.trim())
     .filter(Boolean);
-}
-
-function joinList(items: string[]): string {
-  return items.join(', ');
 }
 
 /** 空串 ↔ null：界面里「清空输入框」就是「清掉这个字段」。 */
@@ -72,50 +81,37 @@ export function propText(value: string | number | null | undefined): string {
   return value === null || value === undefined ? '' : String(value);
 }
 
-export function toForm(values: SongTagValues): Form {
+/** 库里的歌 → 表单初值。数字列统一转成字符串（输入框只认字符串）。 */
+export function formFromSong(song: Song): Form {
   return {
-    title: values.title ?? '',
-    artists: joinList(values.artists),
-    album: values.album ?? '',
-    album_artist: values.album_artist ?? '',
-    year: values.year ?? '',
-    track: values.track == null ? '' : String(values.track),
-    track_total: values.track_total == null ? '' : String(values.track_total),
-    disc: values.disc == null ? '' : String(values.disc),
-    disc_total: values.disc_total == null ? '' : String(values.disc_total),
-    genres: joinList(values.genres),
-    composers: joinList(values.composers),
-    comment: values.comment ?? '',
-    lyrics: values.lyrics ?? '',
-    lyrics_timed: values.lyrics_timed ?? '',
+    title: song.title ?? '',
+    artists: song.artists ?? '',
+    album: song.album ?? '',
+    album_artist: song.album_artist ?? '',
+    year: song.year == null ? '' : String(song.year),
+    track: song.track == null ? '' : String(song.track),
+    disc: song.disc == null ? '' : String(song.disc),
+    genres: song.genres ?? '',
+    lyrics: song.lyrics ?? '',
+    timed_lyrics: song.timed_lyrics ?? '',
   };
 }
 
 /**
- * 表单 → PATCH 字段。**只输出与初值不同的项**：
- * 没变的省略（后端保持原样）、清空的传 `null`、改过的传新值。
+ * 表单 → `PATCH /api/songs/{id}` 的字段（**数据库**）。
  *
- * `cover` 单独传（它在左栏，不在表单里）：`{ data }` = 换封面，`null` = 删封面。
+ * **只输出与初值不同的项**：没变的省略（后端保持原样）、清空的传 `null`、改过的传新值。
+ * 全量提交虽然也对，但会把用户没碰的列也重写一遍 —— 没必要，也更容易出错。
  */
-export function buildPatch(
-  form: Form,
-  initial: Form,
-  cover?: { data: string } | null,
-): { fields: TagFieldPatch; invalid: string[] } {
-  const fields: TagFieldPatch = {};
+export function dbPatchOf(form: Form, initial: Form): { fields: SongMetaPatch; invalid: string[] } {
+  const fields: SongMetaPatch = {};
   const invalid: string[] = [];
-  if (cover !== undefined) fields.cover = cover;
 
-  const text = (key: keyof Form & keyof TagFieldPatch) => {
+  const text = (key: 'title' | 'artists' | 'album' | 'album_artist' | 'genres' | 'lyrics' | 'timed_lyrics') => {
     if (form[key] === initial[key]) return;
-    (fields as Record<string, unknown>)[key] = textOrNull(form[key]);
+    fields[key] = textOrNull(form[key]);
   };
-  const list = (key: 'artists' | 'genres' | 'composers') => {
-    if (form[key] === initial[key]) return;
-    const items = splitList(form[key]);
-    fields[key] = items.length === 0 ? null : items;
-  };
-  const number = (key: 'track' | 'track_total' | 'disc' | 'disc_total', label: string) => {
+  const number = (key: 'year' | 'track' | 'disc', label: string) => {
     if (form[key] === initial[key]) return;
     const parsed = numOrNull(form[key]);
     if (!parsed.ok) {
@@ -126,21 +122,53 @@ export function buildPatch(
   };
 
   text('title');
+  text('artists');
   text('album');
   text('album_artist');
-  text('year');
-  text('comment');
+  text('genres');
   text('lyrics');
-  text('lyrics_timed');
-  list('artists');
-  list('genres');
-  list('composers');
+  text('timed_lyrics');
+  number('year', '年份');
   number('track', '音轨');
-  number('track_total', '音轨总数');
   number('disc', '碟号');
-  number('disc_total', '碟号总数');
 
   return { fields, invalid };
+}
+
+/**
+ * 库里的歌 → `PATCH /api/songs/{id}/tags` 的字段（**文件**）。
+ *
+ * 三条规矩：
+ * 1. **只给有值的字段** —— 不传 = 不改。数据库里是空的字段，不去清空文件里已有的内容
+ *    （「同步」是补写，不是镜像；要清空请去文件那一层手动改）。
+ * 2. `artists` / `genres` 从「` / ` 串」拆回数组（文件层收数组）。
+ * 3. `year` 在文件层是字符串。
+ */
+export function fileFieldsOf(song: Song): TagFieldPatch {
+  const fields: TagFieldPatch = {};
+  const text = (value: string | null | undefined) => {
+    const t = value?.trim();
+    return t ? t : null;
+  };
+
+  const title = text(song.title);
+  if (title) fields.title = title;
+  const album = text(song.album);
+  if (album) fields.album = album;
+  const albumArtist = text(song.album_artist);
+  if (albumArtist) fields.album_artist = albumArtist;
+  const lyrics = text(song.lyrics);
+  if (lyrics) fields.lyrics = lyrics;
+  const timed = text(song.timed_lyrics);
+  if (timed) fields.lyrics_timed = timed;
+  const artists = song.artists ? splitSlash(song.artists) : [];
+  if (artists.length > 0) fields.artists = artists;
+  const genres = song.genres ? splitSlash(song.genres) : [];
+  if (genres.length > 0) fields.genres = genres;
+  if (song.year != null) fields.year = String(song.year);
+  if (song.track != null) fields.track = song.track;
+  if (song.disc != null) fields.disc = song.disc;
+  return fields;
 }
 
 /**
@@ -155,13 +183,10 @@ export const INPUT =
   'rounded-md bg-black/25 px-3 py-[7px] text-nav text-ink outline-none transition-colors placeholder:text-ink-4 focus:bg-black/40';
 
 /**
- * 一行字段：**标签在左、输入框在右、提示在下**。
- *
- * 提示（“多个用逗号分隔”这种）放在**输入框下面**而不是右侧一个独立列 ——
- * 右侧列在窄一点的时候会被压成竖排（“总/数”），很难看。
- */
-/**
  * 一行「标签 + 输入」。
+ *
+ * 提示（「多个用 / 分隔」这种）放在**输入框下面**而不是右侧一个独立列 ——
+ * 右侧列在窄一点的时候会被压成竖排，很难看。
  *
  * ## 为什么冒号左边是 <span> 但输入框仍然有名字
  *
@@ -174,8 +199,8 @@ export const INPUT =
  * 用 `aria-labelledby` 而不是 `<label htmlFor>` 是因为 children 是任意节点，
  * 拿不到它的 id；`cloneElement` 注入对 input/textarea 都生效。
  *
- * ⚠️ 组合控件（如 `NumberPair` 的两个输入）只能被标一次——它接受不到这个 prop。
- * 那两个框靠 placeholder 区分（总数那格写着「总数」）。
+ * ⚠️ 只对单个可输入元素有效：children 若是几个输入并排的容器，
+ * `cloneElement` 会把 aria 属性挂到那个容器上，等于没有标签。
  */
 export function Row({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   const labelId = useId();
@@ -200,40 +225,9 @@ export function Row({ label, hint, children }: { label: string; hint?: string; c
   );
 }
 
-/** 「当前 / 总数」一对。总数用 **placeholder** 而不是右侧文字标签（那个会被挤成竖排）。 */
-export function NumberPair({
-  value,
-  total,
-  onValue,
-  onTotal,
-}: {
-  value: string;
-  total: string;
-  onValue: (v: string) => void;
-  onTotal: (v: string) => void;
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      <input
-        className={`${INPUT} w-[78px] text-center`}
-        inputMode="numeric"
-        value={value}
-        onChange={(e) => onValue(e.target.value)}
-      />
-      <span className="shrink-0 text-ink-4">/</span>
-      <input
-        className={`${INPUT} w-[78px] text-center`}
-        inputMode="numeric"
-        placeholder="总数"
-        value={total}
-        onChange={(e) => onTotal(e.target.value)}
-      />
-    </div>
-  );
-}
 
 /**
- * 多值字段用的输入框（歌手 / 流派 / 作曲）。
+ * 长文本字段用的输入框（歌手 / 流派）。
  *
  * 用**自适应高度的 textarea** 而不是单行 input：真实曲库里这两个字段经常被塞进
  * 脏数据 —— 实测有一首的「作曲」就是整段带时间轴的 LRC（一千多字）。

@@ -115,11 +115,11 @@ function RowMenu({ state, writeFiles, song, onRescrape, onRemove, onMoveUp, onMo
   /**
    * 这一行里**哪些操作只有管理员能做**。目前两项：
    *
-   * * 「编辑标签」—— `PATCH /api/songs/{id}/tags` 挂的是 `AdminUser`；
+   * * 「编辑歌曲信息」—— 改库（`PATCH /api/songs/{id}`）与写文件（`…/tags`）都挂 `AdminUser`；
    * * 「重新刮削这首歌」—— `POST /api/scrape` 同样是 `AdminUser`。
    *
    * 两项都**干脆不给入口**，而不是点下去再收 403。
-   * ⚠️ 以前只拦了「编辑标签」，「重新刮削」是**无条件**显示的 ——
+   * ⚠️ 以前只拦了编辑入口，「重新刮削」是**无条件**显示的 ——
    * 实测普通用户点了就弹 403，既白花一次往返，也会让人以为自己能做。
    * 新增操作时记得一并判断这个开关。
    */
@@ -176,7 +176,7 @@ function RowMenu({ state, writeFiles, song, onRescrape, onRemove, onMoveUp, onMo
       }
       items={[
         ...(isAdmin
-          ? ([{ label: '编辑标签', to: `/songs/${song.id}/tags` }] satisfies MenuItem[])
+          ? ([{ label: '编辑歌曲信息', to: `/songs/${song.id}/edit` }] satisfies MenuItem[])
           : []),
         { label: '添加到歌单', submenu: loadPlaylists },
         // 「标记有问题」**所有人都能用**：它只是留一条提醒，不碰文件、不动数据库里的歌。

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ensureAdmin, ensureScanned, login, snapshotLibrary, token } from './helpers.ts';
+import { ensureAdmin, ensureScanned, login, snapshotLibrary, token, waitForScrapeIdle } from './helpers.ts';
 
 /**
  * 流程 4 · 刮削（P1）。**未验证** —— 选择器是按源码文案写的，第一次跑需要确认。
@@ -26,6 +26,9 @@ test.describe('流程 4 · 刮削', () => {
       data: { auto_interval_minutes: 0, after_scan: false },
     });
     await ensureScanned(request);
+    // 前一条用例可能留下正在跑的刮削（after_scan 打开时扫描会自动起一批），
+    // 那时这个按钮是 disabled 的 —— 等它跑完，别让用例靠顺序碰运气。
+    await waitForScrapeIdle(request);
   });
 
   test('查一下只填表单，关掉插件后不再出现', async ({ page }) => {
@@ -35,7 +38,7 @@ test.describe('流程 4 · 刮削', () => {
     const filesBefore = snapshotLibrary();
     await page.goto('/library');
     await page.locator('[title="更多操作"]').first().click();
-    await page.getByText('编辑标签').click();
+    await page.getByText('编辑歌曲信息').click();
 
     // ① 只查不写：候选列表应当出来。
     await page.getByRole('button', { name: /让插件查一下/ }).click();
@@ -47,25 +50,40 @@ test.describe('流程 4 · 刮削', () => {
     await page.goto('/library');
     await expect(page.getByText('老男孩', { exact: true }).first()).toBeVisible();
 
-    // ③ 设置 → 刮削：关掉第一个插件 → 重新加载 → 它消失。
+    // ③ 设置 → 刮削：重新加载插件目录。
     await page.goto('/settings');
     // 2026-10-27：「刮削」分节已并进「音乐库」，设置页默认就打开它，
     // 不用再点分节导航了。
+    //
+    // ⚠️ **必须等这次重载的 GET 回来**再点下面的开关。重载会让整个插件列表重渲染，
+    // 在渲染间隙里点下去，事件会打到已经被替换掉的节点上 —— 表现为「点了没反应」，
+    // 而且请求根本不会发出（trace 里只有 GET /api/plugins，没有 PUT）。
+    // 整套跑必挂、单独跑能过，就是这种时序耦合（2026-11-04 实测）。
+    const reloaded = page.waitForResponse(
+      (r) => r.url().includes('/api/plugins') && r.request().method() === 'GET',
+    );
     await page.getByRole('button', { name: '重新加载' }).click();
+    await reloaded;
 
-    // ③ 插件开关：aria-label 是「停用插件 xxx」/「启用插件 xxx」，aria-checked 是状态。
-    const sw = page.getByRole('switch').first();
+    // 插件开关：aria-label 是「停用插件 xxx」/「启用插件 xxx」，aria-checked 是状态。
+    // 用 aria-label 定位而不是 `.first()`：页面上的 switch 不止一个（写入文件、自动刮削），
+    // 取第一个只是在赌 DOM 顺序。
+    const sw = page.getByRole('switch', { name: /插件/ }).first();
     const before = await sw.getAttribute('aria-checked');
     await sw.click();
-    await expect(page.getByRole('switch').first()).toHaveAttribute(
-      'aria-checked',
-      before === 'true' ? 'false' : 'true',
-    );
-    await page.getByRole('switch').first().click(); // 复原，别影响后面的用例
+    await expect(sw).toHaveAttribute('aria-checked', before === 'true' ? 'false' : 'true');
+    await sw.click(); // 复原，别影响后面的用例
+    await expect(sw).toHaveAttribute('aria-checked', before ?? 'true');
 
     // ⑤ 批量刮削（只入库）：等它跑完，再确认**库里真的被写入了插件给的值**。
     //    只断言「出现进度」是空的——那个词到处都是；真正有意义的是 scrape 的产物。
-    await page.getByRole('button', { name: '开始刮削（只入库）' }).click();
+    //
+    //    这里点「强制重刮全部」而不是「开始刮削（只入库）」：后者只处理
+    //    `scrape_status = pending` 的歌，而前面的用例已经触发了扫描 + 自动刮削，
+    //    轮到这一条时队列**可能是空的**，按钮就一直是 disabled（实测整套跑必挂）。
+    //    「全部」模式不看队列状态，且同样写死 `write_files: false`（见 startScrapeAll），
+    //    所以要验的「库变了、文件没变」两条都不受影响。
+    await page.getByRole('button', { name: '强制重刮全部' }).click();
     await expect(page.getByText('刮削完成').first()).toBeVisible({ timeout: 60_000 });
 
     // 假插件给的专辑名是「示例专辑」—— 它出现在库里，说明批量刮削真的写进去了。

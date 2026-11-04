@@ -65,7 +65,7 @@ export function ReportsSection() {
         ))}
       </Panel>
       <p className="mt-3 text-micro leading-4 text-ink-4">
-        改歌请去曲目详情 → 编辑标签；改完回来点「完成」即可。
+        改歌请去曲目详情 → 编辑歌曲信息；改完回来点「完成」即可。
       </p>
     </>
   );

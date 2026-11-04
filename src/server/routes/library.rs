@@ -1721,7 +1721,8 @@ mod tests {
         let album_id = {
             let conn = state.db.acquire().expect("借连接");
             let album = seed_album(&conn, "专辑", "歌手");
-            let id = seed(
+            // 只要这条种子存在即可；这里不关心它的 id，故不绑定名字。
+            seed(
                 &conn,
                 SeedSong {
                     path: "/srv/music/very/secret/path.mp3".to_string(),

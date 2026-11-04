@@ -66,6 +66,27 @@ export async function ensureScanned(request: APIRequestContext) {
   }
 }
 
+/**
+ * 等**正在跑的刮削**结束。
+ *
+ * 为什么需要：`after_scan`（扫描后自动刮削）打开时，前一条用例触发的扫描会在后台
+ * 起一批刮削。刮削进行中，设置页的「开始刮削」按钮是 disabled 的 ——
+ * 后面的用例点它就会一直等到超时（实测：整套跑必挂、单独跑能过）。
+ * 这类**顺序耦合**不该靠「谁先跑」来保证，靠等。
+ */
+export async function waitForScrapeIdle(request: APIRequestContext) {
+  const t = await token(request);
+  const auth = { authorization: `Bearer ${t}` };
+  for (let i = 0; i < 300; i++) {
+    const { items } = await (await request.get('/api/jobs', { headers: auth })).json();
+    const running = (items ?? []).some(
+      (j: { kind: string; status: string }) => j.kind === 'scrape' && j.status === 'running',
+    );
+    if (!running) return;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+
 /** 走界面登录，成功后停在应用外壳里。 */
 export async function login(page: Page) {
   await page.goto('/');

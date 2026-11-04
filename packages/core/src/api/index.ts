@@ -25,6 +25,7 @@ import type {
   ScrapeRequest,
   ScrapeQueryResult,
   Song,
+  SongMetaPatch,
   SongRequest,
   SongTags,
   SubmitRequestResult,
@@ -76,6 +77,15 @@ export function createApi(http: Http) {
       list: (params: { page?: number; page_size?: number; sort?: string } = {}) =>
         http.get<Page<Song>>(`/api/library${qs(params)}`),
       song: (id: number) => http.get<{ song: Song }>(`/api/songs/${id}`),
+      /**
+       * 改一首歌的**数据库**元数据（不是文件）。
+       *
+       * 与 `tags.patch` 是两层：这个只写 `songs` 行，列表 / 详情 / 搜索立刻跟着变；
+       * 文件仍然原样，要落盘得再走 `tags.patch`（编辑页的「同步到文件」）。
+       * 返回更新后的整首歌，形状与 `song(id)` 相同。
+       */
+      update: (id: number, body: SongMetaPatch) =>
+        http.patch<{ song: Song }>(`/api/songs/${id}`, body),
       /** 音频流地址。鉴权靠 cookie（`<audio src>` 带不了请求头）。 */
       streamUrl: (id: number) => `/api/stream/${id}`,
       /** 封面地址。同上，靠 cookie。 */

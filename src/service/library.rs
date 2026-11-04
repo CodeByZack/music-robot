@@ -855,19 +855,39 @@ fn repoint_song_to_file(conn: &Connection, id: i64, song: &Song) -> Result<(), R
 /// `pub(crate)`：手工编辑标签（`service::tag_edit`）改完专辑名也要走这条 ——
 /// 专辑换名 / 年份只补不覆盖 / 并发冲突复用行这些规则同样只能有一份实现。
 pub(crate) fn upsert_album(conn: &Connection, meta: &AudioMetadata) -> Result<Option<i64>, RepoError> {
-    let name = match meta
+    let Some(name) = meta
         .albums
         .iter()
         .map(|s| s.trim())
         .find(|s| !s.is_empty())
-    {
-        Some(n) => n.to_string(),
-        None => return Ok(None),
+    else {
+        return Ok(None);
     };
-    let album_artist = album_artist_of(meta);
-    let year = meta.year.as_deref().and_then(parse_year);
+    upsert_album_by(
+        conn,
+        name,
+        &album_artist_of(meta),
+        meta.year.as_deref().and_then(parse_year),
+    )
+}
 
-    if let Some(existing) = albums::find_by_name_artist(conn, &name, &album_artist)? {
+/// 按 (name, album_artist) upsert 专辑 —— 参数已经是**库里的形状**（字符串 + Option<i64>），
+/// 不再经过 [`AudioMetadata`]。
+///
+/// 为什么单独拆出来：手工改库（`PATCH /api/songs/{id}`）手里只有「专辑名 + 专辑艺术家 +
+/// 年份」三个值，凑不出一份 `AudioMetadata`；而「换名 / 只补年份 / 并发复用」这套规则
+/// 只能有一份实现 —— 扫描、刮削、手工改库都走这里。
+pub(crate) fn upsert_album_by(
+    conn: &Connection,
+    name: &str,
+    album_artist: &str,
+    year: Option<i64>,
+) -> Result<Option<i64>, RepoError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Ok(None);
+    }
+    if let Some(existing) = albums::find_by_name_artist(conn, name, album_artist)? {
         if existing.year.is_none() {
             if let Some(y) = year {
                 let mut updated = existing.clone();
@@ -880,8 +900,8 @@ pub(crate) fn upsert_album(conn: &Connection, meta: &AudioMetadata) -> Result<Op
 
     let album = Album {
         id: 0,
-        name,
-        album_artist,
+        name: name.to_string(),
+        album_artist: album_artist.to_string(),
         year,
         cover_data: None,
         cover_mime: None,

@@ -74,7 +74,7 @@ curl -X POST localhost:8080/api/auth/register -H 'content-type: application/json
 | core 单测（零依赖，node:test） | **23 通过 / 0 失败**（删断点续播时少了 11 个） | `cd packages/core && node --test src/*.test.ts` |
 | Web 构建 | **138 modules**，JS 398.67 kB（gzip 117.53）· CSS 47.87 kB（gzip 9.00） | `pnpm --filter @music-robot/web build` |
 | HTTP 接口 | **41 条路径**（删了 `/api/settings` 那两条） | `grep -ohE '"/api[^"]*"' src/server/routes/mod.rs \| sort -u \| wc -l` |
-| 前端页面 | **15 条路由 = 15 个页面文件**（含 3 个全屏浮层页：`/settings` `/now` `/songs/:id/tags`） | `ls apps/web/src/pages/` |
+| 前端页面 | **15 条路由 = 15 个页面文件**（含 3 个全屏浮层页：`/settings` `/now` `/songs/:id/edit`） | `ls apps/web/src/pages/` |
 | 画布进度 | **26 / 28**；未绿的仍是 **S27 文件整理** 与 **S28 集成打包** | `music-server-architecture.excalidraw` |
 | 代码量 | Rust 44400 行左右 · `apps/web` 7720 行 · `packages/core` 1500 行（删表后略降） | `wc -l` |
 | 前端测试 | **0 个**（`find apps/web -name '*.test.*'` → 空） | 见 §3.4 |
@@ -120,11 +120,18 @@ devDependencies:  vite 8 · @vitejs/plugin-react · tailwindcss 4 + @tailwindcss
 
 ### 3.1 卡在**后端**的（前端做不了，得先加接口）
 
-**① 标签编辑页 —— ✅ 已完成（2026-10-02）**
-`GET /api/songs/{id}/tags` + `PATCH`（仅 admin，**`dry_run` 默认 true**），前端
-`/songs/:id/tags` 全屏浮层：强制「先预览、改动即作废旧预览」，可勾选写前备份。
-不用再设计接口了 —— 现有的那套把「不可撤销」这件事处理得很细（四态：未改动 /
-未预览 / 预览已过期 / 已预览 N 处），改之前先读 `src/server/routes/tags.rs` 的头注释。
+**① 歌曲信息编辑页 —— ✅ 已完成，2026-11-04 拆成两层**
+
+页面是 `/songs/:id/edit` 全屏浮层，**改的默认是数据库**：`PATCH /api/songs/{id}`
+（仅 admin，只写 `songs` 行，返回更新后的整首歌）。列表 / 详情 / 搜索立刻跟着变，
+磁盘一个字节都不动 —— 这是有意的，别再让它顺手写文件。
+
+文件是**另一层**，走「同步到文件」：`PATCH /api/songs/{id}/tags`（仅 admin，
+**`dry_run` 默认 true**），强制「先预览差异、改动即作废旧预览」，可勾选写前备份。
+同步只写**数据库里有值**的字段，不会去清空文件里多出来的东西。
+
+改之前先读 `docs/scrape-worklog-2026-11.md` 的「编辑页改成 DB 为准」与
+`src/server/routes/tags.rs` 的头注释（那两个接口的语义差别都写在那里）。
 
 **② 点歌请求 —— ✅ 已完成（2026-10-02）**
 **设置页的一个分节**（不是独立页面，用户 2026-10-02 明确要求并进去）。
@@ -155,8 +162,8 @@ history / song_requests 一串 CASCADE —— 没有需求就别动。
 **已定的落位（2026-10-02）**：文件整理**不要塞进设置页的音乐库分节**。画布给的交付是
 「模板重命名 / 移动 · 去重 · 一键回滚」，UT 是「干跑 diff 正确 · 回滚还原 · 命名模板渲染 ·
 冲突重命名」—— 那是一整套**破坏性批量操作**（必须干跑 → 确认 → 可回滚），塞进一列小面板里
-只有两种结局：要么做个假的，要么把 S27 整个做完。它该有自己的全屏流程（照 `标签编辑`
-`/songs/:id/tags` 那个模式），音乐库里最多放一个**明确标着「尚未实现」的入口**。
+只有两种结局：要么做个假的，要么把 S27 整个做完。它该有自己的全屏流程（照 `歌曲信息编辑`
+`/songs/:id/edit` 那个模式），音乐库里最多放一个**明确标着「尚未实现」的入口**。
 
 `token_expiry_hours` 默认 24h 且**没有 refresh 接口**（见 `apps/mobile/README.md`）。
 
@@ -223,7 +230,7 @@ src/                      Rust 后端（39864 行）
   tag/                    自研标签引擎（ID3v2/v1 · FLAC · WAV · APEv2）
   plugin/                 插件宿主（清单 / 协议 / 进程池 / 沙箱）
 apps/web/                 PC 前端（**主战场**）
-  src/pages/              14 个页面，对着 14 条路由；其中 /settings /now /songs/:id/tags
+  src/pages/              14 个页面，对着 14 条路由；其中 /settings /now /songs/:id/edit
                           是 `fixed inset-0` 全屏浮层
                           （标签编辑拆到 settings/ 那样子的子目录：tag-edit/）
                           点歌请求与用户管理**不是页面** —— 是设置页的两个分节

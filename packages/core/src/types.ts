@@ -49,8 +49,37 @@ export interface Song {
   format: string | null;
   file_size: number | null;
   scrape_status: ScrapeStatus;
+  /**
+   * 歌词（**数据库里那份**）。只在单曲详情里有 —— 列表接口不吐歌词。
+   *
+   * 与文件里那份可能不同：刮削「只入库」会写这里而不动文件。
+   */
+  lyrics?: string | null;
+  /** 同步歌词（带 `[mm:ss.xx]` 时间轴的 LRC 文本），同样只有单曲详情有。 */
+  timed_lyrics?: string | null;
   added_at?: number;
   updated_at?: number;
+}
+
+/**
+ * `PATCH /api/songs/{id}` 的请求体 —— **只改数据库**。
+ *
+ * 三态：**不传 = 保持原样**、`null` = 清空、给值 = 设为该值。
+ *
+ * `artists` / `genres` 是**字符串**不是数组：库里就是这么存的
+ * （多个用 ` / ` 分隔），接口不做拆分 / 拼接，免得「Earth, Wind & Fire」被拆成两个。
+ */
+export interface SongMetaPatch {
+  title?: string | null;
+  artists?: string | null;
+  album?: string | null;
+  album_artist?: string | null;
+  genres?: string | null;
+  year?: number | null;
+  track?: number | null;
+  disc?: number | null;
+  lyrics?: string | null;
+  timed_lyrics?: string | null;
 }
 
 export interface Album {

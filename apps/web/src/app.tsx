@@ -49,7 +49,7 @@ function Gate() {
           <Route path="/favorites" element={<FavoritesPage />} />
           <Route path="/stats" element={<StatsPage />} />
           <Route path="/search" element={<SearchPage />} />
-          <Route path="/songs/:id/tags" element={<TagEditPage />} />
+          <Route path="/songs/:id/edit" element={<TagEditPage />} />
           <Route path="/now" element={<NowPage />} />
           {/* 点歌请求与用户管理**不是路由** —— 它们是 /settings 里的两个分节 */}
           <Route path="/settings" element={<SettingsPage />} />

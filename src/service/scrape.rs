@@ -75,7 +75,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection};
 
 use crate::config::ScrapeConfig;
-use crate::db::models::{Album, ScrapeStatus, Song};
+use crate::db::models::{ScrapeStatus, Song};
 use crate::db::pool::{DbPool, DbPoolError};
 use crate::db::repos::{albums, songs, RepoError};
 use crate::fs::PathSandbox;
@@ -1679,48 +1679,15 @@ fn album_artist_for(song: &Song, tags: &Tags) -> String {
 
 /// 按 (name, album_artist) upsert 专辑，返回专辑 id。
 ///
-/// 口径与 library.rs 的私有 upsert_album 一致：已有专辑只补缺失的年份，不覆盖封面 / 年份
-/// 等已有成果；并发插入撞唯一约束时复用已有行（不让这次刮削白白失败）。
-/// 【偏离说明】这里是复制而非复用 —— 那个函数是私有的，本步不允许改 library.rs。
+/// 实现只有一份：`service::library::upsert_album_by`（扫描入库、刮削、手工改库共用）。
+/// 这里保留一层转发，只为让调用处读起来是「刮削写专辑」而不是「刮削调扫描的私货」。
 fn upsert_album(
     conn: &Connection,
     name: &str,
     album_artist: &str,
     year: Option<i64>,
 ) -> Result<Option<i64>, RepoError> {
-    let name = name.trim();
-    if name.is_empty() {
-        return Ok(None);
-    }
-    if let Some(existing) = albums::find_by_name_artist(conn, name, album_artist)? {
-        if existing.year.is_none() {
-            if let Some(year) = year {
-                let mut updated = existing.clone();
-                updated.year = Some(year);
-                albums::update(conn, &updated)?;
-            }
-        }
-        return Ok(Some(existing.id));
-    }
-    let album = Album {
-        id: 0,
-        name: name.to_string(),
-        album_artist: album_artist.to_string(),
-        year,
-        cover_data: None,
-        cover_mime: None,
-        updated_at: 0,
-    };
-    match albums::insert(conn, &album) {
-        Ok(id) => Ok(Some(id)),
-        Err(RepoError::Conflict { constraint }) => {
-            match albums::find_by_name_artist(conn, &album.name, &album.album_artist)? {
-                Some(found) => Ok(Some(found.id)),
-                None => Err(RepoError::Conflict { constraint }),
-            }
-        }
-        Err(e) => Err(e),
-    }
+    super::library::upsert_album_by(conn, name, album_artist, year)
 }
 
 /// 重建 search_text（标题 / 歌手 / 专辑艺术家 / 专辑 / 流派 + 文件名主干，去重后空格相连）。

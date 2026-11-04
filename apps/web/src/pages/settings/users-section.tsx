@@ -171,7 +171,7 @@ function CreateUserDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
             原句只写「曲库、播放与点歌」漏了歌单与收藏，会让人以为建不了歌单。 */}
         <p className="mt-2.5 text-micro leading-4 text-ink-4">
           {role === 'admin'
-            ? '管理员：上面这些之外，还能扫描入库、刮削、编辑标签、管理用户与点歌请求。'
+            ? '管理员：上面这些之外，还能扫描入库、刮削、编辑歌曲信息、管理用户与点歌请求。'
             : '普通用户：曲库、播放、收藏、歌单、点歌。扫描刮削、标签编辑、用户管理只有管理员能操作。'}
         </p>
         <p className="mt-1 text-micro leading-4 text-ink-4">
