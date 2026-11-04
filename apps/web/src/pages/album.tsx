@@ -1,39 +1,62 @@
 import { useCallback } from 'react';
-import { Link, useParams } from 'react-router';
+import { useParams } from 'react-router';
 import type { Album, Song } from '@music-robot/core';
+import { CollectionHeader } from '@/components/collection-header.tsx';
+import { Page } from '@/components/page.tsx';
+import { PlayAllBar } from '@/components/play-all.tsx';
+import { DetailSkeleton } from '@/components/skeleton.tsx';
 import SongTable from '@/components/song-table.tsx';
 import { api } from '@/lib/client.ts';
-import { ErrorNote, LoadingNote, useAsync } from '@/lib/use-async.tsx';
+import { useDensity } from '@/lib/density.ts';
+import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
 
+/** 毫秒 → 「44 分钟」。专辑总时长用整分钟就够，不需要秒。 */
+function totalMinutes(songs: Song[]): string {
+  const ms = songs.reduce((sum, s) => sum + (s.duration_ms ?? 0), 0);
+  const min = Math.round(ms / 60000);
+  return min > 0 ? `${min} 分钟` : '';
+}
+
+/** 专辑详情（集合模板 D）。 */
 export default function AlbumPage() {
   const { id } = useParams<{ id: string }>();
   const aid = Number(id);
   const load = useCallback(() => api.albums.get(aid), [aid]);
   const { data, error, loading } = useAsync<{ album: Album; songs: Song[] }>(load);
+  const [density] = useDensity();
+  const songs = data?.songs ?? [];
+  const album = data?.album;
+
+  if (error) {
+    return (
+      <Page>
+        <ErrorNote message={error} />
+      </Page>
+    );
+  }
+  if (loading || !album) {
+    return (
+      <Page>
+        <DetailSkeleton />
+      </Page>
+    );
+  }
+
+  const meta = [album.album_artist, album.year ? String(album.year) : null, `${songs.length} 首`, totalMinutes(songs)]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
-    <div className="flex-1 overflow-auto px-5 pt-2 pb-32 max-[1024px]:px-4 max-[640px]:px-3">
-      <div className="pt-2.5 pb-5">
-        <Link to="/albums" className="text-nav text-ink-3 hover:text-ink">
-          ← 专辑
-        </Link>
-        <h1 className="mt-2 text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">
-          {data?.album.name ?? (loading ? '读取中…' : '专辑')}
-        </h1>
-        <div className="mt-1 text-nav text-ink-3">
-          {data?.album.album_artist ?? ''}
-          {data?.album.year ? ` · ${data.album.year}` : ''}
-          {data?.songs?.length ? ` · ${data.songs.length} 首` : ''}
-        </div>
-      </div>
-
-      {error ? (
-        <ErrorNote message={error} />
-      ) : loading ? (
-        <LoadingNote />
-      ) : (
-        <SongTable songs={data?.songs ?? []} />
-      )}
-    </div>
+    <Page>
+      <CollectionHeader
+        kind="ALBUM"
+        title={album.name}
+        meta={meta}
+        coverId={songs[0]?.id ?? null}
+        fallbackLabel={album.name}
+        actions={<PlayAllBar songs={songs} />}
+      />
+      <SongTable songs={songs} density={density} showIndex />
+    </Page>
   );
 }

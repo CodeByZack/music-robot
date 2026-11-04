@@ -1,16 +1,17 @@
-import { useState } from 'react';
+import { useNavigate, useParams } from 'react-router';
 import { LibrarySection } from '@/pages/settings/library-section.tsx';
 import { PluginsSection } from '@/pages/settings/plugins-section.tsx';
 import { ReportsSection } from '@/pages/settings/reports-section.tsx';
 import { RequestsSection } from '@/pages/settings/requests-section.tsx';
 import { ScrapeSection } from '@/pages/settings/scrape-section.tsx';
+import { StatsSection } from '@/pages/stats.tsx';
 import { UsersSection } from '@/pages/settings/users-section.tsx';
 import { useOverlayClose, useEscapeToClose } from '@/lib/use-overlay-close.ts';
 import { useSession } from '@/lib/session.tsx';
 
 /** 设置的分节。左边那栏就按这个渲染。 */
 interface SettingsSection {
-  id: 'library' | 'scrape' | 'requests' | 'reports' | 'users';
+  id: 'library' | 'requests' | 'reports' | 'users' | 'stats';
   label: string;
   /** 仅管理员可见（普通用户点进来只会看到 403 文案，干脆不给这一项）。 */
   adminOnly?: boolean;
@@ -33,6 +34,8 @@ const SECTIONS: SettingsSection[] = [
   // 两者放在相邻位置，管理员扫一眼就能看完。
   { id: 'reports', label: '问题标记', adminOnly: true },
   { id: 'users', label: '用户管理', adminOnly: true },
+  // 「统计」从独立页面降级到了这里（2026-11-04 界面改版）：管理员一年看两次的东西没有理由占一条一级路由，
+  // 它以前甚至没进侧栏，只能靠首页角落那个链接进来。`/stats` 仍然可用（旧的收藏夹链接不该失效）。
   // 「音乐库」这一节 = 库根 / 扫描 / 自动扫描 / 刮削。
   // 那几条接口（`GET /api/library/stats`、`POST /api/scan`、
   // `POST /api/scrape` 及轮询）**全是 `AdminUser`**，所以整节标
@@ -46,12 +49,17 @@ const SECTIONS: SettingsSection[] = [
   // 并回来之后页内顺序是：库根 → 扫描 → 插件（抓什么）→ 刮削（怎么落）。
   //
   // 全部接口都是 `AdminUser`，所以整节 adminOnly。
+  { id: 'stats', label: '统计', adminOnly: true },
 ];
 
 type SectionId = SettingsSection['id'];
 
 export default function SettingsPage() {
-  const [section, setSection] = useState<SectionId>('library');
+  // 分节来自 URL（`/settings/stats` 可直接分享 / 刷新），没写就默认「音乐库」。
+  const { section: rawSection } = useParams<{ section: string }>();
+  const navigate = useNavigate();
+  const section = (rawSection as SectionId | undefined) ?? 'library';
+  const setSection = (id: SectionId) => navigate(`/settings/${id}`, { replace: true });
 
   // 关闭设置：优先回上一页，带动画（见 lib/use-overlay-close.ts）
   const { closing, close } = useOverlayClose('/');
@@ -86,6 +94,7 @@ export default function SettingsPage() {
     /* 全屏接管（对齐飞牛的设置页）—— 不弹居中面板、不留遮罩缝隙。
        关：右上角 ✕ / Esc。进场 / 退场动画见 global.css 的 .anim-overlay-*。 */
     <div
+      data-overlay
       className={[
         'app-bg fixed inset-0 z-50 flex flex-col overflow-hidden',
         closing ? 'anim-overlay-out' : 'anim-overlay-in',
@@ -139,6 +148,8 @@ export default function SettingsPage() {
           {active === 'reports' && <ReportsSection />}
 
           {active === 'users' && <UsersSection />}
+
+          {active === 'stats' && <StatsSection />}
         </div>
       </div>
     </div>

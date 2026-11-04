@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { PlayMode } from '@music-robot/core';
 import { Link } from 'react-router';
 import Cover from '@/components/cover.tsx';
@@ -51,8 +52,22 @@ function ModeIcon({ mode }: { mode: PlayMode }) {
  * 代价是会盖住内容最后两行，所以各页面底部都要留 ~130px。
  */
 export default function PlayerBar() {
-  const { song, playing, positionMs, durationMs, toggle, next, prev, seek, cycleMode, queue } =
-    usePlayer();
+  const {
+    song,
+    playing,
+    positionMs,
+    durationMs,
+    toggle,
+    next,
+    prev,
+    seek,
+    cycleMode,
+    queue,
+    queueSongs,
+    playList,
+  } = usePlayer();
+  // 播放队列抽屉。挂在这一条里而不是全局：它属于播放器，不属于页面。
+  const [queueOpen, setQueueOpen] = useState(false);
 
   if (!song) return null;
 
@@ -63,7 +78,7 @@ export default function PlayerBar() {
        进「正在播放」的入口只有一个：左边那块封面 + 歌名（通行手势，够用了）。 */
     <div
       className={[
-        'absolute bottom-[18px] left-1/2 flex h-[62px] -translate-x-1/2 items-center gap-4',
+        'absolute bottom-[18px] left-1/2 flex h-[72px] -translate-x-1/2 items-center gap-4',
         'w-[min(720px,calc(100%-56px))] rounded-2xl border border-line px-4',
         'bg-glass shadow-[0_8px_32px_rgba(0,0,0,.42)] backdrop-blur-[18px] backdrop-saturate-150',
         'max-[900px]:bottom-3 max-[900px]:h-14 max-[900px]:w-[calc(100%-24px)] max-[900px]:gap-2.5 max-[900px]:px-3',
@@ -80,11 +95,11 @@ export default function PlayerBar() {
         {/* 真封面。没内嵌封面的歌由 Cover 自己退回 ♪ 占位。 */}
         <Cover
           id={song.id}
-          className="size-10 shrink-0 transition-colors group-hover:brightness-110 max-[900px]:size-9"
+          className="size-12 shrink-0 transition-colors group-hover:brightness-110 max-[900px]:size-9"
           rounded="rounded-md"
           glyphClass="text-sm"
         />
-        <div className="w-[150px] min-w-0 shrink-0 max-[900px]:w-auto max-[900px]:flex-1">
+        <div className="w-[170px] min-w-0 shrink-0 max-[900px]:w-auto max-[900px]:flex-1">
           <div className="overflow-hidden font-medium text-ellipsis whitespace-nowrap">
             {song.title ?? '（无标题）'}
           </div>
@@ -163,6 +178,61 @@ export default function PlayerBar() {
       >
         <ModeIcon mode={queue.mode} />
       </button>
+
+      {/* 队列抽屉的开关。窄屏隐藏（空间不够，展开的是全屏播放页）。 */}
+      <button
+        type="button"
+        onClick={() => setQueueOpen((v) => !v)}
+        title="播放队列"
+        aria-label="播放队列"
+        aria-expanded={queueOpen}
+        className={[
+          'hidden size-[30px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
+          queueOpen ? 'bg-surface text-ink' : 'text-ink-2',
+        ].join(' ')}
+      >
+        <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden>
+          <path d="M2 4h12M2 8h12M2 12h8" />
+        </svg>
+      </button>
+
+      {queueOpen && (
+        <div className="absolute right-2 bottom-[calc(100%+10px)] z-20 w-[320px] rounded-xl border border-line bg-[#1c1a22] p-2 shadow-[0_16px_48px_#000a]">
+          <div className="flex items-baseline gap-2 px-2 pt-1 pb-2 text-cap text-ink-4">
+            <span>播放队列</span>
+            <span className="flex-1" />
+            <span>{queueSongs.length} 首</span>
+          </div>
+          <ul className="max-h-[46vh] overflow-auto">
+            {queueSongs.map((s, i) => {
+              const current = s.id === song.id;
+              return (
+                <li key={`${s.id}-${i}`}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      playList(queueSongs, i);
+                      setQueueOpen(false);
+                    }}
+                    className={[
+                      'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-surface-hover',
+                      current ? 'text-accent' : 'text-ink-2',
+                    ].join(' ')}
+                  >
+                    <span className="w-5 shrink-0 text-center text-cap text-ink-4 tabular-nums">
+                      {current ? '▶' : i + 1}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-nav">{s.title ?? '（无标题）'}</span>
+                      <span className="block truncate text-micro text-ink-4">{s.artists ?? '（未知歌手）'}</span>
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

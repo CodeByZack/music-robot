@@ -249,6 +249,21 @@
     transform: scale(0.985);
   }
 }
+/* 轻提示：从下方 8px 浮上来。**没有回弹** —— 弹跳会让它显得比内容更重要。 */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+/* 页面切换：内容淡入。120ms 足够让人感觉「换了」，又不至于每次都等。 */
+/* 只做透明度，**不做位移** —— 带 transform 的祖先会成为 fixed 子元素的包含块，
+   而 /settings /now /songs 这三个全屏浮层就是 fixed。 */
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}
 
 @layer utilities {
   /* 不确定态进度条：总数未知时来回滑的条。
@@ -263,10 +278,18 @@
   .anim-overlay-out {
     animation: overlay-out 0.18s cubic-bezier(0.4, 0, 0.2, 1) both;
   }
+  .anim-toast {
+    animation: toast-in 0.18s cubic-bezier(0.4, 0, 0.2, 1) both;
+  }
+  .anim-page {
+    animation: page-in 0.12s ease-out both;
+  }
   /* 系统开了「减弱动态效果」就别动 —— 这是无障碍要求，不是可选项 */
   @media (prefers-reduced-motion: reduce) {
     .anim-overlay-in,
-    .anim-overlay-out {
+    .anim-overlay-out,
+    .anim-toast,
+    .anim-page {
       animation: none;
     }
   }

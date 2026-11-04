@@ -1,22 +1,34 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router';
+import type { Song } from '@music-robot/core';
 import { MenuButton } from '@/components/menu.tsx';
 import { ScrapeIndicator } from '@/components/scrape-indicator.tsx';
+import Cover from '@/components/cover.tsx';
 import { api } from '@/lib/client.ts';
+import { usePlayer } from '@/lib/player.tsx';
 import { useSession } from '@/lib/session.tsx';
 
 /**
  * 应用外壳：可收起侧边栏 + 常驻顶栏 + 内容区。
  *
  * 形态**对齐飞牛音乐**（2026-10-01 对着它的生产页面实测的尺寸）：
- *   · 侧边栏 **展开 229px / 收起 64px 图标导轨**，底部一颗「收起 / 展开」
- *   · 顶栏 **76px 常驻**：搜索胶囊 + 头像菜单（以前头像孤零零浮在右上角）
+ *   · 侧边栏 **展开 216px / 收起 64px 图标导轨**，底部一颗「收起 / 展开」
+ *   · 顶栏 **64px 常驻**：搜索胶囊 + 头像菜单（2026-11-04 从 76 收到 64 ——
+ *     标题交给各页的 PageHeader，顶栏只需要一个搜索框）
  *   · 窄屏（<900px）侧边栏整个消失，藏进左上角汉堡按钮的抽屉
  *
  * 静默的秘密（docs/design.md §7.5）：选中态只是一层 8% 白底的圆角块，
  * **不用粗体、不用左侧色条、不用大字号** —— 那些才是「后台感」的来源。
  */
 
+/**
+ * 侧栏主导航。**5 项**：浏览（首页 / 音乐库 / 专辑 / 歌手）+ 我的（歌单）。
+ *
+ * 「收藏」不再占这一格（2026-11-04 界面改版）：它本质是「一个内置歌单」，
+ * 放到歌单页顶部更符合心智。路由 `/favorites` 仍然在，从歌单页进去。
+ *
+ * ⚠️ **「音乐库」这四个字别改**：E2E（flow-01）按 `link[name=音乐库]` 定位它。
+ */
 const NAV: { to: string; label: string; d: string }[] = [
   { to: '/', label: '首页', d: 'M2.5 7 8 2.5 13.5 7v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z' },
   // 音乐库 = 层叠图标。**以前是两根竖条**（`M3 3.5h3.2v9H3zM9.8 3.5H13v9H9.8z`）——
@@ -25,7 +37,6 @@ const NAV: { to: string; label: string; d: string }[] = [
   { to: '/albums', label: '专辑', d: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 6.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z' },
   { to: '/artists', label: '歌手', d: 'M8 2.8a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2zM3.2 13.4a4.9 4.9 0 0 1 9.6 0' },
   { to: '/playlists', label: '歌单', d: 'M2 4h12M2 8h12M2 12h7' },
-  { to: '/favorites', label: '收藏', d: 'M8 13.5S2.5 10.2 2.5 6.4A2.9 2.9 0 0 1 8 5a2.9 2.9 0 0 1 5.5 1.4c0 3.8-5.5 7.1-5.5 7.1z' },
 ];
 
 /** 侧边栏收起与否的持久化键。**UI 偏好，不进 core**（core 不碰 localStorage）。 */
@@ -181,34 +192,158 @@ function UserMenu() {
 }
 
 /**
- * 顶栏的搜索胶囊。回车跳到 `/search?q=`。
+ * 顶栏搜索。回车跳 `/search?q=`（整库搜索，不是本地过滤）。
  *
- * 以前搜索框在「音乐库」页自己的 header 里 —— 只有那一页能搜。飞牛把它提到了
- * 全局顶栏（每页都在），这里照做：**搜的是整个曲库，不是当前列表的本地过滤**。
+ * 2026-11-04 加了**即时建议**：输入 2 个字以上，250ms 防抖后拉一次 `/api/search`，
+ * 下拉最多 6 首，点一条直接播。以前只有一个「回车才动」的框 —— 用户得先知道
+ * 库里有没有这首歌，而灵感往往就断在那一次跳页上。
+ *
+ * 键盘：↑↓ 选项、回车播放选中项（没选中就是跳结果页）、Esc 收起。
+ * 全局 `⌘K / Ctrl+K` 会聚焦这个框（见 useGlobalKeys）。
  */
 function SearchBox() {
   const navigate = useNavigate();
+  const player = usePlayer();
   const [q, setQ] = useState('');
+  const [hits, setHits] = useState<Song[]>([]);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  // 防抖：每敲一个字都发请求既浪费也抖
+  useEffect(() => {
+    const term = q.trim();
+    if (term.length < 2) {
+      setHits([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      api
+        .search(term, { page_size: 6 })
+        .then((r) => {
+          setHits(r.items);
+          setActive(-1);
+        })
+        .catch(() => setHits([]));
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [q]);
+
+  // 点外面收起
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!inputRef.current?.closest('form')?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  function go() {
+    const v = q.trim();
+    if (!v) return;
+    setOpen(false);
+    navigate(`/search?q=${encodeURIComponent(v)}`);
+  }
+
+  function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Escape') {
+      setOpen(false);
+      inputRef.current?.blur();
+      return;
+    }
+    if (e.key === 'ArrowDown' && hits.length > 0) {
+      e.preventDefault();
+      setOpen(true);
+      setActive((i) => (i + 1) % hits.length);
+      return;
+    }
+    if (e.key === 'ArrowUp' && hits.length > 0) {
+      e.preventDefault();
+      setActive((i) => (i <= 0 ? hits.length - 1 : i - 1));
+      return;
+    }
+    if (e.key === 'Enter') {
+      const picked = hits[active];
+      if (picked) {
+        e.preventDefault();
+        player.playList(hits, active);
+        setOpen(false);
+        return;
+      }
+      e.preventDefault();
+      go();
+    }
+  }
 
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        const v = q.trim();
-        if (v) navigate(`/search?q=${encodeURIComponent(v)}`);
+        go();
       }}
-      className="flex h-9 w-full max-w-[460px] items-center gap-2 rounded-full bg-surface px-4 text-nav text-ink-4 transition-colors focus-within:bg-surface-hover"
+      className="relative w-full max-w-[460px]"
     >
-      <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
-        <circle cx="7" cy="7" r="4.6" />
-        <path d="m10.6 10.6 3 3" />
-      </svg>
-      <input
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        placeholder="搜索歌曲 / 歌手 / 专辑"
-        className="min-w-0 flex-1 border-0 bg-transparent text-ink outline-0 placeholder:text-ink-4"
-      />
+      <div className="flex h-9 w-full items-center gap-2 rounded-full bg-surface px-4 text-nav text-ink-4 transition-colors focus-within:bg-surface-hover">
+        <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
+          <circle cx="7" cy="7" r="4.6" />
+          <path d="m10.6 10.6 3 3" />
+        </svg>
+        <input
+          id="global-search"
+          ref={inputRef}
+          value={q}
+          onChange={(e) => {
+            setQ(e.target.value);
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={onKeyDown}
+          placeholder="搜索歌曲 / 歌手 / 专辑"
+          autoComplete="off"
+          className="min-w-0 flex-1 border-0 bg-transparent text-ink outline-0 placeholder:text-ink-4"
+        />
+      </div>
+
+      {open && q.trim().length >= 2 && (
+        <div className="absolute top-[42px] left-0 z-50 w-full overflow-hidden rounded-xl border border-line bg-[#1c1a22] py-1 shadow-[0_16px_48px_#000a]">
+          {hits.length === 0 ? (
+            <p className="px-4 py-3 text-cap text-ink-4">没有匹配的歌曲</p>
+          ) : (
+            <ul>
+              {hits.map((s, i) => (
+                <li key={s.id}>
+                  <button
+                    type="button"
+                    onMouseEnter={() => setActive(i)}
+                    onClick={() => {
+                      player.playList(hits, i);
+                      setOpen(false);
+                    }}
+                    className={[
+                      'flex w-full items-center gap-3 px-3 py-2 text-left transition-colors',
+                      i === active ? 'bg-surface-hover' : '',
+                    ].join(' ')}
+                  >
+                    <Cover id={s.id} className="size-8 shrink-0" rounded="rounded" glyphClass="text-xs" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-nav text-ink">{s.title ?? '（无标题）'}</span>
+                      <span className="block truncate text-micro text-ink-4">{s.artists ?? '（未知歌手）'}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <button
+            type="button"
+            onClick={go}
+            className="mt-0.5 w-full border-t border-line-weak px-4 py-2.5 text-left text-cap text-ink-3 transition-colors hover:text-ink"
+          >
+            搜索「{q.trim()}」的全部结果 →
+          </button>
+        </div>
+      )}
     </form>
   );
 }
@@ -216,7 +351,7 @@ function SearchBox() {
 /** 常驻顶栏。窄屏左边多一颗汉堡（侧边栏收进抽屉）。 */
 function TopBar({ onMenu }: { onMenu: () => void }) {
   return (
-    <header className="flex h-[76px] shrink-0 items-center gap-3 px-5 max-[1024px]:px-4 max-[900px]:h-[60px] max-[900px]:gap-2 max-[900px]:px-3">
+    <header className="flex h-[64px] shrink-0 items-center gap-3 px-5 max-[1024px]:px-4 max-[900px]:h-[60px] max-[900px]:gap-2 max-[900px]:px-3">
       <button
         type="button"
         title="菜单"
@@ -234,8 +369,60 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
   );
 }
 
+/**
+ * 全局快捷键。
+ *
+ * | 键 | 作用 |
+ * |---|---|
+ * | 空格 | 播放 / 暂停 |
+ * | ← / → | 上一首 / 下一首 |
+ * | Shift + ← / → | 后退 / 前进 5 秒 |
+ * | ⌘K / Ctrl+K | 聚焦顶栏搜索 |
+ *
+ * 三条约束：
+ * 1. **焦点在输入框里就什么都不做** —— 否则打字空格会变成暂停（实测过）。
+ * 2. 焦点在按钮 / 链接上时也不抢空格：那是「按下它」的意思。
+ * 3. 全屏浮层（设置 / 播放页 / 编辑页）里不生效：它们有自己的 Esc 语义，
+ *    方向键还可能是在列表里移动。判断方式是看有没有 `[data-overlay]` 打开着。
+ */
+function useGlobalKeys() {
+  const player = usePlayer();
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        document.getElementById('global-search')?.focus();
+        return;
+      }
+      if (document.querySelector('[data-overlay]')) return;
+
+      const el = document.activeElement as HTMLElement | null;
+      const tag = el?.tagName ?? '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el?.isContentEditable) return;
+
+      if (e.key === ' ') {
+        if (tag === 'BUTTON' || tag === 'A') return;
+        e.preventDefault();
+        player.toggle();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (e.shiftKey) player.seek(player.positionMs + 5000);
+        else player.next();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (e.shiftKey) player.seek(Math.max(0, player.positionMs - 5000));
+        else player.prev();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [player]);
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   // 窄屏抽屉。桌面侧边栏是常驻的，这个状态只在 <900px 有意义。
+  useGlobalKeys();
   const [drawer, setDrawer] = useState(false);
   // 用户自己选的收起状态（持久化，见 RAIL_KEY）
   const [userRail, setUserRail] = useState(readRail);
@@ -267,7 +454,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <aside
         className={[
           'hidden shrink-0 flex-col border-r border-line-weak bg-black/15 p-[14px_10px_10px] transition-[width] duration-200 min-[901px]:flex',
-          rail ? 'w-[64px]' : 'w-[229px]',
+          rail ? 'w-[64px]' : 'w-[216px]',
         ].join(' ')}
       >
         <SideNav rail={rail} />

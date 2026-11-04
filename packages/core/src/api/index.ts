@@ -75,7 +75,17 @@ export function createApi(http: Http) {
 
     library: {
       /** `sort` 只支持「字段」或「-字段」（减号 = 降序）；`page_size` 硬上限 200。 */
-      list: (params: { page?: number; page_size?: number; sort?: string } = {}) =>
+      list: (
+        params: {
+          page?: number;
+          page_size?: number;
+          sort?: string;
+          /** 只看某个刮削状态（pending / processing / done / failed）。 */
+          scrape_status?: string;
+          /** 只看某种音频格式（mp3 / flac / wav …，大小写不敏感）。 */
+          format?: string;
+        } = {},
+      ) =>
         http.get<Page<Song>>(`/api/library${qs(params)}`),
       song: (id: number) => http.get<{ song: Song }>(`/api/songs/${id}`),
       /**

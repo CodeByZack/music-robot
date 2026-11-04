@@ -16,6 +16,8 @@ import SearchPage from '@/pages/search.tsx';
 import SettingsPage from '@/pages/settings.tsx';
 import StatsPage from '@/pages/stats.tsx';
 import TagEditPage from '@/pages/tag-edit.tsx';
+import { ConfirmProvider } from '@/components/confirm.tsx';
+import { ToastProvider } from '@/components/toast.tsx';
 import { PlayerProvider } from '@/lib/player.tsx';
 import { SessionProvider, useSession } from '@/lib/session.tsx';
 
@@ -27,6 +29,7 @@ function PlayerBarOrNothing() {
 
 function Gate() {
   const { user, ready } = useSession();
+  const location = useLocation();
 
   // 没问完 /auth/me 之前先别渲染 —— 否则刷新页面会闪一下登录页
   if (!ready) {
@@ -37,6 +40,8 @@ function Gate() {
   return (
     <PlayerProvider>
       <Shell>
+        {/* 页面切换淡入。**只动透明度**：带 transform 的祖先会把 fixed 浮层定位搞坏。 */}
+        <div key={location.pathname} className="anim-page flex min-h-0 flex-1 flex-col">
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/library" element={<LibraryPage />} />
@@ -53,8 +58,11 @@ function Gate() {
           <Route path="/now" element={<NowPage />} />
           {/* 点歌请求与用户管理**不是路由** —— 它们是 /settings 里的两个分节 */}
           <Route path="/settings" element={<SettingsPage />} />
+          {/* 分节也是路由：/settings/stats 可深链、可刷新、可分享。 */}
+          <Route path="/settings/:section" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </div>
         <PlayerBarOrNothing />
       </Shell>
     </PlayerProvider>
@@ -64,7 +72,11 @@ function Gate() {
 export default function App() {
   return (
     <SessionProvider>
-      <Gate />
+      <ToastProvider>
+        <ConfirmProvider>
+          <Gate />
+        </ConfirmProvider>
+      </ToastProvider>
     </SessionProvider>
   );
 }

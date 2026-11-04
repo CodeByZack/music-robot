@@ -345,6 +345,7 @@ export default function SongEditPage() {
 
   return (
     <div
+      data-overlay
       className={[
         'app-bg fixed inset-0 z-50 flex flex-col overflow-hidden',
         closing ? 'anim-overlay-out' : 'anim-overlay-in',

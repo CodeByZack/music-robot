@@ -532,6 +532,11 @@ pub struct SongFilter<'a> {
     pub artists: Option<&'a str>,
     /// 专辑主键：只取挂在这张专辑下的歌。
     pub album_id: Option<i64>,
+    /// 刮削状态（pending / processing / done / failed）。
+    /// 管理员最常问的是「哪些没刮到」—— 那正是 failed 这一档。
+    pub scrape_status: Option<crate::db::models::ScrapeStatus>,
+    /// 音频格式（mp3 / flac / wav …），大小写不敏感。
+    pub format: Option<&'a str>,
 }
 
 /// 一页查询结果：当页的行 + 满足过滤条件的总行数。
@@ -610,6 +615,15 @@ pub fn list_page(
     if let Some(album_id) = filter.album_id {
         conditions.push("album_id = ?");
         values.push(Box::new(album_id));
+    }
+    if let Some(status) = filter.scrape_status {
+        conditions.push("scrape_status = ?");
+        values.push(Box::new(status.as_str().to_string()));
+    }
+    if let Some(format) = filter.format {
+        // 大小写不敏感：扫描写进来的是小写，但历史数据 / 插件可能写过别的写法。
+        conditions.push("LOWER(format) = ?");
+        values.push(Box::new(format.trim().to_lowercase()));
     }
 
     let where_clause = if conditions.is_empty() {
@@ -965,4 +979,50 @@ mod tests {
             "应是 Model 错误而不是静默降级，实际 {err:?}"
         );
     }
+
+    #[test]
+    fn list_page_filters_by_scrape_status_and_format() {
+        use crate::db::models::ScrapeStatus;
+        let db = TestDb::new("songs-list-filters");
+        let conn = db.conn();
+        // 裸 SQL 插：要精确控制 format / scrape_status（seed_song 只给 pending）
+        conn.execute(
+            "INSERT INTO songs (file_path, format, scrape_status, added_at, updated_at)
+             VALUES ('/m/a.mp3', 'mp3', 'failed', 1, 1)",
+            [],
+        )
+        .expect("插第 1 条");
+        conn.execute(
+            "INSERT INTO songs (file_path, format, scrape_status, added_at, updated_at)
+             VALUES ('/m/b.flac', 'flac', 'done', 2, 2)",
+            [],
+        )
+        .expect("插第 2 条");
+        conn.execute(
+            "INSERT INTO songs (file_path, format, scrape_status, added_at, updated_at)
+             VALUES ('/m/c.mp3', 'mp3', 'done', 3, 3)",
+            [],
+        )
+        .expect("插第 3 条");
+
+        let mut filter = SongFilter::default();
+        filter.scrape_status = Some(ScrapeStatus::Failed);
+        let only_failed = list_page(&conn, filter, SongSort::AddedAt, false, 50, 0, false).expect("查失败项");
+        assert_eq!(only_failed.total, 1, "failed 只有一条");
+        assert_eq!(only_failed.songs[0].file_path, "/m/a.mp3");
+
+        let mut filter = SongFilter::default();
+        filter.format = Some("FLAC");
+        let only_flac = list_page(&conn, filter, SongSort::AddedAt, false, 50, 0, false).expect("查 flac");
+        assert_eq!(only_flac.total, 1, "格式匹配应大小写不敏感");
+        assert_eq!(only_flac.songs[0].file_path, "/m/b.flac");
+
+        let mut filter = SongFilter::default();
+        filter.scrape_status = Some(ScrapeStatus::Done);
+        filter.format = Some("mp3");
+        let both = list_page(&conn, filter, SongSort::AddedAt, false, 50, 0, false).expect("两个条件");
+        assert_eq!(both.total, 1, "done + mp3 只有一条");
+        assert_eq!(both.songs[0].file_path, "/m/c.mp3");
+    }
+
 }

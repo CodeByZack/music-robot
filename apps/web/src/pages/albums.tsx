@@ -1,60 +1,67 @@
 import { useCallback } from 'react';
 import { Link } from 'react-router';
-import type { AlbumSummary, Page } from '@music-robot/core';
+import type { AlbumSummary, Page as PageOf } from '@music-robot/core';
+import { EmptyState } from '@/components/empty-state.tsx';
+import { Page } from '@/components/page.tsx';
+import { PageHeader } from '@/components/page-header.tsx';
+import { GridSkeleton } from '@/components/skeleton.tsx';
+import Cover from '@/components/cover.tsx';
 import { api } from '@/lib/client.ts';
-import { ErrorNote, LoadingNote, useAsync } from '@/lib/use-async.tsx';
+import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
 
+/**
+ * 专辑索引（网格模板）。
+ *
+ * 卡片从 132px 提到 **160px**（大屏按 auto-fill 继续长）—— 以前 132 的封面在
+ * 1440 宽的屏幕上又小又稀，看起来像缩略图加载错了。缺封面时用渐变块而不是灰块，
+ * 颜色由专辑名派生，所以同一张专辑每次都是同一个色。
+ */
 export default function AlbumsPage() {
   const load = useCallback(() => api.albums.list({ page_size: 200 }), []);
-  const { data, error, loading } = useAsync<Page<AlbumSummary>>(load);
+  const { data, error, loading } = useAsync<PageOf<AlbumSummary>>(load);
 
   return (
-    <div className="flex-1 overflow-auto px-5 pt-2 pb-32 max-[1024px]:px-4 max-[640px]:px-3">
-      <div className="pt-2.5 pb-5">
-        <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">专辑</h1>
-        <div className="mt-1 text-nav text-ink-3">
-          {error ? '读取失败' : loading ? '读取中…' : `${data?.total ?? 0} 张`}
-        </div>
-      </div>
+    <Page>
+      <PageHeader
+        title="专辑"
+        subtitle={error ? '读取失败' : loading ? '读取中…' : `共 ${data?.total ?? 0} 张`}
+      />
 
       {error ? (
         <ErrorNote message={error} />
       ) : loading ? (
-        <LoadingNote />
+        <GridSkeleton count={12} />
       ) : (data?.items ?? []).length === 0 ? (
-        <p className="py-6 text-nav text-ink-3">还没有专辑。先扫描一次曲库。</p>
+        <EmptyState
+          icon={<span className="text-3xl">♪</span>}
+          title="还没有专辑"
+          hint="专辑是扫描时按标签里的专辑名自动建的。先扫描一次曲库。"
+          action={{ label: '去设置', to: '/settings' }}
+        />
       ) : (
-        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(132px,1fr))]">
+        <div className="grid gap-x-4 gap-y-6 [grid-template-columns:repeat(auto-fill,minmax(160px,1fr))]">
           {(data?.items ?? []).map((a) => (
-            <Link key={a.id} to={`/albums/${a.id}`} className="rounded-lg p-2.5 transition-colors hover:bg-surface">
-              <div className="relative flex aspect-square items-center justify-center overflow-hidden rounded-md bg-surface text-display text-ink-4">
-                {/* 封面取专辑里最早那首歌的；没有就留下面的 ♪ 占位 */}
-                <span aria-hidden>♪</span>
-                {a.cover_song_id ? (
-                  <img
-                    src={`/api/songs/${a.cover_song_id}/cover`}
-                    alt=""
-                    loading="lazy"
-                    className="absolute inset-0 size-full object-cover"
-                    // 取不到封面（那首歌没有内嵌图）时退回占位，不留一个破图标
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).style.display = 'none';
-                    }}
-                  />
-                ) : null}
-              </div>
-              <div className="mt-2 overflow-hidden text-nav font-medium text-ellipsis whitespace-nowrap">
+            <Link key={a.id} to={`/albums/${a.id}`} className="group min-w-0 rounded-lg">
+              <Cover
+                // 没有封面行时给一个假 id：Cover 会 404 后走占位，颜色由 id 派生，
+                // 所以每张专辑仍有自己的渐变色块，而不是一片同样的灰。
+                id={a.cover_song_id ?? a.id * 31}
+                className="aspect-square w-full"
+                rounded="rounded-lg"
+                glyphClass="text-3xl"
+                label={a.name}
+              />
+              <div className="mt-2.5 overflow-hidden text-nav font-medium text-ellipsis whitespace-nowrap group-hover:text-ink">
                 {a.name}
               </div>
-              <div className="overflow-hidden text-xs leading-4 text-ellipsis whitespace-nowrap text-ink-3">
-                {a.album_artist || '未知艺术家'}
+              <div className="overflow-hidden text-xs leading-5 text-ellipsis whitespace-nowrap text-ink-3">
+                {a.album_artist ?? '未知歌手'}
                 {a.year ? ` · ${a.year}` : ''}
-                {` · ${a.song_count} 首`}
               </div>
             </Link>
           ))}
         </div>
       )}
-    </div>
+    </Page>
   );
 }

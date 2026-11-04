@@ -5,6 +5,7 @@ import { Panel } from '@/components/panel.tsx';
 import { api } from '@/lib/client.ts';
 import { usePlayer } from '@/lib/player.tsx';
 import { ErrorNote, LoadingNote, useAsync } from '@/lib/use-async.tsx';
+import { Page } from '@/components/page.tsx';
 
 /**
  * 播放统计（`/stats`）。
@@ -27,7 +28,7 @@ const RANGES: { days: number; label: string }[] = [
   { days: 0, label: '全部时间' },
 ];
 
-export default function StatsPage() {
+export function StatsSection() {
   const [days, setDays] = useState(30);
   // 时区偏移必须由客户端给：后端按它切「一天」。
   // ⚠️ 符号相反 —— `getTimezoneOffset()` 在东八区返回 -480，而后端要的是 +480。
@@ -41,7 +42,7 @@ export default function StatsPage() {
   const totals = data?.totals;
 
   return (
-    <div className="flex-1 overflow-auto px-5 pt-2 pb-32 max-[1024px]:px-4 max-[640px]:px-3">
+    <>
       <div className="flex flex-wrap items-end gap-4 pt-2.5 pb-5">
         <div className="min-w-0">
           <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">
@@ -113,7 +114,7 @@ export default function StatsPage() {
           </Panel>
         </>
       )}
-    </div>
+    </>
   );
 }
 
@@ -327,4 +328,13 @@ export function fmtDuration(ms: number): string {
   if (minutes < 60) return `${minutes} 分 ${totalSec % 60} 秒`;
   const hours = Math.floor(minutes / 60);
   return `${hours} 小时 ${minutes % 60} 分`;
+}
+
+/** 独立路由 `/stats`（旧链接仍然能用）。设置页里用的是 [StatsSection]。 */
+export default function StatsPage() {
+  return (
+    <Page>
+      <StatsSection />
+    </Page>
+  );
 }

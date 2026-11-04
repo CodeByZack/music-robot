@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Song } from '@music-robot/core';
 import Cover from '@/components/cover.tsx';
+import { EmptyState } from '@/components/empty-state.tsx';
 import { api } from '@/lib/client.ts';
 import { usePlayer } from '@/lib/player.tsx';
 import { MenuButton, type MenuItem } from '@/components/menu.tsx';
@@ -232,6 +233,10 @@ export default function SongTable({
   showIndex = true,
   onRemove,
   onReorder,
+  density = 'cozy',
+  selected,
+  onToggleRow,
+  onToggleAll,
 }: {
   songs: Song[];
   showIndex?: boolean;
@@ -254,6 +259,20 @@ export default function SongTable({
    * 所以 ⋯ 菜单里另有「上移 / 下移」——见 RowMenu）。
    */
   onReorder?: (from: number, to: number) => void;
+  /**
+   * 行高两档：`cozy`（56px，默认）与 `compact`（44px）。
+   *
+   * 为什么要它：曲库一屏只能装 12 首，翻歌很累。紧凑档让一屏装 18 首，
+   * 代价是少了呼吸感 —— 所以默认仍是宽松，让用户自己选（选择记在 localStorage）。
+   */
+  density?: 'cozy' | 'compact';
+  /**
+   * 批量选择（曲库页用）。传了才渲染勾选列 —— 没有批量动作的页面（专辑详情、搜索）不传，
+   * 免得每张表都多一个「勾了也没用」的复选框。
+   */
+  selected?: Set<number>;
+  onToggleRow?: (id: number) => void;
+  onToggleAll?: () => void;
 }) {
   const player = usePlayer();
   const playingId = player.song?.id ?? null;
@@ -288,15 +307,37 @@ export default function SongTable({
   }
 
   const rows = songs.map((s) => patched.get(s.id) ?? s);
+  const compact = density === 'compact';
+  // 行高与封面色块一起缩 —— 只缩行高会显得「挤」，只缩封面会显得「空」。
+  const rowH = compact ? 'h-11' : 'h-14';
+  const coverSize = compact ? 'size-8' : 'size-10';
 
   if (songs.length === 0) {
-    return <p className="py-8 text-nav text-ink-3">这里还没有歌。</p>;
+    return (
+      <EmptyState
+        icon={<span className="text-3xl">♪</span>}
+        title="这里还没有歌"
+        hint="曲库为空。先去设置里加一个曲库根，然后扫描一次。"
+        action={{ label: "去设置", to: "/settings" }}
+      />
+    );
   }
 
   return (
     <table className="w-full border-collapse text-nav max-[900px]:[table-layout:fixed]">
       <thead>
         <tr>
+            {onToggleRow && (
+              <th className="w-[34px] border-b border-line px-3 pb-3 text-left max-[640px]:hidden">
+                <input
+                  type="checkbox"
+                  aria-label="全选"
+                  checked={songs.length > 0 && (selected?.size ?? 0) >= songs.length}
+                  onChange={() => onToggleAll?.()}
+                  className="size-3.5 cursor-pointer accent-[var(--color-accent)]"
+                />
+              </th>
+            )}
           {showIndex && (
             <th className="w-[38px] border-b border-line px-3 pb-3 text-left text-xs font-normal text-ink-4 max-[640px]:hidden">
               #
@@ -360,7 +401,8 @@ export default function SongTable({
                 : undefined
             }
             className={[
-              'h-14 cursor-pointer transition-colors hover:bg-surface-hover',
+              'group cursor-pointer transition-colors hover:bg-surface-hover',
+              rowH,
               i % 2 === 1 ? 'bg-white/[.017]' : '',
               playingId === s.id ? 'bg-accent-soft' : '',
               // 落点提示：拖到哪儿就在哪一行画上边线（往下拖时画在下边，符合直觉）。
@@ -372,9 +414,36 @@ export default function SongTable({
               drag && drag.from === i ? 'opacity-40' : '',
             ].join(' ')}
           >
-            {showIndex && (
+                          {onToggleRow && (
+                <td className="divider-row px-3 max-[640px]:hidden">
+                  <input
+                    type="checkbox"
+                    aria-label="选择这首"
+                    checked={selected?.has(s.id) ?? false}
+                    onChange={() => onToggleRow(s.id)}
+                    onClick={(e) => e.stopPropagation()}
+                    className="size-3.5 cursor-pointer accent-[var(--color-accent)]"
+                  />
+                </td>
+              )}
+{showIndex && (
               <td className="divider-row px-3 text-xs text-ink-4 tabular-nums max-[640px]:hidden">
-                {String(i + 1).padStart(2, '0')}
+                {playingId === s.id ? (
+                    <span className="inline-flex text-accent" aria-label="正在播放">
+                      <svg className="ico-xs" viewBox="0 0 16 16" fill="currentColor">
+                        <path d="M3 6h2.5L9 3v10L5.5 10H3z" />
+                      </svg>
+                    </span>
+                  ) : (
+                    <>
+                      <span className="group-hover:hidden">{String(i + 1).padStart(2, '0')}</span>
+                      <span className="hidden text-ink group-hover:inline">
+                        <svg className="ico-xs" viewBox="0 0 16 16" fill="currentColor">
+                          <path d="M5 3.5v9L13 8z" />
+                        </svg>
+                      </span>
+                    </>
+                  )}
               </td>
             )}
             <td className="overflow-hidden divider-row px-3">
@@ -383,11 +452,11 @@ export default function SongTable({
                     以前这里只是一个 ♪ / ⚠ 方块 —— 列表是音乐，应该有图。
                     「脏标签」徽标留在下面歌手那行，信息一点没丢。 */}
                 <Cover
-                  id={s.id}
-                  className="size-10"
-                  rounded="rounded-md"
-                  glyphClass="text-lead"
-                />
+                    id={s.id}
+                    className={coverSize}
+                    rounded="rounded-md"
+                    glyphClass={compact ? 'text-nav' : 'text-lead'}
+                  />
                 <span className="min-w-0">
                   <div
                     className={[

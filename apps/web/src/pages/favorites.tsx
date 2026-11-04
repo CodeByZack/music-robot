@@ -1,34 +1,44 @@
 import { useCallback } from 'react';
-import { Link } from 'react-router';
 import type { Song } from '@music-robot/core';
+import { CollectionHeader } from '@/components/collection-header.tsx';
+import { Page } from '@/components/page.tsx';
+import { PlayAllBar } from '@/components/play-all.tsx';
+import { DetailSkeleton } from '@/components/skeleton.tsx';
 import SongTable from '@/components/song-table.tsx';
 import { api } from '@/lib/client.ts';
-import { ErrorNote, LoadingNote, useAsync } from '@/lib/use-async.tsx';
+import { useDensity } from '@/lib/density.ts';
+import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
 
+/**
+ * 收藏。做成**集合模板的第五个实例**（专辑 / 歌手 / 歌单 / 收藏共用一套头图）。
+ *
+ * 它不再占侧栏 —— 从歌单页顶部的「收藏」卡进来（见 playlists.tsx）。
+ * 路由保持 `/favorites`：E2E（flow-02）按 heading「收藏」定位这一页。
+ */
 export default function FavoritesPage() {
   const load = useCallback(() => api.favorites.list(), []);
   const { data, error, loading } = useAsync<{ items: Song[]; total: number }>(load);
+  const [density] = useDensity();
+  const songs = data?.items ?? [];
 
   return (
-    <div className="flex-1 overflow-auto px-5 pt-2 pb-32 max-[1024px]:px-4 max-[640px]:px-3">
-      <div className="pt-2.5 pb-5">
-        <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">收藏</h1>
-        <div className="mt-1 text-nav text-ink-3">
-          {error ? '读取失败' : loading ? '读取中…' : `${data?.total ?? 0} 首`}
-        </div>
-      </div>
-
+    <Page>
       {error ? (
         <ErrorNote message={error} />
       ) : loading ? (
-        <LoadingNote />
-      ) : (data?.items ?? []).length === 0 ? (
-        <p className="py-6 text-nav text-ink-3">
-          还没有收藏。去<Link to="/library" className="text-accent">音乐库</Link>点心形标记。
-        </p>
+        <DetailSkeleton />
       ) : (
-        <SongTable songs={data?.items ?? []} />
+        <>
+          <CollectionHeader
+            kind="FAVORITES"
+            title="收藏"
+            meta={`${data?.total ?? 0} 首`}
+            coverId={null}
+            actions={<PlayAllBar songs={songs} />}
+          />
+          <SongTable songs={songs} density={density} />
+        </>
       )}
-    </div>
+    </Page>
   );
 }

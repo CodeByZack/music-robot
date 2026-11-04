@@ -1,74 +1,74 @@
 import { useCallback } from 'react';
 import { Link } from 'react-router';
-import type { ArtistRow, Page } from '@music-robot/core';
+import type { ArtistRow, Page as PageOf } from '@music-robot/core';
+import { EmptyState } from '@/components/empty-state.tsx';
+import { Page } from '@/components/page.tsx';
+import { PageHeader } from '@/components/page-header.tsx';
+import { ListSkeleton } from '@/components/skeleton.tsx';
 import { api } from '@/lib/client.ts';
-import { ErrorNote, LoadingNote, useAsync } from '@/lib/use-async.tsx';
+import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
 import { isDirtyArtist } from '@/components/song-table.tsx';
 
+/**
+ * 歌手索引。
+ *
+ * **列表而不是网格**：歌手没有头像（库里没这个数据），网格里全是灰块或裁圆的封面，
+ * 辨识度还不如一行行读名字。列表还能顺手把「专辑数 / 歌曲数」放在右边对齐。
+ *
+ * 「脏标签」徽标保留 —— 它是给管理员看的（这个歌手名里有下载站水印），
+ * 点进去能改。
+ */
 export default function ArtistsPage() {
   const load = useCallback(() => api.artists.list({ page_size: 200 }), []);
-  const { data, error, loading } = useAsync<Page<ArtistRow>>(load);
+  const { data, error, loading } = useAsync<PageOf<ArtistRow>>(load);
 
   return (
-    <div className="flex-1 overflow-auto px-5 pt-2 pb-32 max-[1024px]:px-4 max-[640px]:px-3">
-      <div className="pt-2.5 pb-5">
-        <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">歌手</h1>
-        <div className="mt-1 text-nav text-ink-3">
-          {error ? '读取失败' : loading ? '读取中…' : `${data?.total ?? 0} 位`}
-        </div>
-      </div>
+    <Page>
+      <PageHeader
+        title="歌手"
+        subtitle={error ? '读取失败' : loading ? '读取中…' : `共 ${data?.total ?? 0} 位`}
+      />
 
       {error ? (
         <ErrorNote message={error} />
       ) : loading ? (
-        <LoadingNote />
+        <ListSkeleton rows={10} />
+      ) : (data?.items ?? []).length === 0 ? (
+        <EmptyState
+          icon={<span className="text-3xl">♪</span>}
+          title="还没有歌手"
+          hint="歌手是从标签里的「歌手」列自动汇总的。先扫描一次曲库。"
+          action={{ label: '去设置', to: '/settings' }}
+        />
       ) : (
-        <table className="w-full border-collapse text-nav">
-          <thead>
-            <tr>
-              <th className="w-[46px] border-b border-line px-3 pb-3 text-left text-xs font-normal text-ink-4" />
-              <th className="border-b border-line px-3 pb-3 text-left text-xs font-normal text-ink-4">歌手</th>
-              <th className="w-[90px] border-b border-line px-3 pb-3 text-right text-xs font-normal text-ink-4">
-                专辑
-              </th>
-              <th className="w-[90px] border-b border-line px-3 pb-3 text-right text-xs font-normal text-ink-4">
-                歌曲
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {(data?.items ?? []).map((a, i) => (
-              <tr
-                key={a.name}
-                className={['h-14 transition-colors hover:bg-surface-hover', i % 2 === 1 ? 'bg-white/[.017]' : ''].join(' ')}
+        <ul className="mt-1">
+          {(data?.items ?? []).map((a) => (
+            <li key={a.name}>
+              <Link
+                to={`/artists/${encodeURIComponent(a.name)}`}
+                className="group flex items-center gap-4 border-b border-line-weak px-2 py-3 transition-colors hover:bg-surface-hover"
               >
-                <td className="divider-row px-3">
-                  <Link
-                    to={`/artists/${encodeURIComponent(a.name)}`}
-                    className="flex size-[30px] items-center justify-center rounded-full bg-surface text-xs text-ink-4"
-                  >
-                    {isDirtyArtist(a.name) ? '⚠' : '人'}
-                  </Link>
-                </td>
-                <td className="overflow-hidden divider-row px-3">
-                  <Link to={`/artists/${encodeURIComponent(a.name)}`} className="block min-w-0">
-                    <div className="overflow-hidden font-medium text-ellipsis whitespace-nowrap">{a.name}</div>
-                    {isDirtyArtist(a.name) && (
-                      <div className="text-xs leading-5 text-ink-3">
-                        <span className="inline-flex h-4 items-center rounded-xs bg-accent-soft px-1.5 text-micro tracking-[.04em] text-accent">
-                          脏标签
-                        </span>
-                      </div>
-                    )}
-                  </Link>
-                </td>
-                <td className="divider-row px-3 text-right text-ink-3 tabular-nums">{a.album_count}</td>
-                <td className="divider-row px-3 text-right text-ink-3 tabular-nums">{a.song_count}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-surface text-note text-ink-3">
+                  {a.name.trim().charAt(0)}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-nav font-medium group-hover:text-ink">
+                    {a.name}
+                  </span>
+                  {isDirtyArtist(a.name) && (
+                    <span className="mt-0.5 inline-flex h-4 items-center rounded-xs bg-accent-soft px-1.5 text-micro tracking-[.04em] text-accent">
+                      脏标签
+                    </span>
+                  )}
+                </span>
+                <span className="shrink-0 text-right text-cap text-ink-4 tabular-nums">
+                  {a.album_count} 张专辑 · {a.song_count} 首
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
       )}
-    </div>
+    </Page>
   );
 }

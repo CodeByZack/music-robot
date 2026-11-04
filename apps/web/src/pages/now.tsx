@@ -227,6 +227,7 @@ export default function NowPage() {
     /* 全屏浮层（对齐飞牛）：盖住侧边栏与顶栏，不换路由。
        进场 / 退场动画见 global.css 的 .anim-overlay-*。 */
     <div
+      data-overlay
       className={[
         'app-bg fixed inset-0 z-50 flex flex-col overflow-hidden',
         closing ? 'anim-overlay-out' : 'anim-overlay-in',

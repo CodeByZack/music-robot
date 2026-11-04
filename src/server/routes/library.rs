@@ -513,14 +513,31 @@ pub async fn library(
         "page_size",
     )?;
     let (sort, descending) = parse_sort(params.0.get("sort"))?;
+    // 两个可选筛选：刮削状态（管理员找「没刮到的」）与音频格式（找 FLAC / WAV）。
+    // 取值非法一律 400 —— 静默忽略会变成「筛了但没筛」，看起来像界面坏了。
+    let scrape_status = match params.0.get("scrape_status").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(raw) => Some(crate::db::models::ScrapeStatus::parse(raw).map_err(|_| {
+            ApiError::bad_request("scrape_status 只能是 pending / processing / done / failed")
+        })?),
+    };
+    let format = params.0.get("format").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let keyword = params.0.get("q").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+
     // page >= 1 且 page_size >= 1；saturating_mul 让超大 page 饱和成 i64::MAX，
     // SQLite 对这样的 OFFSET 直接返回空页，不会 panic 也不会溢出。
     let offset = (page - 1).saturating_mul(page_size);
 
     let result = run_db(Arc::clone(&state.db), move |conn| {
+        let filter = SongFilter {
+            keyword: keyword.as_deref(),
+            scrape_status,
+            format: format.as_deref(),
+            ..SongFilter::default()
+        };
         Ok(songs::list_page(
             conn,
-            SongFilter::default(),
+            filter,
             sort,
             descending,
             page_size,
