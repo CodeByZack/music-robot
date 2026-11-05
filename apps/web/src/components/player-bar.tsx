@@ -20,9 +20,12 @@ const MODE_LABEL: Record<PlayMode, string> = {
 
 function ModeIcon({ mode }: { mode: PlayMode }) {
   if (mode === 'order') {
+    // 以前这里是**三条横线** —— 和右边的「播放队列」图标几乎一样，两个按钮长得像同一个东西
+    // （用户 2026-11-05：「重复的图标处理下」）。顺序播放改成前进箭头，一眼能分开。
     return (
-      <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">
-        <path d="M2 4h12M2 8h12M2 12h7" />
+      <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+        <path d="M2.5 8h10" />
+        <path d="M9.2 4.8 12.5 8l-3.3 3.2" />
       </svg>
     );
   }
@@ -112,9 +115,9 @@ export default function PlayerBar() {
       <button
         onClick={prev}
         title="上一首"
-        className="flex size-[30px] shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink"
+        className="flex size-[34px] shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink"
       >
-        <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor">
+        <svg className="ico-md" viewBox="0 0 16 16" fill="currentColor">
           <path d="M12.5 4v8l-6-4z" />
           <path d="M3.5 4h1.2v8H3.5z" />
         </svg>
@@ -123,14 +126,14 @@ export default function PlayerBar() {
       <button
         onClick={toggle}
         title={playing ? '暂停' : '播放'}
-        className="flex size-[34px] shrink-0 items-center justify-center rounded-full bg-ink text-[#14121b] transition-transform hover:scale-105"
+        className="flex size-[40px] shrink-0 items-center justify-center rounded-full bg-ink text-[#14121b] transition-transform hover:scale-105"
       >
         {playing ? (
-          <svg className="ico-xs" viewBox="0 0 16 16" fill="currentColor">
+          <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor">
             <path d="M5 3.5h2.4v9H5zM8.6 3.5H11v9H8.6z" />
           </svg>
         ) : (
-          <svg className="ico-xs" viewBox="0 0 16 16" fill="currentColor">
+          <svg className="ico-sm translate-x-[1px]" viewBox="0 0 16 16" fill="currentColor">
             <path d="M5 3.5v9L13 8z" />
           </svg>
         )}
@@ -139,9 +142,9 @@ export default function PlayerBar() {
       <button
         onClick={next}
         title="下一首"
-        className="flex size-[30px] shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink"
+        className="flex size-[34px] shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink"
       >
-        <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor">
+        <svg className="ico-md" viewBox="0 0 16 16" fill="currentColor">
           <path d="M3.5 4v8l6-4z" />
           <path d="M11.3 4h1.2v8h-1.2z" />
         </svg>
@@ -172,7 +175,7 @@ export default function PlayerBar() {
         onClick={cycleMode}
         title={MODE_LABEL[queue.mode]}
         className={[
-          'hidden size-[30px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
+          'hidden size-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
           queue.mode === 'order' ? 'text-ink-2' : 'text-accent',
         ].join(' ')}
       >
@@ -187,12 +190,15 @@ export default function PlayerBar() {
         aria-label="播放队列"
         aria-expanded={queueOpen}
         className={[
-          'hidden size-[30px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
+          'hidden size-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
           queueOpen ? 'bg-surface text-ink' : 'text-ink-2',
         ].join(' ')}
       >
-        <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden>
-          <path d="M2 4h12M2 8h12M2 12h8" />
+        {/* 「播放队列」：三横线 + 左边一个播放三角。以前只有三横线，和「顺序播放」
+            那个按钮几乎一模一样 —— 两个图标长得像同一个东西。 */}
+        <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M6.4 4h7.6M6.4 8h7.6M6.4 12h7.6" />
+          <path d="M1.8 5.3v5.4L5.2 8z" fill="currentColor" stroke="none" />
         </svg>
       </button>
 
