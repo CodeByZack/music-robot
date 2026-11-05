@@ -971,6 +971,8 @@ pub async fn update_song_meta(
         // 搜索串必须跟着重建，否则改了标题搜不到
         song.search_text = rebuild_search_text_db(conn, &song)?;
         songs::update_tags(conn, &song)?;
+        // 改了专辑名之后旧专辑可能已经没人引用 —— 清掉空专辑，别在「专辑」页留 0 首的空壳。
+        albums::delete_orphans(conn)?;
         // 出口形状与 GET /api/songs/{id} 完全一致（含专辑名与歌词）
         let mut rows = super::library::songs_json(conn, std::slice::from_ref(&song), true);
         Ok(rows.pop())

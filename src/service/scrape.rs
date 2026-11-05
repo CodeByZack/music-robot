@@ -979,6 +979,12 @@ impl ScrapeService {
         songs::update_scrape_status(&tx, song.id, status)?;
         tx.commit()?;
 
+        // 刮削常常把专辑改名（或清空），旧专辑这时可能一首歌都不剩 —— 立刻清掉。
+        // 不清的话「专辑」页会多出 0 首的空专辑，歌手页会并排出现两张同名专辑。
+        if album_before != album_after {
+            albums::delete_orphans(&conn)?;
+        }
+
         // 日志放在 commit 之后：这时说「已落库」才是真的。写回失败的算 error ——
         // 文件没改成功，用户的曲库和 DB 已经不一致了，这条得看得见。
         let changes = before.changes(&TagSnapshot::of(&song), album_before, album_after, extra);

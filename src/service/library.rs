@@ -419,6 +419,13 @@ impl LibraryService {
             report.prune_skipped = Some(prune_blockers.join("；"));
         }
 
+        // 这一轮里若有歌换了专辑（改标签后重扫），旧专辑就成了没人引用的空壳 ——
+        // 收尾时清一次，别在「专辑」页留一张 0 首的专辑。
+        let orphans = albums::delete_orphans(&conn)?;
+        if orphans > 0 {
+            crate::serverlog::info("scan", format!("清掉 {orphans} 张没有歌曲的专辑"));
+        }
+
         Ok(report)
     }
 }

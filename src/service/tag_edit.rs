@@ -24,7 +24,7 @@ use std::time::UNIX_EPOCH;
 
 use crate::db::models::Song;
 use crate::db::pool::DbPool;
-use crate::db::repos::songs;
+use crate::db::repos::{albums, songs};
 use crate::service::library::{build_song, upsert_album};
 use crate::tag::read::{read_tags, AudioMetadata};
 use crate::tag::write::intent::{
@@ -249,6 +249,8 @@ impl TagEditService {
 
         songs::update_tags(&tx, &updated).map_err(db_err)?;
         tx.commit().map_err(db_err)?;
+        // 改专辑名之后，旧专辑可能已经没有人引用 —— 顺手清掉空专辑。
+        albums::delete_orphans(&conn).map_err(db_err)?;
         Ok(())
     }
 }

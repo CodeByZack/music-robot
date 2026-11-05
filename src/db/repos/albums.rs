@@ -148,6 +148,9 @@ pub fn read_cover(conn: &Connection, id: i64) -> RepoResult<Option<Cover>> {
 /// 用 LEFT JOIN 而不是 INNER JOIN：一张还没入库歌曲的专辑也应该出现在列表里，
 /// 曲目数为 0。GROUP BY 现算意味着歌曲增减之后计数立刻变，不需要任何维护。
 ///
+/// 这种 0 首的行**不会长期存在**：改了专辑的歌落库之后会调 [delete_orphans]。
+/// 保留 LEFT JOIN 是为了「专辑刚建好、歌还没挂上」那一瞬间也能查到。
+///
 /// JOIN 条件里带 deleted_at IS NULL：软删（磁盘上文件消失）的歌不该再算进
 /// 用户的专辑曲目数。
 pub fn list_with_song_count(
@@ -183,6 +186,24 @@ pub fn list_with_song_count(
 /// 全表行数。
 pub fn count(conn: &Connection) -> RepoResult<i64> {
     Ok(conn.query_row("SELECT COUNT(*) FROM albums", [], |row| row.get(0))?)
+}
+
+/// 删掉**一首歌都不剩**的专辑，返回删掉的条数。
+///
+/// 孤儿是怎么产生的：歌换了专辑（重新刮削改了专辑名 / 手工改标签）之后，旧那一行
+/// 就没人引用了 —— 歌的 `album_id` 是专辑唯一的引用方（歌单 / 收藏挂的是歌）。
+/// 不清理的话「专辑」页会多出一张 0 首的专辑，歌手页甚至会并排出现两张同名专辑
+/// （2026-11-05 用户截图：陈奕迅 ·《陪你度过漫长岁月》0 首 + 1 首）。
+///
+/// **只在真的一首歌都没有时删**：软删（文件消失）的歌仍然占着 `album_id`，
+/// 所以外接盘没挂上时专辑不会被顺手抹掉 —— 等盘回来，歌和专辑都还在。
+pub fn delete_orphans(conn: &Connection) -> RepoResult<usize> {
+    let removed = conn.execute(
+        "DELETE FROM albums
+          WHERE NOT EXISTS (SELECT 1 FROM songs s WHERE s.album_id = albums.id)",
+        [],
+    )?;
+    Ok(removed)
 }
 
 /// 删专辑；songs.album_id 是 ON DELETE SET NULL，歌还在，只是不再挂这张专辑。
@@ -290,6 +311,32 @@ mod tests {
         assert_eq!(delete(&conn, id).expect("删专辑"), 1);
         assert!(get(&conn, id).expect("重查").is_none());
         assert_eq!(count(&conn).expect("计数"), 0);
+    }
+
+    #[test]
+    fn delete_orphans_keeps_albums_that_still_have_songs() {
+        let db = TestDb::new("albums-orphans");
+        let conn = db.conn();
+
+        let kept = seed_album(&conn, "陪你度过漫长岁月", "陈奕迅");
+        let orphan = seed_album(&conn, "陪你度过漫长岁月（旧名）", "陈奕迅");
+        let song = seed_song(&conn, "/music/pei.mp3", Some(kept));
+
+        assert_eq!(delete_orphans(&conn).expect("清孤儿"), 1);
+        assert!(
+            get(&conn, kept).expect("查").is_some(),
+            "还有歌的专辑不能被删"
+        );
+        assert!(get(&conn, orphan).expect("查").is_none(), "空专辑该被删掉");
+
+        // 软删（文件消失）的歌仍然占着专辑：外接盘没挂上时不能把专辑一起抹掉
+        conn.execute(
+            "UPDATE songs SET deleted_at = 1 WHERE id = ?1",
+            params![song],
+        )
+        .expect("软删这首歌");
+        assert_eq!(delete_orphans(&conn).expect("清孤儿"), 0);
+        assert!(get(&conn, kept).expect("查").is_some());
     }
 
     #[test]
