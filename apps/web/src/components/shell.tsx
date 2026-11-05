@@ -142,18 +142,30 @@ function SideNav({ rail, onNavigate }: { rail: boolean; onNavigate?: () => void 
   );
 }
 
-/** 右上角头像 + 菜单。用户名首字当头像 —— 没有头像上传，别假装有。 */
-function UserMenu() {
+/**
+ * 侧栏底部的**账号入口**（头像 + 名字 + 角色）。
+ *
+ * 2026-11-05：从顶栏右上角搬到这里。用户的原话是「全部收到侧边栏的底部」——
+ * 右上角只剩一颗头像孤零零挂着，既不成组、也没有可读的身份信息；
+ * 收进侧栏底部之后，「我是谁 / 设置 / 退出」三件事挨在一起，跟桌面应用的通行做法一致。
+ *
+ * `rail`（折叠成图标导轨）时只显示首字圆点，菜单照旧向上弹。
+ */
+function UserMenu({ rail = false }: { rail?: boolean }) {
   const { user, logout } = useSession();
   const initial = (user?.username ?? '?').trim().charAt(0).toUpperCase();
 
   return (
     <MenuButton
       title="账号"
-      triggerClass="flex size-9 items-center justify-center rounded-full transition-colors hover:bg-surface-hover"
+      align="left"
+      wrapperClass="w-full"
+      triggerClass={
+        rail
+          ? 'flex w-full justify-center rounded-md py-2 text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink'
+          : 'flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-surface-hover'
+      }
       header={
-        /* 头像 + 名字两行。
-           以前只有文字，弹层顶部看起来空、跟面板整体不衬（用户 2026-10-02 反馈）。 */
         <div className="flex items-center gap-3">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent text-lead font-medium text-white">
             {initial}
@@ -169,7 +181,6 @@ function UserMenu() {
         </div>
       }
       items={[
-        { label: '设置', to: '/settings' },
         {
           label: '退出登录',
           danger: true,
@@ -185,9 +196,32 @@ function UserMenu() {
         },
       ]}
     >
-      <span className="flex size-[30px] items-center justify-center rounded-full bg-surface text-note font-medium text-ink-2">
-        {initial}
-      </span>
+      {rail ? (
+        <span className="flex size-7 items-center justify-center rounded-full bg-surface text-note font-medium text-ink-2">
+          {initial}
+        </span>
+      ) : (
+        <>
+          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-micro font-medium text-ink-2">
+            {initial}
+          </span>
+          <span className="min-w-0 flex-1 truncate text-nav text-ink-2">
+            {user?.username ?? '未登录'}
+          </span>
+          <svg
+            className="ico-xs shrink-0 text-ink-4"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d="M4.5 10 8 6.5 11.5 10" />
+          </svg>
+        </>
+      )}
     </MenuButton>
   );
 }
@@ -366,11 +400,10 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
       <SearchBox />
       <span className="flex-1" />
 
-      {/* 右上角只留头像。
-          2026-11-05：这里原来还有一颗齿轮（设置直达）。两个控件一小一大（齿轮的命中区 36、
-          头像的 trigger 24、里面再套 28 的圆），并排时错位得很难受，用户说「看着不舒服」。
-          设置本来就是导航目标，挪回侧栏底部 —— 那儿有图标、有文字，一次点击到达。 */}
-      <UserMenu />
+      {/* 2026-11-05：右上角**什么都不放**了。
+          设置与账号都收进侧栏底部（用户要求「全部收到侧边栏的底部」）——
+          顶栏只留搜索这一件事，横条才能安静。 */}
+
     </header>
   );
 }
@@ -426,6 +459,67 @@ function useGlobalKeys() {
   }, [player]);
 }
 
+
+/**
+ * 侧栏底部的**工具区**：活动状态 / 设置 / 账号 / 收起。
+ *
+ * 2026-11-05：这几样原来分散在三处（活动在侧栏、设置与头像在顶栏右上角、
+ * 收起在导航末尾）。用户要求「全部收到侧边栏的底部」—— 现在它们是一条竖向的、
+ * 与导航之间有细线隔开的工具区；窄屏抽屉里复用同一份（去掉收起，改成点击即关抽屉）。
+ */
+function SideFooter({
+  rail,
+  showToggle,
+  onToggle,
+  onNavigate,
+}: {
+  rail: boolean;
+  showToggle: boolean;
+  onToggle: () => void;
+  /** 抽屉里用：点任何一项都顺手把抽屉关掉。 */
+  onNavigate?: () => void;
+}) {
+  return (
+    <div className="mt-2 border-t border-line-weak pt-2">
+      <ScrapeIndicator rail={rail} />
+
+      <Link
+        to="/settings"
+        onClick={onNavigate}
+        title="设置"
+        className={[
+          'flex items-center rounded-md py-2 text-nav text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink',
+          rail ? 'justify-center' : 'gap-2.5 px-3',
+        ].join(' ')}
+      >
+        <svg className="ico-sm shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M6.9 1.9h2.2l.3 1.5c.4.15.8.35 1.15.6l1.4-.7 1.1 1.9-1.2 1c.05.25.08.5.08.75s-.03.5-.08.75l1.2 1-1.1 1.9-1.4-.7c-.35.25-.75.45-1.15.6l-.3 1.5H6.9l-.3-1.5a4.6 4.6 0 0 1-1.15-.6l-1.4.7-1.1-1.9 1.2-1a4.7 4.7 0 0 1 0-1.5l-1.2-1 1.1-1.9 1.4.7c.35-.25.75-.45 1.15-.6z" />
+          <circle cx="8" cy="8" r="1.8" />
+        </svg>
+        {!rail && <span>设置</span>}
+      </Link>
+
+      <UserMenu rail={rail} />
+
+      {showToggle && (
+        <button
+          type="button"
+          onClick={onToggle}
+          title={rail ? '展开侧边栏' : '收起侧边栏'}
+          aria-label={rail ? '展开侧边栏' : '收起侧边栏'}
+          className={[
+            'flex w-full items-center rounded-md py-2 text-nav text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink',
+            rail ? 'justify-center' : 'gap-2.5 px-3',
+          ].join(' ')}
+        >
+          <Icon d={rail ? 'M6 3.5 11 8l-5 4.5' : 'M10 3.5 5 8l5 4.5'} size="sm" />
+          {!rail && <span>收起侧栏</span>}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function Shell({ children }: { children: ReactNode }) {
   // 窄屏抽屉。桌面侧边栏是常驻的，这个状态只在 <900px 有意义。
   useGlobalKeys();
@@ -470,44 +564,11 @@ export function Shell({ children }: { children: ReactNode }) {
             以前「收起」紧跟在一串导航项后面，看起来像第 7 个导航项 —— 但它不是导航，
             是窗口控件（用户 2026-11-05 反馈「这个地方很难受」）。
             现在：细线以上是导航，以下是工具（活动状态 + 收起），且收起贴在最底部。 */}
-        <div className="mt-2 border-t border-line-weak pt-2">
-          {/* 全局活动状态：只显示「正在扫 / 正在刮 / 刚完成」，细节在设置里 */}
-          <ScrapeIndicator rail={rail} />
-
-          {/* 设置：从顶栏那颗齿轮挪到这里（2026-11-05）。
-              它本来是导航目标，放在侧栏底部有图标有文字，一次点击到达；
-              顶栏右上角也因此只剩头像一个控件，不再一小一大挤在一起。 */}
-          <Link
-            to="/settings"
-            title="设置"
-            className={[
-              "flex items-center rounded-md py-2 text-nav text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink",
-              rail ? "justify-center" : "gap-2.5 px-3",
-            ].join(" ")}
-          >
-            <svg className="ico-sm shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
-              <path d="M6.9 1.9h2.2l.3 1.5c.4.15.8.35 1.15.6l1.4-.7 1.1 1.9-1.2 1c.05.25.08.5.08.75s-.03.5-.08.75l1.2 1-1.1 1.9-1.4-.7c-.35.25-.75.45-1.15.6l-.3 1.5H6.9l-.3-1.5a4.6 4.6 0 0 1-1.15-.6l-1.4.7-1.1-1.9 1.2-1a4.7 4.7 0 0 1 0-1.5l-1.2-1 1.1-1.9 1.4.7c.35-.25.75-.45 1.15-.6z" />
-              <circle cx="8" cy="8" r="1.8" />
-            </svg>
-            {!rail && <span>设置</span>}
-          </Link>
-          {/* 窄的时候自动收起是**强制**的，这时候切换按钮什么也做不了，干脆不显示 */}
-          {!autoRail && (
-            <button
-              type="button"
-              onClick={() => setUserRail((v) => !v)}
-              title={rail ? "展开侧边栏" : "收起侧边栏"}
-              aria-label={rail ? "展开侧边栏" : "收起侧边栏"}
-              className={[
-                "flex w-full items-center rounded-md py-2 text-nav text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink",
-                rail ? "justify-center" : "gap-2.5 px-3",
-              ].join(" ")}
-            >
-              <Icon d={rail ? "M6 3.5 11 8l-5 4.5" : "M10 3.5 5 8l5 4.5"} size="sm" />
-              {!rail && <span>收起侧栏</span>}
-            </button>
-          )}
-        </div>
+        <SideFooter
+          rail={rail}
+          showToggle={!autoRail}
+          onToggle={() => setUserRail((v) => !v)}
+        />
       </aside>
 
       {/* 窄屏抽屉：盖在内容上，点遮罩 / 点导航 / 按 Esc 都关 */}
@@ -516,6 +577,8 @@ export function Shell({ children }: { children: ReactNode }) {
           <div className="absolute inset-0 bg-scrim" onClick={() => setDrawer(false)} />
           <aside className="absolute inset-y-0 left-0 flex w-[240px] flex-col border-r border-line bg-canvas p-[14px_10px_10px] shadow-[0_0_40px_#000a]">
             <SideNav rail={false} onNavigate={() => setDrawer(false)} />
+            <span className="flex-1" />
+            <SideFooter rail={false} showToggle={false} onToggle={() => {}} onNavigate={() => setDrawer(false)} />
           </aside>
         </div>
       )}

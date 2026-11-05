@@ -47,6 +47,7 @@ export function MenuButton({
   header,
   align = 'right',
   triggerClass,
+  wrapperClass,
   children,
 }: {
   items: MenuItem[];
@@ -59,6 +60,8 @@ export function MenuButton({
    * 默认是 24×24 的小图标钮（表格里的 ⋯）；顶栏头像那种要 36×36，从这里传。
    */
   triggerClass?: string;
+  /** 外层容器的额外 class（侧栏里要整行撑满时传 `w-full`）。 */
+  wrapperClass?: string;
   /** trigger 里的图标 —— 外面那颗 `<button>` 由本组件提供。 */
   children: ReactNode;
 }) {
@@ -112,7 +115,7 @@ export function MenuButton({
   }
 
   return (
-    <div ref={wrapRef} className="relative inline-flex">
+        <div ref={wrapRef} className={['relative inline-flex', wrapperClass ?? ''].join(' ')}>
       <button
         type="button"
         title={title}
