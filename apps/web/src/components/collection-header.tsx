@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { api } from '@/lib/client.ts';
+import { BackLink } from '@/components/back-link.tsx';
 import Cover from '@/components/cover.tsx';
 
 /**
@@ -23,6 +24,7 @@ export function CollectionHeader({
   coverId,
   fallbackLabel,
   titleOnCover = true,
+  backTo,
 }: {
   title: ReactNode;
   /** 图上压的那一行小字（通常是歌手 / 副标题）。 */
@@ -40,10 +42,18 @@ export function CollectionHeader({
    * 说不通，而且标题就在右边 32px 那儿写着。所以歌手页传 false。
    */
   titleOnCover?: boolean;
+  /**
+   * 传了就在左上角显示「返回」，值是**没有应用内历史时的兜底落点**
+   * （专辑 → `/albums`、歌手 → `/artists`、歌单 → `/playlists`）。
+   * 有历史时退一步，见 [BackLink]。
+   */
+  backTo?: string;
   fallbackLabel?: string;
 }) {
   return (
-    <div className="flex flex-wrap items-start gap-6 pt-5 pb-7 max-[760px]:gap-4">
+    <>
+      {backTo && <BackLink fallback={backTo} />}
+      <div className="flex flex-wrap items-start gap-6 pt-2 pb-7 max-[760px]:gap-4">
       <div className="relative shrink-0">
         {coverId !== undefined ? (
           coverId ? (
@@ -77,7 +87,8 @@ export function CollectionHeader({
         {meta && <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-nav text-ink-3">{meta}</div>}
         {actions && <div className="mt-5 flex flex-wrap items-center gap-2.5">{actions}</div>}
       </div>
-    </div>
+      </div>
+    </>
   );
 }
 

@@ -134,6 +134,7 @@ export default function PlaylistPage() {
     <Page>
       <CollectionHeader
         title={playlist.name}
+        backTo="/playlists"
         coverId={songs[0]?.id ?? null}
         fallbackLabel={playlist.name}
         meta={

@@ -56,6 +56,7 @@ export default function ArtistPage() {
   return (
     <Page>
       <CollectionHeader
+        backTo="/artists"
         title={data.artist}
         meta={`${data.albums.length} 张专辑 · ${data.songs.length} 首`}
         coverId={data.albums[0]?.cover_song_id ?? null}
