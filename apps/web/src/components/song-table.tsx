@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { Song } from '@music-robot/core';
 import Cover from '@/components/cover.tsx';
 import { EmptyState } from '@/components/empty-state.tsx';
+import { FormatBadge } from '@/components/format-badge.tsx';
 import { api } from '@/lib/client.ts';
 import { usePlayer } from '@/lib/player.tsx';
 import { MenuButton, type MenuItem } from '@/components/menu.tsx';
@@ -234,6 +235,9 @@ export default function SongTable({
   onRemove,
   onReorder,
   density = 'cozy',
+  showCover = true,
+  showAlbum = true,
+  showArtist = true,
   selected,
   onToggleRow,
   onToggleAll,
@@ -273,6 +277,12 @@ export default function SongTable({
   selected?: Set<number>;
   onToggleRow?: (id: number) => void;
   onToggleAll?: () => void;
+  /** 标题列前面是否带 32px 缩略封面。曲库表**不带**（参考图是纯文本表格，更密更整齐）。 */
+  showCover?: boolean;
+  /** 是否显示「专辑」列。专辑详情页里它是重复的，传 false。 */
+  showAlbum?: boolean;
+  /** 是否显示「艺人」列。专辑 / 歌单详情里整张都是同一个艺人，传 false。 */
+  showArtist?: boolean;
 }) {
   const player = usePlayer();
   const playingId = player.song?.id ?? null;
@@ -310,7 +320,6 @@ export default function SongTable({
   const compact = density === 'compact';
   // 行高与封面色块一起缩 —— 只缩行高会显得「挤」，只缩封面会显得「空」。
   const rowH = compact ? 'h-11' : 'h-14';
-  const coverSize = compact ? 'size-8' : 'size-10';
 
   if (songs.length === 0) {
     return (
@@ -324,11 +333,12 @@ export default function SongTable({
   }
 
   return (
-    <table className="w-full border-collapse text-nav max-[900px]:[table-layout:fixed]">
-      <thead>
-        <tr>
+    <div className="w-full overflow-x-auto">
+      <table className="w-full min-w-0 border-collapse text-nav max-[900px]:[table-layout:fixed]">
+        <thead>
+          <tr className="text-cap font-normal text-ink-4">
             {onToggleRow && (
-              <th className="w-[34px] border-b border-line px-3 pb-3 text-left max-[640px]:hidden">
+              <th className="w-[34px] border-b border-line px-3 pb-2.5 text-left max-[640px]:hidden">
                 <input
                   type="checkbox"
                   aria-label="全选"
@@ -338,97 +348,99 @@ export default function SongTable({
                 />
               </th>
             )}
-          {showIndex && (
-            <th className="w-[38px] border-b border-line px-3 pb-3 text-left text-xs font-normal text-ink-4 max-[640px]:hidden">
-              #
-            </th>
-          )}
-          <th className="border-b border-line px-3 pb-3 text-left text-xs font-normal text-ink-4">
-            歌曲 / 歌手
-          </th>
-          <th className="border-b border-line px-3 pb-3 text-left text-xs font-normal text-ink-4 max-[900px]:hidden">
-            专辑
-          </th>
-          <th className="w-[42px] border-b border-line px-3 pb-3 text-left text-xs font-normal text-ink-4 max-[640px]:hidden" />
-          <th className="w-[62px] border-b border-line px-3 pb-3 text-right text-xs font-normal text-ink-4">
-            时长
-          </th>
-          <th className="w-[60px] border-b border-line px-3 pb-3 text-left text-cap tracking-[.06em] text-ink-4 max-[1024px]:hidden">
-            格式
-          </th>
-          {/* ⋯ 放**最后一列**（以前夹在 ♡ 与 时长 中间，把数据列切断了）。
-              窄屏也保留 —— 它是那一行唯一的操作入口。 */}
-          <th className="w-[38px] border-b border-line px-3 pb-3 text-left text-xs font-normal text-ink-4" />
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((s, i) => (
-          <tr
-            key={`${s.id}-${i}`}
-            onClick={() => player.playList(songs, i)}
-            // 只有传了 onReorder 的行才可拖。加了 draggable 之后浏览器会给整行
-            // 一个「可拖」的指针提示，所以不能无条件打开。
-            draggable={onReorder ? true : undefined}
-            onDragStart={
-              onReorder
-                ? (e) => {
-                    // 拖整行；不设 dataTransfer 的话 Firefox 不认这次拖动。
-                    e.dataTransfer.effectAllowed = 'move';
-                    e.dataTransfer.setData('text/plain', String(i));
-                    setDrag({ from: i, over: i });
-                  }
-                : undefined
-            }
-            onDragOver={
-              onReorder
-                ? (e) => {
-                    // 必须 preventDefault，否则 drop 事件根本不会触发。
-                    e.preventDefault();
-                    e.dataTransfer.dropEffect = 'move';
-                    if (drag && drag.over !== i) setDrag({ from: drag.from, over: i });
-                  }
-                : undefined
-            }
-            onDragEnd={onReorder ? () => setDrag(null) : undefined}
-            onDrop={
-              onReorder
-                ? (e) => {
-                    e.preventDefault();
-                    const from = drag?.from;
-                    setDrag(null);
-                    if (from !== undefined && from !== i) onReorder(from, i);
-                  }
-                : undefined
-            }
-            className={[
-              'group cursor-pointer transition-colors hover:bg-surface-hover',
-              rowH,
-              i % 2 === 1 ? 'bg-white/[.017]' : '',
-              playingId === s.id ? 'bg-accent-soft' : '',
-              // 落点提示：拖到哪儿就在哪一行画上边线（往下拖时画在下边，符合直觉）。
-              drag && drag.over === i && drag.from !== i
-                ? drag.from > i
-                  ? 'shadow-[inset_0_2px_0_var(--color-accent)]'
-                  : 'shadow-[inset_0_-2px_0_var(--color-accent)]'
-                : '',
-              drag && drag.from === i ? 'opacity-40' : '',
-            ].join(' ')}
-          >
-                          {onToggleRow && (
-                <td className="divider-row px-3 max-[640px]:hidden">
+            {showIndex && (
+              <th className="w-[44px] border-b border-line px-3 pb-2.5 text-left max-[640px]:hidden">#</th>
+            )}
+            <th className="border-b border-line px-3 pb-2.5 text-left">标题</th>
+            {showArtist && (
+              <th className="w-[20%] border-b border-line px-3 pb-2.5 text-left max-[900px]:hidden">艺人</th>
+            )}
+            {showAlbum && (
+              <th className="w-[22%] border-b border-line px-3 pb-2.5 text-left max-[1100px]:hidden">专辑</th>
+            )}
+            <th className="w-[96px] border-b border-line px-3 pb-2.5 text-left max-[1024px]:hidden">格式</th>
+            <th className="w-[58px] border-b border-line px-3 pb-2.5 text-right">时长</th>
+            <th className="w-[40px] border-b border-line px-2 pb-2.5 text-center max-[640px]:hidden" />
+            <th className="w-[38px] border-b border-line px-2 pb-2.5 text-left" />
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((s, i) => (
+            <tr
+              key={`${s.id}-${i}`}
+              onClick={() => player.playList(songs, i)}
+              draggable={onReorder ? true : undefined}
+              onDragStart={
+                onReorder
+                  ? (e) => {
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", String(i));
+                      setDrag({ from: i, over: i });
+                    }
+                  : undefined
+              }
+              onDragOver={
+                onReorder
+                  ? (e) => {
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "move";
+                      if (drag && drag.over !== i) setDrag({ from: drag.from, over: i });
+                    }
+                  : undefined
+              }
+              onDragEnd={onReorder ? () => setDrag(null) : undefined}
+              onDrop={
+                onReorder
+                  ? (e) => {
+                      e.preventDefault();
+                      const from = drag?.from;
+                      setDrag(null);
+                      if (from !== undefined && from !== i) onReorder(from, i);
+                    }
+                  : undefined
+              }
+              className={[
+                "group relative cursor-pointer transition-colors hover:bg-surface-hover",
+                rowH,
+                "border-b border-line-weak",
+                // 斑马纹极淡：只为「横着读一行不串行」，不该被看见
+                i % 2 === 1 ? "bg-white/[.015]" : "",
+                playingId === s.id ? "bg-accent-soft" : "",
+                drag && drag.over === i && drag.from !== i
+                  ? drag.from > i
+                    ? "shadow-[inset_0_2px_0_var(--color-accent)]"
+                    : "shadow-[inset_0_-2px_0_var(--color-accent)]"
+                  : "",
+                drag && drag.from === i ? "opacity-40" : "",
+              ].join(" ")}
+            >
+              {/* 正在播放：左边一条 2px 的强调色竖线（参考图里也是这个做法，比整行变色更安静） */}
+              {playingId === s.id && (
+                <td className="pointer-events-none relative w-0 p-0">
+                  <span className="absolute inset-y-0 left-0 w-[2px] bg-accent" />
+                </td>
+              )}
+
+              {onToggleRow && (
+                <td className="px-3 max-[640px]:hidden">
                   <input
                     type="checkbox"
                     aria-label="选择这首"
                     checked={selected?.has(s.id) ?? false}
                     onChange={() => onToggleRow(s.id)}
                     onClick={(e) => e.stopPropagation()}
-                    className="size-3.5 cursor-pointer accent-[var(--color-accent)]"
+                    /* 平时隐形：勾选列只在要批量操作时才有意义，常驻白占 22px */
+                    className={[
+                      "size-3.5 cursor-pointer accent-[var(--color-accent)] transition-opacity",
+                      selected?.has(s.id) ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
+                    ].join(" ")}
                   />
                 </td>
               )}
-{showIndex && (
-              <td className="divider-row px-3 text-xs text-ink-4 tabular-nums max-[640px]:hidden">
-                {playingId === s.id ? (
+
+              {showIndex && (
+                <td className="px-3 text-xs text-ink-4 tabular-nums max-[640px]:hidden">
+                  {playingId === s.id ? (
                     <span className="inline-flex text-accent" aria-label="正在播放">
                       <svg className="ico-xs" viewBox="0 0 16 16" fill="currentColor">
                         <path d="M3 6h2.5L9 3v10L5.5 10H3z" />
@@ -436,7 +448,7 @@ export default function SongTable({
                     </span>
                   ) : (
                     <>
-                      <span className="group-hover:hidden">{String(i + 1).padStart(2, '0')}</span>
+                      <span className="group-hover:hidden">{String(i + 1).padStart(2, "0")}</span>
                       <span className="hidden text-ink group-hover:inline">
                         <svg className="ico-xs" viewBox="0 0 16 16" fill="currentColor">
                           <path d="M5 3.5v9L13 8z" />
@@ -444,79 +456,89 @@ export default function SongTable({
                       </span>
                     </>
                   )}
+                </td>
+              )}
+
+              <td className="overflow-hidden px-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  {showCover && (
+                    <Cover id={s.id} className="size-8 shrink-0" rounded="rounded" glyphClass="text-xs" />
+                  )}
+                  <span className="min-w-0">
+                    <span
+                      className={[
+                        "block overflow-hidden font-medium text-ellipsis whitespace-nowrap",
+                        playingId === s.id ? "text-accent" : "text-ink",
+                      ].join(" ")}
+                    >
+                      {s.title ?? "（无标题）"}
+                    </span>
+                    {/* 窄屏没有单独的「艺人」列，副行补上，信息不丢 */}
+                    <span className="block overflow-hidden text-xs leading-5 text-ellipsis whitespace-nowrap text-ink-3 min-[901px]:hidden">
+                      {s.artists ?? "（未知歌手）"}
+                      {isDirtyArtist(s.artists) && (
+                        <span className="ml-1.5 inline-flex h-4 items-center rounded-xs bg-accent-soft px-1.5 text-micro tracking-[.04em] text-accent">
+                          脏标签
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                </div>
               </td>
-            )}
-            <td className="overflow-hidden divider-row px-3">
-              <div className="flex min-w-0 items-center gap-3">
-                {/* 真封面（没内嵌封面时 Cover 自己退回 ♪ 占位）。
-                    以前这里只是一个 ♪ / ⚠ 方块 —— 列表是音乐，应该有图。
-                    「脏标签」徽标留在下面歌手那行，信息一点没丢。 */}
-                <Cover
-                    id={s.id}
-                    className={coverSize}
-                    rounded="rounded-md"
-                    glyphClass={compact ? 'text-nav' : 'text-lead'}
-                  />
-                <span className="min-w-0">
-                  <div
-                    className={[
-                      'overflow-hidden font-medium text-ellipsis whitespace-nowrap',
-                      playingId === s.id ? 'text-accent' : '',
-                    ].join(' ')}
-                  >
-                    {s.title ?? '（无标题）'}
-                  </div>
-                  <div className="overflow-hidden text-xs leading-5 text-ellipsis whitespace-nowrap text-ink-3">
-                    {s.artists ?? '（未知歌手）'}
-                    {isDirtyArtist(s.artists) && (
-                      <span className="ml-1.5 inline-flex h-4 items-center rounded-xs bg-accent-soft px-1.5 text-micro tracking-[.04em] text-accent">
-                        脏标签
-                      </span>
-                    )}
-                  </div>
-                </span>
-              </div>
-            </td>
-            <td className="overflow-hidden divider-row px-3 text-ellipsis whitespace-nowrap text-ink-3 max-[900px]:hidden">
-              {s.album ?? '—'}
-            </td>
-            <td className="divider-row px-3 text-center max-[640px]:hidden">
-              <button
-                onClick={(e) => void fav.toggle(s, e)}
-                title={fav.ids.has(s.id) ? '取消收藏' : '收藏'}
-                className={[
-                  'inline-flex size-6 items-center justify-center rounded-xs transition-colors hover:bg-surface-hover',
-                  fav.ids.has(s.id) ? 'text-accent' : 'text-ink-4',
-                ].join(' ')}
-              >
-                <svg className="ico-sm" viewBox="0 0 16 16" fill={fav.ids.has(s.id) ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={1.4}>
-                  <path d="M8 13.5S2.5 10.2 2.5 6.4A2.9 2.9 0 0 1 8 5a2.9 2.9 0 0 1 5.5 1.4c0 3.8-5.5 7.1-5.5 7.1z" />
-                </svg>
-              </button>
-            </td>
-            <td className="divider-row px-3 text-right text-ink-3 tabular-nums">
-              {mmss(s.duration_ms)}
-            </td>
-            <td className="divider-row px-3 text-cap tracking-[.06em] text-ink-4 max-[1024px]:hidden">
-              {s.format ?? '—'}
-            </td>
-            <td className="divider-row px-3 text-center">
-              <RowMenu
-                state={scrape.get(s.id)}
-                writeFiles={writeFiles}
-                song={s}
-                onRescrape={() => void rescrape(s)}
-                onRemove={onRemove ? () => onRemove(s) : undefined}
-                /* 上移 / 下移是拖动排序的**无障碍与触屏兜底**：
-                   HTML5 拖拽在触屏上完全不工作，键盘用户也拖不了。
-                   两处调的是同一个 onReorder，不存在两套逻辑。 */
-                onMoveUp={onReorder && i > 0 ? () => onReorder(i, i - 1) : undefined}
-                onMoveDown={onReorder && i < rows.length - 1 ? () => onReorder(i, i + 1) : undefined}
-              />
-            </td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+
+              {showArtist && (
+              <td className="overflow-hidden px-3 text-ellipsis whitespace-nowrap text-ink-2 max-[900px]:hidden">
+                {s.artists ?? "—"}
+                {isDirtyArtist(s.artists) && (
+                  <span className="ml-1.5 inline-flex h-4 items-center rounded-xs bg-accent-soft px-1.5 text-micro tracking-[.04em] text-accent">
+                    脏标签
+                  </span>
+                )}
+              </td>
+              )}
+
+              {showAlbum && (
+                <td className="overflow-hidden px-3 text-ellipsis whitespace-nowrap text-ink-3 max-[1100px]:hidden">
+                  {s.album ?? "—"}
+                </td>
+              )}
+
+              <td className="px-3 max-[1024px]:hidden">
+                <FormatBadge format={s.format} bitrate={s.bitrate_bps} />
+              </td>
+
+              <td className="px-3 text-right text-ink-2 tabular-nums">{mmss(s.duration_ms)}</td>
+
+              <td className="px-2 text-center max-[640px]:hidden">
+                <button
+                  onClick={(e) => void fav.toggle(s, e)}
+                  title={fav.ids.has(s.id) ? "取消收藏" : "收藏"}
+                  className={[
+                    "inline-flex size-7 items-center justify-center rounded-full transition-colors hover:bg-surface-hover",
+                    fav.ids.has(s.id) ? "text-accent" : "text-ink-4",
+                  ].join(" ")}
+                >
+                  <svg className="ico-sm" viewBox="0 0 16 16" fill={fav.ids.has(s.id) ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.4}>
+                    <path d="M8 13.5S2.5 10.2 2.5 6.4A2.9 2.9 0 0 1 8 5a2.9 2.9 0 0 1 5.5 1.4c0 3.8-5.5 7.1-5.5 7.1z" />
+                  </svg>
+                </button>
+              </td>
+
+              <td className="px-2">
+                <RowMenu
+                  state={scrape.get(s.id)}
+                  writeFiles={writeFiles}
+                  song={s}
+                  onRescrape={() => void rescrape(s)}
+                  onRemove={onRemove ? () => onRemove(s) : undefined}
+                  onMoveUp={onReorder && i > 0 ? () => onReorder(i, i - 1) : undefined}
+                  onMoveDown={onReorder && i < rows.length - 1 ? () => onReorder(i, i + 1) : undefined}
+                />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }

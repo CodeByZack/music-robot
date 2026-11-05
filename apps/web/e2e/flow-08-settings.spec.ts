@@ -22,7 +22,7 @@ test.describe('流程 8 · 设置与用户管理', () => {
     await page.getByRole('button', { name: '15 分钟', exact: true }).click();
     await page.reload();
     await page.getByRole('button', { name: '音乐库', exact: true }).click();
-    await expect(page.getByText(/当前间隔：15 分钟/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "15 分钟", exact: true })).toBeDisabled();
   });
 
   test('管理员能新建用户', async ({ page }) => {
