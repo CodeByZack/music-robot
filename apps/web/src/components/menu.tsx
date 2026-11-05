@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { createPortal } from 'react-dom';
 
 /**
  * 一个很小的下拉菜单（点一个 trigger → 弹一层），**手写的，没有依赖**。
@@ -8,6 +9,11 @@ import { Link } from 'react-router';
  * **碰撞翻转（贴边自动换方向 + 换对齐）、焦点陷阱、子菜单、键盘首字母跳转** 时。
  * 这里只做了三件必需品：点外面关、Esc 关、点了菜单项关；
  * 外加一个「下方放不下就往上翻」的粗略判断（表格最后几行会被底部播放条压住）。
+ *
+ * 面板**必须 portal 到 body**：它以前是 trigger 旁边的 absolute 元素，于是被
+ * 表格的 `overflow-x-auto` 与主滚动区裁掉 —— 专辑详情只有一首歌时，那一行下面
+ * 只留得下 56px，菜单被切得只剩一条边（用户截图反馈）。一级祖先里有 `overflow` 的
+ * 地方迟早还会再出现一个，所以干脆跳出去，用 fixed 定位自己算坐标。
  *
  * 无障碍口径：trigger 是 `<button>`（所以键盘 Tab 到得了、Enter/Space 打得开），
  * 面板 `role="menu"`、菜单项 `role="menuitem"`。**没做**键盘上下键在菜单内移动 ——
@@ -66,8 +72,10 @@ export function MenuButton({
   children: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
-  const [up, setUp] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  /** 面板的 fixed 坐标；`null` = 还没量过（先藏着渲染一次，量完再显形）。 */
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
   /** 二级列表的内容；`null` = 在顶层。 */
   const [sub, setSub] = useState<MenuItem[] | null>(null);
   const [subTitle, setSubTitle] = useState('');
@@ -87,10 +95,52 @@ export function MenuButton({
     }
   }
 
+  /**
+   * 面板跳出了 trigger 的 DOM 子树（portal 到 body），所以位置得**自己算**：
+   * 贴右对齐时右边缘对齐 trigger，放不下就往上翻，并且始终留在视口里。
+   * 依赖里带 `sub` 是因为二级列表加载完高度会变，得重新量一次。
+   */
+  function place() {
+    const t = wrapRef.current?.getBoundingClientRect();
+    const p = panelRef.current;
+    if (!t || !p) return;
+    const w = p.offsetWidth || 188;
+    const h = p.offsetHeight || 160;
+    const gap = 6;
+    const edge = 8;
+    const below = window.innerHeight - t.bottom - gap - edge;
+    const up = below < h && t.top - gap - edge > below;
+    const top = up ? Math.max(edge, t.top - h - gap) : Math.min(window.innerHeight - h - edge, t.bottom + gap);
+    const left =
+      align === 'right'
+        ? Math.min(Math.max(edge, t.right - w), window.innerWidth - w - edge)
+        : Math.min(Math.max(edge, t.left), window.innerWidth - w - edge);
+    setPos({ top, left });
+  }
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setPos(null);
+      return;
+    }
+    place();
+    // scroll 用 capture：表格自己的横向滚动、主滚动区都要跟上，否则菜单会「留在原地」
+    window.addEventListener('resize', place);
+    window.addEventListener('scroll', place, true);
+    return () => {
+      window.removeEventListener('resize', place);
+      window.removeEventListener('scroll', place, true);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, sub, items.length]);
+
   useEffect(() => {
     if (!open) return;
     const onDown = (e: MouseEvent) => {
-      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+      const t = e.target as Node;
+      // 面板不在 wrapRef 里了，两边都要判
+      if (wrapRef.current?.contains(t) || panelRef.current?.contains(t)) return;
+      setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
@@ -105,12 +155,8 @@ export function MenuButton({
   }, [open]);
 
   function toggle() {
-    if (!open) {
-      // 打开前粗判一下方向：下面剩下的空间装不下一层菜单就往上报
-      const r = wrapRef.current?.getBoundingClientRect();
-      if (r) setUp(window.innerHeight - r.bottom < items.length * 34 + 90);
-      setSub(null); // 每次打开都从顶层开始，别把上次的二级列表留着
-    }
+    // 每次打开都从顶层开始，别把上次的二级列表留着
+    if (!open) setSub(null);
     setOpen((v) => !v);
   }
 
@@ -135,16 +181,18 @@ export function MenuButton({
         {children}
       </button>
 
-      {open && (
-        <div
-          role="menu"
-          onClick={(e) => e.stopPropagation()}
-          className={[
-            'absolute z-40 min-w-[188px] rounded-lg border border-line bg-panel py-1 shadow-[0_10px_34px_rgba(0,0,0,.55)]',
-            align === 'right' ? 'right-0' : 'left-0',
-            up ? 'bottom-full mb-1' : 'top-full mt-1',
-          ].join(' ')}
-        >
+      {open &&
+        createPortal(
+          <div
+            ref={panelRef}
+            role="menu"
+            style={{
+              top: pos?.top ?? -9999,
+              left: pos?.left ?? -9999,
+              visibility: pos ? 'visible' : 'hidden',
+            }}
+            className="fixed z-50 min-w-[188px] rounded-lg border border-line bg-panel py-1 shadow-[0_10px_34px_rgba(0,0,0,.55)]"
+          >
           {/* 一级才显示 header（用户信息那种）；进二级后顶部换成「返回」 */}
           {sub === null && header && (
             <div className="border-b border-line-weak px-3 pt-2 pb-2.5">{header}</div>
@@ -253,8 +301,9 @@ export function MenuButton({
               </button>
             );
           })}
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
