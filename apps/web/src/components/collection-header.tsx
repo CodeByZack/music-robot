@@ -16,7 +16,6 @@ import Cover from '@/components/cover.tsx';
  * 只保留封面本身的圆角阴影。
  */
 export function CollectionHeader({
-  kind,
   title,
   subtitle,
   meta,
@@ -25,11 +24,6 @@ export function CollectionHeader({
   fallbackLabel,
   titleOnCover = true,
 }: {
-  /**
-   * 类型小标签（专辑 / 歌单 / 收藏）。**不传就没有这一行** ——
-   * 歌手页不传：标题下面紧接着就是「6 张专辑 · 5 首」，上面再写一行「歌手」纯属废话。
-   */
-  kind?: string;
   title: ReactNode;
   /** 图上压的那一行小字（通常是歌手 / 副标题）。 */
   subtitle?: ReactNode;
@@ -76,8 +70,7 @@ export function CollectionHeader({
       </div>
 
       <div className="min-w-0 flex-1 pb-1">
-        {kind && <div className="text-cap tracking-[.22em] text-accent uppercase">{kind}</div>}
-        <h1 className="mt-2 text-[32px] leading-[1.15] font-semibold tracking-[-.5px] max-[900px]:text-2xl max-[640px]:text-xl">
+        <h1 className="text-[32px] leading-[1.15] font-semibold tracking-[-.5px] max-[900px]:text-2xl max-[640px]:text-xl">
           {title}
         </h1>
         {subtitle && <div className="mt-1.5 text-nav text-ink-2">{subtitle}</div>}

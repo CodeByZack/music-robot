@@ -68,7 +68,6 @@ export default function AlbumPage() {
   return (
     <Page>
       <CollectionHeader
-        kind="专辑"
         title={album.name}
         subtitle={album.album_artist ?? undefined}
         coverId={songs[0]?.id ?? null}
