@@ -46,6 +46,7 @@ export function MenuButton({
   title = '更多操作',
   header,
   align = 'right',
+  triggerClass,
   children,
 }: {
   items: MenuItem[];
@@ -53,6 +54,11 @@ export function MenuButton({
   /** 面板顶部的一块自定义内容（比如用户信息）。 */
   header?: ReactNode;
   align?: 'left' | 'right';
+  /**
+   * trigger 的额外 class（尺寸 / 圆角 / hover 底色）。
+   * 默认是 24×24 的小图标钮（表格里的 ⋯）；顶栏头像那种要 36×36，从这里传。
+   */
+  triggerClass?: string;
   /** trigger 里的图标 —— 外面那颗 `<button>` 由本组件提供。 */
   children: ReactNode;
 }) {
@@ -117,8 +123,10 @@ export function MenuButton({
           toggle();
         }}
         className={[
-          'inline-flex size-6 items-center justify-center rounded-xs transition-colors hover:bg-surface-hover',
-          open ? 'bg-surface text-ink' : 'text-ink-4',
+          // 基础只有「居中 + 过渡」；尺寸与颜色由 triggerClass 决定（表格小 ⋯ / 顶栏 36px 头像）
+          'inline-flex items-center justify-center transition-colors',
+          triggerClass ?? 'size-6 rounded-xs text-ink-4 hover:bg-surface-hover',
+          open ? 'bg-surface text-ink' : '',
         ].join(' ')}
       >
         {children}

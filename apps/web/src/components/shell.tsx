@@ -150,6 +150,7 @@ function UserMenu() {
   return (
     <MenuButton
       title="账号"
+      triggerClass="flex size-9 items-center justify-center rounded-full transition-colors hover:bg-surface-hover"
       header={
         /* 头像 + 名字两行。
            以前只有文字，弹层顶部看起来空、跟面板整体不衬（用户 2026-10-02 反馈）。 */
@@ -184,7 +185,7 @@ function UserMenu() {
         },
       ]}
     >
-      <span className="flex size-7 items-center justify-center rounded-full bg-surface text-note font-medium text-ink-2">
+      <span className="flex size-[30px] items-center justify-center rounded-full bg-surface text-note font-medium text-ink-2">
         {initial}
       </span>
     </MenuButton>
@@ -365,19 +366,10 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
       <SearchBox />
       <span className="flex-1" />
 
-      {/* 设置直达。以前只能「点头像 → 点设置」两步（用户 2026-11-05 反馈）。
-          头像菜单里仍然留着那一项 —— 有人习惯从那儿找，两条路不冲突。 */}
-      <Link
-        to="/settings"
-        title="设置"
-        aria-label="设置"
-        className="flex size-9 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
-      >
-        <svg className="ico-md" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
-          <path d="M6.9 1.9h2.2l.3 1.5c.4.15.8.35 1.15.6l1.4-.7 1.1 1.9-1.2 1c.05.25.08.5.08.75s-.03.5-.08.75l1.2 1-1.1 1.9-1.4-.7c-.35.25-.75.45-1.15.6l-.3 1.5H6.9l-.3-1.5a4.6 4.6 0 0 1-1.15-.6l-1.4.7-1.1-1.9 1.2-1a4.7 4.7 0 0 1 0-1.5l-1.2-1 1.1-1.9 1.4.7c.35-.25.75-.45 1.15-.6z" />
-          <circle cx="8" cy="8" r="1.8" />
-        </svg>
-      </Link>
+      {/* 右上角只留头像。
+          2026-11-05：这里原来还有一颗齿轮（设置直达）。两个控件一小一大（齿轮的命中区 36、
+          头像的 trigger 24、里面再套 28 的圆），并排时错位得很难受，用户说「看着不舒服」。
+          设置本来就是导航目标，挪回侧栏底部 —— 那儿有图标、有文字，一次点击到达。 */}
       <UserMenu />
     </header>
   );
@@ -473,25 +465,49 @@ export function Shell({ children }: { children: ReactNode }) {
       >
         <SideNav rail={rail} />
         <span className="flex-1" />
-        {/* 全局刮削状态：只显示「正在刮 / 刚完成」，细节在设置里 */}
-        <ScrapeIndicator rail={rail} />
-        {/* 窄的时候自动收起是**强制**的，这时候切换按钮什么也做不了，干脆不显示 */}
-        {!autoRail && (
-          <button
-            type="button"
-            onClick={() => setUserRail((v) => !v)}
-            title={rail ? '展开' : '收起'}
-            aria-label={rail ? '展开侧边栏' : '收起侧边栏'}
+
+        {/* 底部工具区：**与导航之间用一条细线隔开**。
+            以前「收起」紧跟在一串导航项后面，看起来像第 7 个导航项 —— 但它不是导航，
+            是窗口控件（用户 2026-11-05 反馈「这个地方很难受」）。
+            现在：细线以上是导航，以下是工具（活动状态 + 收起），且收起贴在最底部。 */}
+        <div className="mt-2 border-t border-line-weak pt-2">
+          {/* 全局活动状态：只显示「正在扫 / 正在刮 / 刚完成」，细节在设置里 */}
+          <ScrapeIndicator rail={rail} />
+
+          {/* 设置：从顶栏那颗齿轮挪到这里（2026-11-05）。
+              它本来是导航目标，放在侧栏底部有图标有文字，一次点击到达；
+              顶栏右上角也因此只剩头像一个控件，不再一小一大挤在一起。 */}
+          <Link
+            to="/settings"
+            title="设置"
             className={[
-              // 居中 —— 以前靠左，跟上面的导航项对齐反而显得歪（用户 2026-10-02 反馈）
-              'flex items-center justify-center rounded-md py-2 text-nav text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink',
-              rail ? '' : 'gap-3 px-3',
-            ].join(' ')}
+              "flex items-center rounded-md py-2 text-nav text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink",
+              rail ? "justify-center" : "gap-2.5 px-3",
+            ].join(" ")}
           >
-            <Icon d={rail ? 'M6 3.5 11 8l-5 4.5' : 'M10 3.5 5 8l5 4.5'} />
-            {!rail && <span>收起</span>}
-          </button>
-        )}
+            <svg className="ico-sm shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
+              <path d="M6.9 1.9h2.2l.3 1.5c.4.15.8.35 1.15.6l1.4-.7 1.1 1.9-1.2 1c.05.25.08.5.08.75s-.03.5-.08.75l1.2 1-1.1 1.9-1.4-.7c-.35.25-.75.45-1.15.6l-.3 1.5H6.9l-.3-1.5a4.6 4.6 0 0 1-1.15-.6l-1.4.7-1.1-1.9 1.2-1a4.7 4.7 0 0 1 0-1.5l-1.2-1 1.1-1.9 1.4.7c.35-.25.75-.45 1.15-.6z" />
+              <circle cx="8" cy="8" r="1.8" />
+            </svg>
+            {!rail && <span>设置</span>}
+          </Link>
+          {/* 窄的时候自动收起是**强制**的，这时候切换按钮什么也做不了，干脆不显示 */}
+          {!autoRail && (
+            <button
+              type="button"
+              onClick={() => setUserRail((v) => !v)}
+              title={rail ? "展开侧边栏" : "收起侧边栏"}
+              aria-label={rail ? "展开侧边栏" : "收起侧边栏"}
+              className={[
+                "flex w-full items-center rounded-md py-2 text-nav text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink",
+                rail ? "justify-center" : "gap-2.5 px-3",
+              ].join(" ")}
+            >
+              <Icon d={rail ? "M6 3.5 11 8l-5 4.5" : "M10 3.5 5 8l5 4.5"} size="sm" />
+              {!rail && <span>收起侧栏</span>}
+            </button>
+          )}
+        </div>
       </aside>
 
       {/* 窄屏抽屉：盖在内容上，点遮罩 / 点导航 / 按 Esc 都关 */}
