@@ -1,4 +1,5 @@
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
+import { useScrollMemory } from '@/lib/scroll-memory.ts';
 
 /**
  * 页面骨架：滚动容器 + 统一留白。
@@ -10,8 +11,15 @@ import type { ReactNode } from 'react';
  * `pb-32` 是给悬浮播放条留的位置（它 `absolute` 浮在内容上，不占布局）。
  */
 export function Page({ children }: { children: ReactNode }) {
+  // 后退回来时把滚动位置还回去（见 lib/scroll-memory.ts）
+  const ref = useRef<HTMLDivElement>(null);
+  useScrollMemory(ref);
+
   return (
-    <div className="min-h-0 flex-1 overflow-auto px-6 pt-1 pb-32 max-[1024px]:px-5 max-[640px]:px-3.5">
+    <div
+      ref={ref}
+      className="min-h-0 flex-1 overflow-auto px-6 pt-1 pb-32 max-[1024px]:px-5 max-[640px]:px-3.5"
+    >
       <div className="w-full">{children}</div>
     </div>
   );
