@@ -30,6 +30,8 @@ function PlayerBarOrNothing() {
 function Gate() {
   const { user, ready } = useSession();
   const location = useLocation();
+  // 一级路径 = 「哪一页」。/albums/12 与 /albums/13 是同一页的不同数据，不该重挂。
+  const pageKey = '/' + (location.pathname.split('/')[1] ?? '');
 
   // 没问完 /auth/me 之前先别渲染 —— 否则刷新页面会闪一下登录页
   if (!ready) {
@@ -40,8 +42,11 @@ function Gate() {
   return (
     <PlayerProvider>
       <Shell>
-        {/* 页面切换淡入。**只动透明度**：带 transform 的祖先会把 fixed 浮层定位搞坏。 */}
-        <div key={location.pathname} className="anim-page flex min-h-0 flex-1 flex-col">
+        {/* 页面切换淡入。**只动透明度**：带 transform 的祖先会把 fixed 浮层定位搞坏。
+            key 取**一级路径**而不是完整 pathname：/settings/library 与 /settings/stats 是
+            同一页的不同分节，按完整路径变化就会整页重挂 —— 表现为切分节时「闪一下」
+            （全屏浮层的入场动画重放一遍，数据也全部重新拉）。 */}
+        <div key={pageKey} className="anim-page flex min-h-0 flex-1 flex-col">
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/library" element={<LibraryPage />} />
@@ -57,9 +62,11 @@ function Gate() {
           <Route path="/songs/:id/edit" element={<TagEditPage />} />
           <Route path="/now" element={<NowPage />} />
           {/* 点歌请求与用户管理**不是路由** —— 它们是 /settings 里的两个分节 */}
-          <Route path="/settings" element={<SettingsPage />} />
-          {/* 分节也是路由：/settings/stats 可深链、可刷新、可分享。 */}
-          <Route path="/settings/:section" element={<SettingsPage />} />
+          {/* 分节也是路由：/settings/scrape 可深链、可刷新、可分享。
+              **必须是同一条路由的可选参数**，不能拆成 /settings 与 /settings/:section 两条：
+              两条路由匹配到不同的 route 对象，React 会整页卸载重挂，于是每次切分节
+              都重放一遍全屏浮层的入场动画（= 闪一下）。 */}
+          <Route path="/settings/:section?" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </div>
