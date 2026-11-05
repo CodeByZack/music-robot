@@ -12,9 +12,13 @@
  *
  * 所以：默认一屏只列批次（时间 / 总数 / 命中 / 未命中 / 跳过 / 用时），
  * 展开才去拉逐曲明细，并且**先只列没刮到的**（命中且改动正常的不占地方）。
+ *
+ * 2026-11-05 晚：外面那层 `bg-surface` 圆角盒去掉，改成和设置页其余部分一样的
+ * 「节标题 + 分隔线」—— 一页里只有它一个带底色的块，反而显得是别处来的。
  */
 import { useMemo, useState } from 'react';
 import type { ScrapeBatch, ScrapeLogEntry } from '@music-robot/core';
+import { Panel } from '@/components/panel.tsx';
 import { api } from '@/lib/client.ts';
 import { useAsync } from '@/lib/use-async.tsx';
 
@@ -31,15 +35,13 @@ export function ScrapeBatches({
   // 一次只展开一批：设置页里同时展开好几批会把它撑到屏幕外，也没人对着读。
   const [openId, setOpenId] = useState<string | null>(null);
 
-  if (error) return <p className="mt-4 text-xs text-ink-3">刮削批次读取失败：{error}</p>;
+  if (error) {
+    return <p className="text-note text-ink-3">刮削批次读取失败：{error}</p>;
+  }
   if (!data || data.items.length === 0) return null;
 
   return (
-    <div className="mt-4 rounded-md bg-surface">
-      <div className="flex items-baseline gap-2 px-4 py-3">
-        <span className="text-nav text-ink-2">刮削批次</span>
-        <span className="text-xs text-ink-4">最近 {data.items.length} 批 · 点一行看明细</span>
-      </div>
+    <Panel title="批次" hint={`最近 ${data.items.length} 批 · 点一行看明细`}>
       <ul>
         {data.items.map((b) => (
           <BatchRow
@@ -51,7 +53,7 @@ export function ScrapeBatches({
           />
         ))}
       </ul>
-    </div>
+    </Panel>
   );
 }
 
@@ -68,12 +70,12 @@ function BatchRow({
 }) {
   const missed = batch.failed + batch.error;
   return (
-    <li className="border-t border-line-weak">
+    <li className="border-b border-line-weak last:border-b-0">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="flex w-full items-center gap-2.5 px-4 py-2.5 text-left transition-colors hover:bg-surface-hover"
+        className="flex w-full items-center gap-2.5 py-2.5 text-left transition-colors hover:bg-surface-hover"
       >
         <svg
           className={
@@ -88,14 +90,14 @@ function BatchRow({
           <path d="M3.5 6 8 10.5 12.5 6" />
         </svg>
         <span className="shrink-0 text-note text-ink-2">{fmtTime(batch.started_at)}</span>
-        <span className="shrink-0 text-xs text-ink-4">{batch.total} 首</span>
-        <span className="shrink-0 text-xs text-ink-2">命中 {batch.done}</span>
-        {missed > 0 && <span className="shrink-0 text-xs text-accent">未命中 {missed}</span>}
+        <span className="shrink-0 text-cap text-ink-4">{batch.total} 首</span>
+        <span className="shrink-0 text-cap text-ink-2">命中 {batch.done}</span>
+        {missed > 0 && <span className="shrink-0 text-cap text-accent">未命中 {missed}</span>}
         {batch.skipped_busy > 0 && (
-          <span className="shrink-0 text-xs text-ink-4">跳过 {batch.skipped_busy}</span>
+          <span className="shrink-0 text-cap text-ink-4">跳过 {batch.skipped_busy}</span>
         )}
         <span className="flex-1" />
-        <span className="shrink-0 text-xs text-ink-4">
+        <span className="shrink-0 text-cap text-ink-4">
           {running ? '进行中' : fmtDuration(batch.elapsed_ms)}
         </span>
       </button>
@@ -120,24 +122,24 @@ function BatchDetail({ batch }: { batch: ScrapeBatch }) {
   const hits = items.filter((i) => i.outcome === 'done');
 
   return (
-    <div className="border-t border-line-weak bg-black/15 pb-2">
+    <div className="border-t border-line-weak bg-black/15 py-2">
       {batch.plugins.length > 0 && (
-        <p className="px-4 pt-2 text-xs text-ink-4">
+        <p className="text-cap text-ink-4">
           {'命中来自：'}
           {batch.plugins.map((p) => `${p.name} ${p.hits}`).join(' · ')}
         </p>
       )}
 
-      {loading && <p className="px-4 py-3 text-xs text-ink-4">读取明细…</p>}
-      {error && <p className="px-4 py-3 text-xs text-accent">读取失败：{error}</p>}
+      {loading && <p className="py-2 text-note text-ink-4">读取明细…</p>}
+      {error && <p className="py-2 text-note text-accent">读取失败：{error}</p>}
 
       {!loading && !error && missed.length === 0 && (
-        <p className="px-4 py-3 text-xs text-ink-4">这一批没有未命中的曲目。</p>
+        <p className="py-2 text-note text-ink-4">这一批没有未命中的曲目。</p>
       )}
 
       {missed.length > 0 && (
         <>
-          <p className="px-4 pt-2 pb-1 text-xs text-ink-4">没刮到的 {missed.length} 首</p>
+          <p className="pt-2 pb-1 text-cap text-ink-4">没刮到的 {missed.length} 首</p>
           <ul>
             {missed.map((l) => (
               <SongRow key={l.batch_id + l.song_id} entry={l} />
@@ -148,7 +150,7 @@ function BatchDetail({ batch }: { batch: ScrapeBatch }) {
 
       {skipped.length > 0 && (
         <>
-          <p className="px-4 pt-2 pb-1 text-xs text-ink-4">
+          <p className="pt-2 pb-1 text-cap text-ink-4">
             跳过的 {skipped.length} 首（别的批次正在处理同一首，这批没抢到）
           </p>
           <ul>
@@ -164,7 +166,7 @@ function BatchDetail({ batch }: { batch: ScrapeBatch }) {
           <button
             type="button"
             onClick={() => setShowHits((v) => !v)}
-            className="mt-1 px-4 text-xs text-ink-3 underline-offset-2 transition-colors hover:text-ink hover:underline"
+            className="mt-1 text-note text-ink-3 underline-offset-2 transition-colors hover:text-ink hover:underline"
           >
             {showHits ? `收起命中的 ${hits.length} 首` : `显示命中的 ${hits.length} 首`}
           </button>
@@ -197,8 +199,8 @@ function SongRow({ entry: l }: { entry: ScrapeLogEntry }) {
     l.outcome === 'done' ? 'text-ink-4' : l.outcome === 'skipped_busy' ? 'text-ink-4' : 'text-accent';
 
   return (
-    <li className="px-4 py-1">
-      <div className="flex items-baseline gap-2 text-xs">
+    <li className="py-0.5">
+      <div className="flex items-baseline gap-2 text-note">
         <span className={'shrink-0 ' + tone}>{mark}</span>
         <span className="min-w-0 truncate text-ink-2">{l.title ?? '#' + l.song_id}</span>
         {l.artists && <span className="shrink-0 text-ink-4">{l.artists}</span>}
@@ -212,7 +214,7 @@ function SongRow({ entry: l }: { entry: ScrapeLogEntry }) {
         {l.outcome === 'skipped_busy' && <span className="shrink-0 text-ink-4">跳过</span>}
       </div>
       {detail && (
-        <div className="mt-0.5 truncate pl-4 text-xs text-ink-4" title={detail}>
+        <div className="mt-0.5 truncate pl-4 text-cap text-ink-4" title={detail}>
           {detail}
         </div>
       )}

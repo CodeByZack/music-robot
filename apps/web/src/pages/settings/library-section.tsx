@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import type { Job, LibraryRoot, LibraryStats } from '@music-robot/core';
 import { Progress, useJobPoll } from '@/components/job-progress.tsx';
-import { Panel, PanelRow as Row } from '@/components/panel.tsx';
+import { Panel, PanelRow as Row, PanelAlert, PanelState, Tag } from '@/components/panel.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf } from '@/lib/session.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
@@ -11,24 +11,15 @@ import { useAsync } from '@/lib/use-async.tsx';
  *
  * 这一节只剩两件事：
  *   1. **文件在哪** —— 库根路径，可增删、改完立即生效；
- *   2. 怎么把新文件**扫进来** —— 手动扫一次 + 定时自动扫（同一个面板的两档）。
+ *   2. 怎么把新文件**扫进来** —— 手动扫一次 + 定时自动扫（同一块面板的两档）。
  *
  * 「刮削」（写不写文件、什么时候刮）2026-10-16 搬去了它自己的分节 —— 它和「插件」
  * 是同一件事的两半（插件决定抓什么、这个开关决定结果落哪），放在这里只会让人来回跳。
+ *
+ * 2026-11-05 晚：删掉三段解释。库根那一块原来写着「数据库是权威 / 环境变量只在首次
+ * 种子时生效 / 改动立即生效但文件不会自己进来」—— 三句全留着，用户要先读完才知道
+ * 输入框在哪。现在只留**决定用户下一步做什么**的两句：库根谁说了算、改完还要再扫一次。
  */
-
-
-
-/** 小圆角标签。`tone` 决定配色，只用来表达「好 / 有问题 / 中性」。 */
-function Chip({ tone, children }: { tone: 'ok' | 'bad' | 'mute'; children: React.ReactNode }) {
-  const cls =
-    tone === 'ok'
-      ? 'bg-white/8 text-ink-2'
-      : tone === 'bad'
-        ? 'bg-accent-soft text-accent'
-        : 'bg-white/6 text-ink-3';
-  return <span className={`shrink-0 rounded-full px-2 py-[3px] text-xs ${cls}`}>{children}</span>;
-}
 
 /**
  * 一个库根的展示 + 移除。
@@ -52,41 +43,43 @@ function RootRow({
 }) {
   // resolved 与 path 相同时不重复显示（配置里本来就写的绝对路径）
   const showResolved = root.resolved !== null && root.resolved !== root.path;
+  const damaged = !root.readable || root.nested_in !== null;
   return (
-    <div className="border-b border-line-weak py-3 last:border-b-0">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <span className="text-micro tracking-[.18em] text-ink-4 uppercase">根 {index + 1}</span>
-        <code className="min-w-0 flex-1 truncate font-mono text-xs text-ink" title={root.path}>
+    <div className="border-b border-line-weak py-3.5 last:border-b-0">
+      <div className="flex items-center gap-2.5">
+        <span className="w-9 shrink-0 text-cap text-ink-4">根 {index + 1}</span>
+        <code className="min-w-0 flex-1 truncate font-mono text-note text-ink" title={root.path}>
           {root.path}
         </code>
-        {root.readable ? <Chip tone="ok">可读</Chip> : <Chip tone="bad">读不到</Chip>}
-        {root.nested_in && <Chip tone="bad">嵌在别的根里</Chip>}
+        {/* 正常的一根不挂徽标（「可读」是常态，不是信息）；只有出问题才在路径后面点一下。 */}
+        {!root.readable && <Tag tone="accent">读不到</Tag>}
+        {root.nested_in && <Tag tone="accent">嵌套</Tag>}
         <button
           type="button"
           onClick={onRemove}
           disabled={busy}
-          className="h-[28px] shrink-0 rounded-full bg-surface px-3 text-note text-ink-2 transition-colors hover:bg-surface-hover disabled:opacity-40"
+          className="h-8 shrink-0 rounded-full bg-surface px-3 text-note text-ink-2 transition-colors hover:bg-surface-hover disabled:opacity-40"
         >
           移除
         </button>
       </div>
-      {(showResolved || root.nested_in || !root.readable) && (
-        <div className="mt-1.5 space-y-1 pl-[52px] text-xs text-ink-3">
-          {showResolved && (
-            <div>
-              实际指向 <code className="font-mono text-ink-2">{root.resolved}</code>
-            </div>
-          )}
+      {/* 只有出问题时才有第二行 —— 正常的一根就是一行，列表才读得快。 */}
+      {damaged && (
+        <div className="mt-1.5 space-y-1 pl-[46px] text-cap leading-5 text-ink-4">
           {root.nested_in && (
             <div className="text-accent">
-              它在 <code className="font-mono">{root.nested_in}</code> 里面 —— 同一个根嵌套另一个根，
-              会让同一批文件被扫两遍。建议只留外层那个。
+              嵌在 <code className="font-mono">{root.nested_in}</code> 里，同一批文件会被扫两遍 ——
+              建议只留外层。
             </div>
           )}
           {!root.readable && (
             <div className="text-accent">
-              服务端看不到这个目录：外接盘没挂上、路径拼错、或者进程权限不够。
-              扫描时这一根会<b>整根跳过</b>（不会启动失败），所以库看起来永远是空的。
+              服务端看不到这个目录（外接盘没挂上 / 路径拼错 / 权限不够），扫描时整根跳过。
+            </div>
+          )}
+          {showResolved && (
+            <div>
+              实际指向 <code className="font-mono text-ink-3">{root.resolved}</code>
             </div>
           )}
         </div>
@@ -99,9 +92,9 @@ function RootRow({
  * 「曲库路径」面板 —— **可增删，改完立即生效**（2026-10-16 起）。
  *
  * 语义由后端 `server::library_roots` 定：**数据库是权威**，env / config.json 只在数据库
- * 还没有那一行时作"首次种子"。所以这里保存 = 校验 + 落库 + 换掉内存里的那份，**不用重启**。
+ * 还没有那一行时作「首次种子」。所以这里保存 = 校验 + 落库 + 换掉内存里的那份，**不用重启**。
  *
- * 界面必须把"现在是哪一态"说清楚（`roots_source`）：说不清就会出现反向的旧陷阱 ——
+ * 界面必须把「现在是哪一态」说清楚（`roots_source`）：说不清就会出现反向的旧陷阱 ——
  * 用户改了 `.env`、重启、什么都没变，还不知道为什么。
  */
 function RootsPanel({ stats, onChanged }: { stats: LibraryStats; onChanged: () => void }) {
@@ -111,7 +104,7 @@ function RootsPanel({ stats, onChanged }: { stats: LibraryStats; onChanged: () =
   const fromDb = stats.roots_source === 'database';
   const paths = stats.roots.map((r) => r.path);
 
-  /** 一次改动 = 发**全量**列表（后端就是这么定的：增量要处理"删的是哪一条"的歧义）。 */
+  /** 一次改动 = 发**全量**列表（后端就是这么定的：增量要处理「删的是哪一条」的歧义）。 */
   async function save(next: string[]) {
     setBusy(true);
     setErr(null);
@@ -129,10 +122,10 @@ function RootsPanel({ stats, onChanged }: { stats: LibraryStats; onChanged: () =
   return (
     <Panel
       title="曲库路径"
-      actions={<span className="text-xs text-ink-4">共 {stats.roots.length} 个根</span>}
+      hint="新增或移除立即生效，不用重启 —— 但文件不会自己进来，要再跑一次「扫描」。"
     >
       {stats.roots.length === 0 ? (
-        <p className="py-6 text-center text-nav text-ink-4">没有配置任何库根。</p>
+        <PanelState>还没有配置库根。</PanelState>
       ) : (
         stats.roots.map((root, i) => (
           <RootRow
@@ -145,44 +138,38 @@ function RootsPanel({ stats, onChanged }: { stats: LibraryStats; onChanged: () =
         ))
       )}
 
-      {err && <p className="mt-3 rounded-md bg-accent-soft px-4 py-3 text-note text-accent">{err}</p>}
+      {err && <PanelAlert>{err}</PanelAlert>}
 
-      <div className="mt-4 flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2 pt-3.5 pb-1">
         <input
           value={extra}
           onChange={(e) => setExtra(e.target.value)}
           placeholder="/Volumes/外接盘/Music"
           spellCheck={false}
           disabled={busy}
-          className="h-[34px] min-w-[220px] flex-1 rounded-md bg-black/30 px-3 font-mono text-xs text-ink outline-none placeholder:text-ink-4 focus:ring-1 focus:ring-accent"
+          className="h-9 min-w-[220px] flex-1 rounded-md bg-black/30 px-3 font-mono text-note text-ink outline-none placeholder:text-ink-4 focus:ring-1 focus:ring-accent"
         />
         <button
           type="button"
           onClick={() => save([...paths, extra.trim()])}
           disabled={busy || extra.trim() === ''}
-          className="h-9 shrink-0 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+          className="h-9 shrink-0 rounded-full bg-surface px-4 text-nav text-ink-2 transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
         >
           添加
         </button>
       </div>
 
-      <div className="mt-3 text-xs text-ink-3">
+      {/* 这一行是给「我改了 .env 怎么没反应」准备的答案。以前它是一段三句的正文。 */}
+      <p className="pb-1 text-cap leading-5 text-ink-4">
         {fromDb ? (
-          <>
-            库根存在<b>数据库</b>里（在界面上改过）—— 环境变量与 config.json 已不再生效。
-          </>
+          <>库根由<b>数据库</b>管理 —— 环境变量与 config.json 已经不再生效。</>
         ) : (
           <>
-            库根目前来自<b>配置文件 / 环境变量</b>（
-            <code className="font-mono">MR_LIBRARY_ROOTS</code>）。在这里改动之后，库根就由
-            <b>数据库接管</b>，那两个地方不再生效。
+            库根目前来自<b>配置文件 / 环境变量</b>（<code className="font-mono">MR_LIBRARY_ROOTS</code>
+            ）；在这里改过之后由数据库接管。
           </>
         )}
-      </div>
-
-      <div className="mt-2 text-xs text-accent">
-        改动<b>立即生效</b>；但<b>文件不会自己进来</b> —— 还要再手动跑一次「扫描」。
-      </div>
+      </p>
     </Panel>
   );
 }
@@ -219,28 +206,24 @@ export function LibrarySection() {
 
   return (
     <>
-      {err && (
-        <p className="mb-4 rounded-md bg-accent-soft px-4 py-3 text-note text-accent">{err}</p>
-      )}
+      {err && <PanelAlert>{err}</PanelAlert>}
 
       {stats.error ? (
         <Panel title="曲库路径">
-          <p className="py-8 text-center text-nav text-ink-3">{stats.error}</p>
+          <PanelState tone="bad">{stats.error}</PanelState>
         </Panel>
       ) : stats.loading || !stats.data ? (
         <Panel title="曲库路径">
-          <p className="py-8 text-center text-nav text-ink-4">读取中…</p>
+          <PanelState>读取中…</PanelState>
         </Panel>
       ) : (
-        <>
-          <RootsPanel stats={stats.data} onChanged={stats.reload} />
-        </>
+        <RootsPanel stats={stats.data} onChanged={stats.reload} />
       )}
 
       <Panel title="扫描">
         <Row
           label="立即扫描一次"
-          hint="只读文件、不改内容；新歌一律进「待刮削」。并发触发会被 409 拒绝。"
+          hint="只读文件，不改内容；新进来的歌一律先算「待刮削」。"
         >
           <button
             onClick={startScan}
@@ -254,7 +237,6 @@ export function LibrarySection() {
 
         <AutoScanPanel />
       </Panel>
-
     </>
   );
 }
@@ -291,14 +273,14 @@ function AutoScanPanel() {
   if (error) {
     return (
       <div className="mt-4 border-t border-line pt-4">
-        <p className="py-8 text-center text-nav text-ink-3">{error}</p>
+        <PanelState tone="bad">{error}</PanelState>
       </div>
     );
   }
   if (loading || !data) {
     return (
       <div className="mt-4 border-t border-line pt-4">
-        <p className="py-8 text-center text-nav text-ink-4">读取中…</p>
+        <PanelState>读取中…</PanelState>
       </div>
     );
   }
@@ -314,11 +296,8 @@ function AutoScanPanel() {
 
   return (
     <div className="mt-4 border-t border-line pt-4">
-      <Row
-        label="定时扫描"
-        hint="不做文件监听：到点自己扫一遍磁盘现状。已有扫描在跑时这一拍会跳过。"
-      >
-        <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-surface p-0.5">
+      <Row label="定时扫描" hint="到点扫一遍磁盘现状；已有扫描在跑时，这一拍跳过。">
+        <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-surface p-0.5 max-[700px]:w-full max-[700px]:basis-full">
           {presets.map((preset) => {
             const active = data.interval_minutes === preset.minutes;
             return (
@@ -328,10 +307,8 @@ function AutoScanPanel() {
                 onClick={() => setMinutes(preset.minutes)}
                 disabled={busy || active}
                 className={[
-                  'h-8 rounded-md px-3 text-nav transition-colors disabled:cursor-default',
-                  active
-                    ? 'bg-accent font-medium text-white'
-                    : 'text-ink-3 hover:text-ink',
+                  'h-8 rounded-md px-3 text-note transition-colors disabled:cursor-default',
+                  active ? 'bg-accent font-medium text-white' : 'text-ink-3 hover:text-ink',
                 ].join(' ')}
               >
                 {preset.label}
@@ -341,31 +318,41 @@ function AutoScanPanel() {
         </div>
       </Row>
 
-      {err && <p className="mt-3 text-xs text-accent">{err}</p>}
+      {err && <p className="mt-3 text-note text-accent">{err}</p>}
 
-      {/* 状态用两列 dl：标签定宽，值左对齐 —— 以前是「当前间隔：… / 上一次自动扫描：…」
-          挨着排，读起来像一段话，而且「上一次自动扫描」那行的冒号后面可能直接换行。 */}
-      <dl className="mt-3 grid grid-cols-[40px_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs leading-5">
-        <dt className="text-ink-4">间隔</dt>
-        <dd className="text-ink-2">
-          {on ? `${data.interval_minutes} 分钟` : '已关闭'}
-          {on && data.next_run_at !== null && (
-            <span className="text-ink-4"> · 下一次 {fmtTime(data.next_run_at)}</span>
-          )}
-        </dd>
-        <dt className="text-ink-4">上次</dt>
-        <dd className={data.last_ok || data.last_finished_at === null ? 'text-ink-2' : 'text-accent'}>
-          {data.last_finished_at === null ? (
-            <span className="text-ink-4">还没跑过</span>
-          ) : (
-            <>
-              {fmtTime(data.last_finished_at)}
-              <span className="text-ink-4">{data.last_ok ? ' · 成功' : ' · 失败'}</span>
-              {data.last_message && <div className="mt-0.5 text-ink-4">{data.last_message}</div>}
-            </>
-          )}
-        </dd>
-      </dl>
+      {/* 状态两行：标签定宽、值左对齐。以前是「当前间隔：… / 上一次自动扫描：…」挨着排，
+          读起来像一段话；而「上一次」后面那串扫描统计还会折成两三行。 */}
+      <div className="space-y-1 pt-3.5 text-note leading-5">
+        <div className="flex gap-3">
+          <span className="w-9 shrink-0 text-ink-4">间隔</span>
+          <span className="min-w-0 flex-1 text-ink-2">
+            {on ? `${data.interval_minutes} 分钟` : '已关闭'}
+            {on && data.next_run_at !== null && (
+              <span className="text-ink-4"> · 下一次 {fmtTime(data.next_run_at)}</span>
+            )}
+          </span>
+        </div>
+        <div className="flex gap-3">
+          <span className="w-9 shrink-0 text-ink-4">上次</span>
+          <span className="min-w-0 flex-1">
+            {data.last_finished_at === null ? (
+              <span className="text-ink-4">还没跑过</span>
+            ) : (
+              <>
+                <span className={data.last_ok ? 'text-ink-2' : 'text-accent'}>
+                  {fmtTime(data.last_finished_at)} · {data.last_ok ? '成功' : '失败'}
+                </span>
+                {data.last_message && (
+                  // 一行放不下就折两行，再多就截断 —— 那串「新增 0，跳过 75，…」是给排查用的
+                  <span className="mt-0.5 line-clamp-2 text-cap leading-5 text-ink-4" title={data.last_message}>
+                    {data.last_message}
+                  </span>
+                )}
+              </>
+            )}
+          </span>
+        </div>
+      </div>
     </div>
   );
 }

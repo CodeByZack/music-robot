@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import type { RequestStatus, Song, SongRequest } from '@music-robot/core';
-import { Panel, PanelRow } from '@/components/panel.tsx';
+import { Panel, PanelRow as Row, PanelState, Tag } from '@/components/panel.tsx';
+import { Toggle } from '@/components/toggle.tsx';
 import { RequestSongDialog } from '@/components/request-dialog.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf, useSession } from '@/lib/session.tsx';
@@ -16,6 +17,9 @@ import { useAsync } from '@/lib/use-async.tsx';
  * 权限（后端 `routes::requests` 强制）：普通用户无论带什么 query 都只看得到
  * **自己提交的**；`?status=` 这种全量筛选是管理端能力，普通用户调会 403 ——
  * 所以状态筛选只对 admin 显示。
+ *
+ * 2026-11-05 晚：这一节整个只有一块面板，面板标题和页面标题都是「点歌请求」。
+ * 去掉面板标题，改成**工具条**：左边筛状态、右边「点一首」，下面是列表。
  */
 const FILTERS: { id: 'all' | RequestStatus; label: string }[] = [
   { id: 'all', label: '全部' },
@@ -70,85 +74,69 @@ export function RequestsSection() {
 
   return (
     <>
-      <Panel
-        title={isAdmin ? '点歌请求' : '我的点歌'}
-        // 筛选与主操作放标题行右侧 —— 与设置页其余面板「块标题 + 右侧控件」同形
-        actions={
-          <>
-            {/* 状态筛选对普通用户无意义（后端只给他自己的、且拒绝全量筛选） */}
-            {isAdmin && (
-              <div className="flex flex-wrap gap-1">
-                {FILTERS.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => setFilter(f.id)}
-                    className={[
-                      'rounded-full px-3 py-1.5 text-cap transition-colors',
-                      filter === f.id
-                        ? 'bg-surface-press text-ink'
-                        : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
-                    ].join(' ')}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={() => setComposing(true)}
-              className="h-9 shrink-0 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110"
-            >
-              点一首
-            </button>
-          </>
-        }
-      >
-        {/* 「只看我的」是**范围**而不是状态，所以不做成筛选按钮，而是这块面板里的
-            一行开关 —— 与「音乐库」那块里「写入文件」同一个写法。只对 admin 显示。 */}
+      <Panel>
+        {/* 工具条：筛选在左、主操作在右。放面板里而不是面板标题上 —— 这一节没有标题。 */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-line-weak py-3">
+          {/* 状态筛选对普通用户无意义（后端只给他自己的、且拒绝全量筛选） */}
+          {isAdmin && (
+            <div className="flex flex-wrap gap-1">
+              {FILTERS.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  onClick={() => setFilter(f.id)}
+                  className={[
+                    'rounded-full px-3 py-1.5 text-cap transition-colors',
+                    filter === f.id
+                      ? 'bg-surface text-ink'
+                      : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+                  ].join(' ')}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <span className="flex-1" />
+          <button
+            type="button"
+            onClick={() => setComposing(true)}
+            className="h-9 shrink-0 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110"
+          >
+            点一首
+          </button>
+        </div>
+
+        {/* 「只看我的」是**范围**而不是状态，所以不做成筛选按钮，而是这里的一行开关 ——
+            与「刮削」那两块同一个写法。只对 admin 显示。 */}
         {isAdmin && (
-          <PanelRow
+          <Row
             label="只看我的"
             hint={
               mineOnly
-                ? '只显示你自己提交的请求'
-                : '显示所有人提交的请求（按想要的人数排序）'
+                ? '只显示你自己提交的请求。'
+                : '显示所有人提交的请求，按想要的人数排序。'
             }
+            onClick={() => setMineOnly((v) => !v)}
           >
-            <button
-              type="button"
-              role="switch"
-              aria-checked={mineOnly}
-              aria-label="只看我的"
-              onClick={() => setMineOnly((v) => !v)}
-              className={[
-                'relative h-[23px] w-10 shrink-0 rounded-full transition-colors',
-                mineOnly ? 'bg-accent' : 'bg-white/16',
-              ].join(' ')}
-            >
-              <span
-                className={[
-                  'absolute top-[3px] left-[3px] size-[17px] rounded-full bg-ink transition-transform',
-                  mineOnly ? 'translate-x-[17px]' : '',
-                ].join(' ')}
-              />
-            </button>
-          </PanelRow>
+            <Toggle
+              checked={mineOnly}
+              onChange={(next) => setMineOnly(next)}
+              label="只看我的"
+            />
+          </Row>
         )}
 
-        {err && (
-          <p className="mb-3 rounded-md bg-accent-soft px-4 py-2.5 text-note text-accent">{err}</p>
-        )}
+        {err && <p className="py-3 text-note text-accent">{err}</p>}
 
         {error ? (
-          <p className="py-8 text-center text-nav text-ink-3">{error}</p>
+          <PanelState tone="bad">{error}</PanelState>
         ) : loading ? (
-          <p className="py-8 text-center text-nav text-ink-4">读取中…</p>
+          <PanelState>读取中…</PanelState>
         ) : items.length === 0 ? (
           /* 空状态写得具体点：区分「这一档是空的」与「压根没人点过」，
              否则用户会以为筛选坏了。 */
-          <p className="py-8 text-center text-nav text-ink-4">
+          <PanelState>
             {filter === 'all' && !mineOnly
               ? isAdmin
                 ? '还没有人点歌。'
@@ -156,7 +144,7 @@ export function RequestsSection() {
               : mineOnly
                 ? '你没有符合这一档的请求。'
                 : '这一档里没有请求。'}
-          </p>
+          </PanelState>
         ) : (
           items.map((r) => (
             <RequestRow
@@ -193,14 +181,14 @@ export function RequestsSection() {
 
 /** 状态徽标。四个状态四句话 —— 只用一个颜色点，用户看不出「已收到」还是「已拒绝」。 */
 function StatusChip({ status }: { status: RequestStatus }) {
-  const [label, cls] = {
-    // 与筛选标签同一套措辞（见上方 `FILTERS`）—— 同一状态在两处叫不同名字最容易被误解
-    pending: ['已收到', 'bg-surface-hover text-ink-2'],
-    processing: ['处理中', 'bg-accent-soft text-accent'],
-    done: ['已添加', 'bg-surface-hover text-ink-4'],
-    rejected: ['已拒绝', 'bg-surface-hover text-ink-4'],
-  }[status];
-  return <span className={['rounded-full px-2.5 py-1 text-micro', cls].join(' ')}>{label}</span>;
+  // 与筛选标签同一套措辞（见上方 `FILTERS`）—— 同一状态在两处叫不同名字最容易被误解
+  const [label, tone] = {
+    pending: ['已收到', 'ok'],
+    processing: ['处理中', 'accent'],
+    done: ['已添加', 'mute'],
+    rejected: ['已拒绝', 'mute'],
+  }[status] as [string, 'ok' | 'accent' | 'mute'];
+  return <Tag tone={tone}>{label}</Tag>;
 }
 
 /**
@@ -236,20 +224,20 @@ function RequestRow({
     <div className="border-b border-line-weak py-3.5 last:border-b-0">
       <div className="flex items-start gap-3.5">
         <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-2.5">
-            <b className="truncate text-nav font-normal text-ink">{req.title}</b>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <b className="min-w-0 truncate text-lead font-normal text-ink">{req.title}</b>
             <StatusChip status={req.status} />
           </div>
-          <span className="block text-xs text-ink-3">
+          <span className="mt-0.5 block text-note text-ink-3">
             {req.artist || '（没填歌手）'}
             {req.album ? ` · ${req.album}` : ''}
           </span>
-          {req.note && <span className="block text-xs text-ink-3">备注：{req.note}</span>}
+          {req.note && <span className="block text-note text-ink-3">备注：{req.note}</span>}
           {req.status === 'rejected' && req.reject_reason && (
-            <span className="block text-xs text-ink-4">拒绝理由：{req.reject_reason}</span>
+            <span className="block text-cap text-ink-4">拒绝理由：{req.reject_reason}</span>
           )}
           {req.song_id != null && req.status === 'done' && (
-            <span className="block text-xs text-ink-4">已关联到曲库里的歌曲 #{req.song_id}</span>
+            <span className="block text-cap text-ink-4">已关联到曲库里的歌曲 #{req.song_id}</span>
           )}
         </div>
 
@@ -291,7 +279,7 @@ function RequestRow({
 
       {action === 'link' && (
         <div className="mt-3">
-          <p className="mb-2 text-xs text-ink-3">
+          <p className="mb-2 text-cap text-ink-3">
             搜一首已经在库里的歌 —— 关联后这条请求会直接标成「已添加」
           </p>
           <SongPicker busy={busy} onPick={onLink} onCancel={onCancel} />

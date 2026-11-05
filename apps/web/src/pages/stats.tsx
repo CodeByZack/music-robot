@@ -28,7 +28,7 @@ const RANGES: { days: number; label: string }[] = [
   { days: 0, label: '全部时间' },
 ];
 
-export function StatsSection() {
+export function StatsSection({ embedded = false }: { embedded?: boolean }) {
   const [days, setDays] = useState(30);
   // 时区偏移必须由客户端给：后端按它切「一天」。
   // ⚠️ 符号相反 —— `getTimezoneOffset()` 在东八区返回 -480，而后端要的是 +480。
@@ -43,35 +43,27 @@ export function StatsSection() {
 
   return (
     <>
-      <div className="flex flex-wrap items-end gap-4 pt-4 pb-5">
-        <div className="min-w-0">
-          <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">
-            播放统计
-          </h1>
-          <div className="mt-1 text-nav text-ink-3">
-            {data ? `统计范围：${RANGES.find((r) => r.days === days)?.label}` : '读取中…'}
+      {/* 范围切换。独立页（`/stats`）放页头右上；进了设置页就不再重复大标题 ——
+          那一页的 h1 已经写着「播放统计」，再叠一个同样的 h1 是 2026-11-05 前的样子。 */}
+      {embedded ? (
+        <div className="mb-5 flex flex-wrap items-center gap-3">
+          <span className="flex-1" />
+          <RangePills days={days} onPick={setDays} />
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-end gap-4 pt-4 pb-5">
+          <div className="min-w-0">
+            <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">
+              播放统计
+            </h1>
+            <div className="mt-1 text-nav text-ink-3">
+              {data ? `统计范围：${RANGES.find((r) => r.days === days)?.label}` : '读取中…'}
+            </div>
           </div>
+          <span className="flex-1" />
+          <RangePills days={days} onPick={setDays} />
         </div>
-        <span className="flex-1" />
-        {/* 范围切换放右上角（与「音乐库」那种页面同位置） */}
-        <div className="flex shrink-0 flex-wrap gap-1">
-          {RANGES.map((r) => (
-            <button
-              key={r.days}
-              type="button"
-              onClick={() => setDays(r.days)}
-              className={[
-                'rounded-full px-3 py-1.5 text-cap transition-colors',
-                days === r.days
-                  ? 'bg-surface text-ink'
-                  : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
-              ].join(' ')}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      )}
 
       {error ? (
         <ErrorNote message={error} />
@@ -85,7 +77,14 @@ export function StatsSection() {
         </p>
       ) : (
         <>
-          <div className="mb-4 grid grid-cols-2 gap-4 min-[901px]:grid-cols-4">
+          {/* 设置页里的可用宽度只有 700 出头，4 格会把「2 小时 16 分」折成两行 —— 
+              内嵌时两列就够了（2 × 2），独立页仍然是宽屏 4 列。 */}
+          <div
+            className={[
+              'mb-4 grid grid-cols-2 gap-4',
+              embedded ? '' : 'min-[901px]:grid-cols-4',
+            ].join(' ')}
+          >
             <Tile label="播放次数" value={String(totals.plays)} unit="次" />
             <Tile
               label="累计收听"
@@ -101,7 +100,8 @@ export function StatsSection() {
             />
           </div>
 
-          <Panel title={days === 0 ? '每天播放量（全部）' : `每天播放量（最近 ${days} 天）`}>
+          {/* 标题里不再带「最近 30 天」：上面的范围切换就在同一屏，写两遍只是长。 */}
+          <Panel title="每天播放量">
             <DailyChart daily={data?.daily ?? []} days={days} />
           </Panel>
 
@@ -115,6 +115,29 @@ export function StatsSection() {
         </>
       )}
     </>
+  );
+}
+
+/** 时间范围切换（独立页与设置页共用，只是摆放位置不同）。 */
+function RangePills({ days, onPick }: { days: number; onPick: (days: number) => void }) {
+  return (
+    <div className="flex shrink-0 flex-wrap gap-1">
+      {RANGES.map((r) => (
+        <button
+          key={r.days}
+          type="button"
+          onClick={() => onPick(r.days)}
+          className={[
+            'rounded-full px-3 py-1.5 text-cap transition-colors',
+            days === r.days
+              ? 'bg-surface text-ink'
+              : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+          ].join(' ')}
+        >
+          {r.label}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -139,7 +162,9 @@ function Tile({
     <div className="rounded-xl bg-surface px-4 py-3.5">
       <div className="text-cap text-ink-4">{label}</div>
       <div className="mt-1.5 flex items-baseline gap-1">
-        <b className="text-2xl leading-8 font-semibold tabular-nums">{value}</b>
+        <b className="text-2xl leading-8 font-semibold tabular-nums max-[640px]:text-xl">
+          {value}
+        </b>
         {unit && <span className="text-cap text-ink-3">{unit}</span>}
       </div>
       {hint && <div className="mt-0.5 text-cap text-ink-4">{hint}</div>}

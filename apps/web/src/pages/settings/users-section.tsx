@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import type { User } from '@music-robot/core';
 import { Dialog } from '@/components/dialog.tsx';
-import { Panel, PanelRow } from '@/components/panel.tsx';
+import { Panel, PanelRow, PanelState, Tag } from '@/components/panel.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf, useSession } from '@/lib/session.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
@@ -18,6 +18,7 @@ import { useAsync } from '@/lib/use-async.tsx';
  *
  * **不做**的：改密码、删号。前者后端没有接口；后者会牵动 playlists / favorites /
  * history / song_requests 一串 CASCADE，没有需求就不动。
+ * （页面说明原来写着「建号、改角色、改密码」，改密码并不存在 —— 2026-11-05 改掉。）
  */
 export function UsersSection() {
   const { user: me } = useSession();
@@ -30,23 +31,25 @@ export function UsersSection() {
   return (
     <>
       <Panel
-        title="用户"
         actions={
-          <button
+          <>
+            <span className="text-cap text-ink-4 tabular-nums">共 {items.length} 个账号</span>
+            <button
             type="button"
             onClick={() => setCreating(true)}
-            className="h-[34px] shrink-0 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110"
+            className="h-9 shrink-0 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110"
           >
-            新建用户
-          </button>
+              新建用户
+            </button>
+          </>
         }
       >
         {error ? (
-          <p className="py-8 text-center text-nav text-ink-3">{error}</p>
+          <PanelState tone="bad">{error}</PanelState>
         ) : loading ? (
-          <p className="py-8 text-center text-nav text-ink-4">读取中…</p>
+          <PanelState>读取中…</PanelState>
         ) : items.length === 0 ? (
-          <p className="py-8 text-center text-nav text-ink-4">还没有用户。</p>
+          <PanelState>还没有用户。</PanelState>
         ) : (
           items.map((u) => <UserRow key={u.id} user={u} isMe={u.id === me?.id} />)
         )}
@@ -77,19 +80,14 @@ function UserRow({ user, isMe }: { user: User; isMe: boolean }) {
       label={
         <>
           {user.username}
-          {isMe && <span className="ml-2 text-micro text-ink-4">你</span>}
+          {isMe && <span className="ml-2 text-cap text-ink-4">你</span>}
         </>
       }
       hint={user.last_login ? `上次登录 ${fmtTime(user.last_login)}` : '从未登录'}
     >
-      <span
-        className={[
-          'shrink-0 rounded-full px-2.5 py-1 text-micro',
-          user.role === 'admin' ? 'bg-accent-soft text-accent' : 'bg-surface-hover text-ink-3',
-        ].join(' ')}
-      >
+      <Tag tone={user.role === 'admin' ? 'accent' : 'mute'}>
         {user.role === 'admin' ? '管理员' : '普通用户'}
-      </span>
+      </Tag>
     </PanelRow>
   );
 }
@@ -168,14 +166,13 @@ function CreateUserDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
             ⚠️ 措辞要与**实际能力**对得上（后端各路由的守卫见
             `routes/{library,playback,playlists,jobs,tags}.rs`）：
             普通用户本来就有曲库 / 播放 / 收藏 / 歌单 / 点歌 / 自己的设置，
-            原句只写「曲库、播放与点歌」漏了歌单与收藏，会让人以为建不了歌单。 */}
-        <p className="mt-2.5 text-micro leading-4 text-ink-4">
+            原句只写「曲库、播放与点歌」漏了歌单与收藏，会让人以为建不了歌单。
+            关于口令哈希的那段（argon2id / 随机盐）删了：它是实现细节，
+            建号的人不需要知道，需要知道的在 `docs/` 里。 */}
+        <p className="mt-2.5 text-cap leading-5 text-ink-4">
           {role === 'admin'
-            ? '管理员：上面这些之外，还能扫描入库、刮削、编辑歌曲信息、管理用户与点歌请求。'
-            : '普通用户：曲库、播放、收藏、歌单、点歌。扫描刮削、标签编辑、用户管理只有管理员能操作。'}
-        </p>
-        <p className="mt-1 text-micro leading-4 text-ink-4">
-          口令用 argon2id 存哈希（每个口令独立随机盐），明文既不落库也不进日志。
+            ? '管理员：普通用户的功能之外，还能扫描入库、刮削、编辑歌曲、管理用户与点歌请求。'
+            : '普通用户：曲库、播放、收藏、歌单、点歌。扫描刮削与用户管理只有管理员能操作。'}
         </p>
         {err && <p className="mt-2.5 text-cap text-accent">{err}</p>}
         <div className="mt-4 flex gap-2">

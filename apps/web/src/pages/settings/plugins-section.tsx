@@ -1,12 +1,12 @@
 import { useCallback, useState } from 'react';
-import type { PluginInventory, ScrapePluginInfo } from '@music-robot/core';
-import { Panel, PanelRow as Row } from '@/components/panel.tsx';
+import { Panel, PanelRow as Row, PanelAlert, PanelState, Tag } from '@/components/panel.tsx';
+import { Toggle } from '@/components/toggle.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf } from '@/lib/session.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
 
 /**
- * 设置 → 插件（**设置页的一个分节，仅 admin**）。
+ * 设置 → 刮削 → 插件（**仅 admin**）。
  *
  * 用户 2026-10-16 要的：能在界面上看到刮削插件的情况，并且**能单独开关某一个插件**。
  *
@@ -16,6 +16,11 @@ import { useAsync } from '@/lib/use-async.tsx';
  *      所以列表**绝不排序**，界面显示的顺序就是实际尝试顺序；
  *   3. **哪些文件被跳过了、为什么** —— 「坏掉的插件」与「没有插件」在界面上长得一样，
  *      不把原因露出来就只能去翻服务端日志。
+ *
+ * 2026-11-05 晚：原来拆成「插件目录 / 刮削插件 / 被跳过的文件」三个面板，其中前两个
+ * 说的其实是同一件事（目录在不在、里面有什么），中间还重复了一遍「共 5 个」。现在并成
+ * 一块：**目录一行 + 插件若干行 + 被跳过（有才显示）**。每行也删掉了 5 次重复的
+ * 「并发 1 · 协议 v1」（全站默认值，除排查协议问题时没人看）。
  *
  * ⚠️ **开关是后端行为，不是前端过滤**：`PUT /api/plugins/{file}` 落库
  * （`server_settings` 的 `plugin.disabled.<文件名>`）并立刻重建刮削执行器。
@@ -56,202 +61,119 @@ export function PluginsSection() {
     }
   }
 
-  const inventory = data;
+  if (error) {
+    return (
+      <Panel title="插件">
+        <PanelState tone="bad">{error}</PanelState>
+      </Panel>
+    );
+  }
+  if (loading || !data) {
+    return (
+      <Panel title="插件">
+        <PanelState>读取中…</PanelState>
+      </Panel>
+    );
+  }
+
+  const total = data.plugins.length;
+  const reloading = busy === '__reload__';
 
   return (
     <>
-      {err && <p className="mb-4 rounded-md bg-accent-soft px-4 py-3 text-note text-accent">{err}</p>}
+      {err && <PanelAlert>{err}</PanelAlert>}
+      <Panel
+        title="插件"
+        hint="刮削时按文件名升序依次尝试、命中即停 —— 列表顺序就是实际顺序。"
+        actions={
+          <button
+            type="button"
+            onClick={reloadPlugins}
+            disabled={reloading}
+            title="重新扫描插件目录（新丢进去的插件不用重启服务就能生效）"
+            className="h-8 shrink-0 rounded-full bg-surface px-3.5 text-note text-ink-2 transition-colors hover:bg-surface-hover disabled:opacity-40"
+          >
+            {reloading ? '重新加载中…' : '重新加载'}
+          </button>
+        }
+      >
+        {/* 目录这一行就是这一节的前提条件：路径不存在时，下面「没有插件」不是空列表，是错的。 */}
+        <div className="flex flex-wrap items-center gap-2.5 border-b border-line-weak py-3.5">
+          <code
+            className="min-w-0 flex-1 truncate font-mono text-note text-ink"
+            title={data.dir}
+          >
+            {data.dir}
+          </code>
+          {/* 只有「目录不存在」需要点出来 —— 正常时这一行就是路径 + 启用数。 */}
+          {!data.dir_exists && <Tag tone="accent">目录不存在</Tag>}
+          <span className="shrink-0 text-cap text-ink-4 tabular-nums">
+            启用 {data.enabled_count} / {total}
+          </span>
+        </div>
 
-      {error ? (
-        <Panel title="插件目录">
-          <p className="py-8 text-center text-nav text-ink-3">{error}</p>
+        {total === 0 ? (
+          <PanelState>还没有加载到任何插件。</PanelState>
+        ) : (
+          data.plugins.map((plugin, index) => (
+            <Row
+              key={plugin.file}
+              label={
+                <>
+                  <span className="mr-2 font-mono text-cap text-ink-4">#{index + 1}</span>
+                  {plugin.name}
+                </>
+              }
+              hint={
+                <>
+                  <span className="font-mono">{plugin.file}</span>
+                  {' · '}
+                  {plugin.capabilities.length > 0 ? plugin.capabilities.join(' · ') : '未声明能力'}
+                  {` · 超时 ${Math.round(plugin.timeout_ms / 1000)}s`}
+                </>
+              }
+            >
+              <Toggle
+                checked={plugin.enabled}
+                disabled={busy === plugin.file}
+                onChange={(next) => toggle(plugin.file, next)}
+                label={`${plugin.enabled ? '停用' : '启用'}插件 ${plugin.file}`}
+                title={plugin.enabled ? '停用：不再参与刮削' : '启用：参与刮削'}
+              />
+            </Row>
+          ))
+        )}
+
+        {/* 三种「一个都没有」要说清是哪一种：目录不在 / 目录是空的 / 全被跳过了。 */}
+        {!data.dir_exists && (
+          <p className="py-3 text-note leading-5 text-accent">
+            服务端看不到这个目录：刮削会把每首歌都标成<b>失败</b>（不是崩溃）。改{' '}
+            <code className="font-mono">plugins.dir</code> 或环境变量{' '}
+            <code className="font-mono">MR_PLUGINS_DIR</code> 后重启服务。
+          </p>
+        )}
+        {data.dir_exists && total === 0 && data.skipped.length === 0 && (
+          <p className="py-3 text-note leading-5 text-accent">
+            目录是空的。放一个单文件插件进去（可参考{' '}
+            <code className="font-mono">plugins/examples/example.js</code>）再点「重新加载」。
+          </p>
+        )}
+      </Panel>
+
+      {data.skipped.length > 0 && (
+        <Panel
+          title="被跳过的文件"
+          hint="它们在插件目录里，但没有参与刮削 —— 加载失败不会让服务启动失败，原因只能在这里看。"
+        >
+          {data.skipped.map((item) => (
+            <Row
+              key={`${item.file}-${item.reason}`}
+              label={<code className="font-mono text-note">{item.file}</code>}
+              hint={item.reason}
+            />
+          ))}
         </Panel>
-      ) : loading || !inventory ? (
-        <Panel title="插件目录">
-          <p className="py-8 text-center text-nav text-ink-4">读取中…</p>
-        </Panel>
-      ) : (
-        <>
-          <DirPanel
-            inventory={inventory}
-            busy={busy === '__reload__'}
-            onReload={reloadPlugins}
-          />
-          <PluginsPanel
-            inventory={inventory}
-            busyFile={busy === '__reload__' ? null : busy}
-            onToggle={toggle}
-          />
-          {inventory.skipped.length > 0 && <SkippedPanel inventory={inventory} />}
-        </>
       )}
     </>
-  );
-}
-
-/** 「插件目录」面板：目录在哪、在不在、有几个在跑 + 重新加载。 */
-function DirPanel({
-  inventory,
-  busy,
-  onReload,
-}: {
-  inventory: PluginInventory;
-  busy: boolean;
-  onReload: () => void;
-}) {
-  const total = inventory.plugins.length;
-  const on = inventory.enabled_count;
-  return (
-    <Panel
-      title="插件目录"
-      actions={
-        <button
-          type="button"
-          onClick={onReload}
-          disabled={busy}
-          title="重新扫描插件目录（新丢进去的插件不用重启服务就能生效）"
-          className="h-9 shrink-0 rounded-full bg-surface px-3.5 text-nav transition-colors hover:bg-surface-hover disabled:opacity-40"
-        >
-          {busy ? '重新加载中…' : '重新加载'}
-        </button>
-      }
-    >
-      <div className="flex flex-wrap items-center gap-2.5">
-        {inventory.dir_exists ? (
-          <span className="shrink-0 rounded-full bg-white/8 px-2 py-[3px] text-xs text-ink-2">
-            目录存在
-          </span>
-        ) : (
-          <span className="shrink-0 rounded-full bg-accent-soft px-2 py-[3px] text-xs text-accent">
-            目录不存在
-          </span>
-        )}
-        <code className="min-w-0 flex-1 truncate font-mono text-xs text-ink" title={inventory.dir}>
-          {inventory.dir}
-        </code>
-      </div>
-
-      <p className="mt-3 text-xs text-ink-3">
-        启用 <span className="text-ink">{on}</span> / 共 <span className="text-ink">{total}</span> 个
-        刮削插件。刮削时<b>按文件名升序依次尝试、命中即停</b>（下面列表的顺序就是实际顺序）。
-      </p>
-
-      {!inventory.dir_exists && (
-        <p className="mt-2 text-xs text-accent">
-          服务端看不到这个目录：路径拼错、或者进程权限不够。此时刮削会把每一首歌都标记为
-          <b>失败</b>（不是崩溃）。改 <code className="font-mono">plugins.dir</code> 或环境变量
-          <code className="ml-1 font-mono">MR_PLUGINS_DIR</code> 后重启服务。
-        </p>
-      )}
-      {inventory.dir_exists && total === 0 && inventory.skipped.length === 0 && (
-        <p className="mt-2 text-xs text-accent">
-          目录是空的：往里面放一个单文件插件（可参考仓库里的{' '}
-          <code className="font-mono">plugins/examples/example.js</code>）再点「重新加载」。
-        </p>
-      )}
-    </Panel>
-  );
-}
-
-/** 「刮削插件」面板：一行一个插件，右边是开关。 */
-function PluginsPanel({
-  inventory,
-  busyFile,
-  onToggle,
-}: {
-  inventory: PluginInventory;
-  busyFile: string | null;
-  onToggle: (file: string, enabled: boolean) => void;
-}) {
-  return (
-    <Panel title="刮削插件">
-      {inventory.plugins.length === 0 ? (
-        <p className="py-8 text-center text-nav text-ink-4">还没有加载到任何插件。</p>
-      ) : (
-        inventory.plugins.map((plugin, index) => (
-          <PluginRow
-            key={plugin.file}
-            plugin={plugin}
-            index={index}
-            busy={busyFile === plugin.file}
-            onToggle={onToggle}
-          />
-        ))
-      )}
-    </Panel>
-  );
-}
-
-/**
- * 一个插件 = 一行。
- *
- * 顺序号（`#1` `#2`…）不是装饰：**它就是这个插件在刮削时的尝试次序**，
- * 而次序完全由文件名前缀决定（`10-xxx.js` 在 `20-yyy.js` 之前）。
- * 想调顺序就去改文件名，界面不提供拖拽 —— 拖拽改不了文件名，改了也不会生效。
- */
-function PluginRow({
-  plugin,
-  index,
-  busy,
-  onToggle,
-}: {
-  plugin: ScrapePluginInfo;
-  index: number;
-  busy: boolean;
-  onToggle: (file: string, enabled: boolean) => void;
-}) {
-  const caps = plugin.capabilities.length > 0 ? plugin.capabilities.join(' · ') : '未声明能力';
-  return (
-    <Row
-      label={
-        <>
-          <span className="mr-2 font-mono text-xs text-ink-4">#{index + 1}</span>
-          {plugin.name}
-          <code className="ml-2 font-mono text-xs text-ink-4">{plugin.file}</code>
-        </>
-      }
-      hint={
-        <>
-          {caps} · 超时 {Math.round(plugin.timeout_ms / 1000)}s · 并发 {plugin.max_concurrency} ·
-          协议 v{plugin.protocol}
-        </>
-      }
-    >
-      <button
-        type="button"
-        role="switch"
-        aria-checked={plugin.enabled}
-        aria-label={`${plugin.enabled ? '停用' : '启用'}插件 ${plugin.file}`}
-        disabled={busy}
-        onClick={() => onToggle(plugin.file, !plugin.enabled)}
-        title={plugin.enabled ? '停用：不再参与刮削' : '启用：参与刮削'}
-        className={[
-          'relative h-[23px] w-10 shrink-0 rounded-full transition-colors disabled:opacity-40',
-          plugin.enabled ? 'bg-accent' : 'bg-white/16',
-        ].join(' ')}
-      >
-        <span
-          className={[
-            'absolute top-[3px] left-[3px] size-[17px] rounded-full bg-ink transition-transform',
-            plugin.enabled ? 'translate-x-[17px]' : '',
-          ].join(' ')}
-        />
-      </button>
-    </Row>
-  );
-}
-
-/** 「被跳过的文件」面板 —— 坏插件与「没有插件」不能长得一样。 */
-function SkippedPanel({ inventory }: { inventory: PluginInventory }) {
-  return (
-    <Panel title="被跳过的文件">
-      <p className="mb-2 text-xs text-ink-3">
-        这些文件在插件目录里，但<b>没有</b>参与刮削。加载失败的插件不会让服务启动失败，
-        所以原因必须在这里看 —— 服务端日志里也有一份。
-      </p>
-      {inventory.skipped.map((item) => (
-        <Row key={`${item.file}-${item.reason}`} label={item.file} hint={item.reason} />
-      ))}
-    </Panel>
   );
 }

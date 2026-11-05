@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { Job } from '@music-robot/core';
 import { Progress, useJobPoll } from '@/components/job-progress.tsx';
-import { Panel } from '@/components/panel.tsx';
+import { Panel, PanelRow as Row, PanelAlert } from '@/components/panel.tsx';
+import { Toggle } from '@/components/toggle.tsx';
 import { api } from '@/lib/client.ts';
 import { ScrapeBatches } from './scrape-batches.tsx';
 import { setWriteFiles as setWriteFilesPref, useWriteFiles } from '@/lib/scrape-prefs.ts';
@@ -12,8 +13,12 @@ import { useAsync } from '@/lib/use-async.tsx';
  * 设置 → 刮削（**仅 admin**）：把插件的抓取结果落到哪一档。
  *
  * 2026-10-16 从「音乐库」搬出来。理由是它和「插件」本来就是同一件事的两半 ——
- * 插件决定**抓什么**，这个开关决定**结果落哪**（只入库 / 直接改写文件）。分在两个
- * 分节里，改一次设置要来回跳。设置页把这两块渲染在同一个「刮削」条目下。
+ * 插件决定**抓什么**，这个开关决定**结果落哪**（只入库 / 直接改写文件）。
+ *
+ * 2026-11-05 晚：原来这一块叫「刮削」，而页面标题也叫「刮削」，进来先看见两个同样的
+ * 大字。现在叫「运行方式」，只装三个开关和三个动作；批次列表搬到自己的「批次」面板。
+ * 那三段解释（写入文件的后果、强制重刮是什么）压进对应的 switch / 按钮的说明里 ——
+ * 需要时看得见，不需要时不占版面。
  *
  * ⚠️ 「写入文件」默认**关**（安全的一档），打开后还要再勾一次确认 —— 刮削改写原文件、
  * 没有备份、不能撤销。这档是**全局共享**的（`lib/scrape-prefs.ts`），曲目表里每行
@@ -36,6 +41,12 @@ export function ScrapeSection() {
     if (auto) setAfterScan(auto.after_scan);
   }, [auto]);
 
+  /** 换档位就把确认清掉 —— 别让上一次的勾选顺延到更危险的那档。 */
+  function setWrite(next: boolean) {
+    setWriteFilesPref(next);
+    setAck(false);
+  }
+
   async function toggleAfterScan() {
     if (!auto || afterScan === null) return;
     const next = !afterScan;
@@ -57,54 +68,14 @@ export function ScrapeSection() {
     if (status && status !== 'running') setTick((t) => t + 1);
   }, [status]);
 
-  /** 强制重刮全部：不看状态，连 done 的也重来（用于回填 / 换逻辑后重跑）。 */
-  async function startScrapeAll() {
+  /** 起一批并立刻拉一次（进度条要有分母）。 */
+  async function start(kind: 'pending' | 'all' | 'failed') {
     setErr(null);
     try {
-      const acc = await api.jobs.startScrape({ mode: 'all', write_files: false });
-      setScrapeJob({
-        batch_id: acc.batch_id,
-        kind: acc.kind,
-        status: 'running',
-        started_at: Date.now(),
-        finished_at: null,
-        total: 0,
-        done: 0,
-        failed: 0,
-        skipped: 0,
-        message: null,
-      });
-    } catch (e) {
-      setErr(messageOf(e));
-    }
-  }
-
-  /** 只重刮 failed 的歌（比「全部」安全：不动已经刮好的）。 */
-  async function startScrapeFailed() {
-    setErr(null);
-    try {
-      const acc = await api.jobs.startScrape({ mode: 'failed', write_files: false });
-      setScrapeJob({
-        batch_id: acc.batch_id,
-        kind: acc.kind,
-        status: 'running',
-        started_at: Date.now(),
-        finished_at: null,
-        total: 0,
-        done: 0,
-        failed: 0,
-        skipped: 0,
-        message: null,
-      });
-    } catch (e) {
-      setErr(messageOf(e));
-    }
-  }
-
-  async function startScrape() {
-    setErr(null);
-    try {
-      const acc = await api.jobs.startScrape({ write_files: writeFiles });
+      const acc =
+        kind === 'pending'
+          ? await api.jobs.startScrape({ write_files: writeFiles })
+          : await api.jobs.startScrape({ mode: kind, write_files: false });
       const job: Job = {
         batch_id: acc.batch_id,
         kind: acc.kind,
@@ -117,145 +88,111 @@ export function ScrapeSection() {
         skipped: 0,
         message: null,
       };
-      // 立刻拉一次拿到总数，进度条才有分母
-      const first = await api.jobs.scrape(acc.batch_id);
-      setScrapeJob({ ...job, ...first });
+      const first = kind === 'pending' ? await api.jobs.scrape(acc.batch_id) : null;
+      setScrapeJob(first ? { ...job, ...first } : job);
     } catch (e) {
       setErr(messageOf(e));
     }
   }
 
   return (
-    <Panel title="刮削">
-      {err && (
-        <p className="mb-4 rounded-md bg-accent-soft px-4 py-3 text-note text-accent">{err}</p>
-      )}
-      {/* 这个开关**真的有用** —— 后端 POST /api/scrape 支持 write_files。
-          以前只能在界面上拦一道，拦不住写入本身。 */}
-      <label className="flex cursor-pointer flex-row-reverse items-center justify-between gap-3 py-1">
-        <span
-          onClick={() => {
-            setWriteFilesPref(!writeFiles);
-            setAck(false); // 换档位就把确认清掉，别让上一次的勾选顺延到更危险的那档
-          }}
-          className={[
-            'relative h-[23px] w-10 shrink-0 rounded-full transition-colors',
-            writeFiles ? 'bg-accent' : 'bg-white/16',
-          ].join(' ')}
+    <>
+      {err && <PanelAlert>{err}</PanelAlert>}
+
+      <Panel title="运行方式">
+        {/* 这个开关**真的有用** —— 后端 POST /api/scrape 支持 write_files。
+            以前只能在界面上拦一道，拦不住写入本身。 */}
+        <Row
+          label="把刮削结果写入音乐文件"
+          hint={
+            writeFiles
+              ? '会直接覆盖原文件的标签，没有备份、不能撤销。'
+              : '只更新数据库，一个字节都不碰你的文件。'
+          }
+          onClick={() => setWrite(!writeFiles)}
         >
-          <span
-            className={[
-              'absolute top-[3px] left-[3px] size-[17px] rounded-full bg-ink transition-transform',
-              writeFiles ? 'translate-x-[17px]' : '',
-            ].join(' ')}
+          <Toggle
+            checked={writeFiles}
+            onChange={setWrite}
+            label="把刮削结果写入音乐文件"
           />
-        </span>
-        <span className="min-w-0">
-          <span className="text-nav">把刮削结果写入音乐文件</span>
-          <br />
-          <span className="text-xs text-ink-3">
-            {writeFiles
-              ? '会直接覆盖原文件标签，没有备份、不能撤销'
-              : '只更新数据库，一个字节都不碰你的文件'}
-          </span>
-        </span>
-      </label>
+        </Row>
 
-      {writeFiles && (
-        <div className="mt-3.5 flex items-start gap-3 rounded-md bg-accent-soft px-4 py-3 leading-[18px] text-accent">
-          <input
-            id="ack"
-            type="checkbox"
-            checked={ack}
-            onChange={(e) => setAck(e.target.checked)}
-            className="mt-0.5 shrink-0 accent-accent"
-          />
-          <label htmlFor="ack" className="cursor-pointer text-note">
-            我确认要覆盖原文件。建议先关掉这个开关跑一次「只入库」看看结果，
-            确认插件写出来的标签是你要的，再打开它。
-          </label>
-        </div>
-      )}
+        {writeFiles && (
+          <div className="flex items-start gap-3 border-b border-line-weak bg-accent-soft px-3 py-3 text-accent">
+            <input
+              id="ack"
+              type="checkbox"
+              checked={ack}
+              onChange={(e) => setAck(e.target.checked)}
+              className="mt-0.5 shrink-0 accent-accent"
+            />
+            <label htmlFor="ack" className="cursor-pointer text-note leading-5">
+              我确认覆盖原文件。建议先关掉这个开关跑一次「只入库」，确认插件写出来的标签是你要的。
+            </label>
+          </div>
+        )}
 
-      {/* 扫描结束后自动刮削：开关存在 server_settings 里，跟扫描间隔一样是「库里的配置」。 */}
-      <div className="mt-4 flex flex-row-reverse items-center justify-between gap-3">
-        <button
-          type="button"
-          role="switch"
-          aria-checked={afterScan === true}
-          aria-label="扫描结束后自动刮削"
+        <Row
+          label="扫描结束后自动刮削"
+          hint="新入库的歌自动补全标签；同样只写数据库。"
           onClick={toggleAfterScan}
-          disabled={afterScan === null}
-          className={[
-            'relative mt-0.5 h-[23px] w-10 shrink-0 rounded-full transition-colors disabled:opacity-40',
-            afterScan ? 'bg-accent' : 'bg-white/16',
-          ].join(' ')}
         >
-          <span
-            className={[
-              'absolute top-[3px] left-[3px] size-[17px] rounded-full bg-ink transition-transform',
-              afterScan ? 'translate-x-[17px]' : '',
-            ].join(' ')}
+          <Toggle
+            checked={afterScan === true}
+            disabled={afterScan === null}
+            onChange={toggleAfterScan}
+            label="扫描结束后自动刮削"
           />
-        </button>
-        <span className="min-w-0">
-          <span className="text-nav">扫描结束后自动刮削</span>
-          <br />
-          <span className="text-xs text-ink-3">
-            新入库的歌自动补全标签。只写数据库，一个字节都不碰你的文件。
+        </Row>
+
+        {/* 计数与三个动作同一行：左边是「还有多少要做」，右边是「去做」。 */}
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 py-4">
+          <span className="min-w-0 flex-1 text-note text-ink-3">
+            {pending === null
+              ? '读取中…'
+              : pending === 0
+                ? `没有待刮削的歌（已刮 ${done} · 失败 ${failed}）`
+                : `待刮削 ${pending} 首 · 已刮 ${done} · 失败 ${failed}`}
           </span>
-        </span>
-      </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => start('pending')}
+              disabled={(writeFiles && !ack) || scrapeJob?.status === 'running' || pending === 0}
+              className="h-9 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {scrapeJob?.status === 'running'
+                ? '刮削中…'
+                : writeFiles
+                  ? '刮削并写入文件'
+                  : '开始刮削'}
+            </button>
+            <button
+              type="button"
+              onClick={() => start('all')}
+              disabled={scrapeJob?.status === 'running'}
+              title="不看状态，把全部歌曲重刮一遍（只入库，不动文件）"
+              className="h-9 rounded-full bg-surface px-3.5 text-note text-ink-2 transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              强制重刮全部
+            </button>
+            <button
+              type="button"
+              onClick={() => start('failed')}
+              disabled={scrapeJob?.status === 'running' || failed === 0}
+              title="只重刮上次失败的歌，不动已经刮好的"
+              className="h-9 rounded-full bg-surface px-3.5 text-note text-ink-2 transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              只重刮失败项{failed > 0 ? `（${failed}）` : ''}
+            </button>
+          </div>
+        </div>
 
-      <div className="mt-4 text-nav text-ink-3">
-        {pending === null
-          ? '读取中…'
-          : pending === 0
-            ? `没有待刮削的歌（已刮 ${done} · 失败 ${failed}）`
-            : `待刮削 ${pending} 首 · 已刮 ${done} · 失败 ${failed}`}
-      </div>
-
-      <div className="mt-2.5 flex flex-wrap gap-2.5">
-        <button
-          type="button"
-          onClick={startScrape}
-          disabled={(writeFiles && !ack) || scrapeJob?.status === 'running' || pending === 0}
-          className="h-[34px] rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {scrapeJob?.status === 'running'
-            ? '刮削中…'
-            : writeFiles
-              ? '开始刮削并写入文件'
-              : '开始刮削（只入库）'}
-        </button>
-
-        <button
-          type="button"
-          onClick={startScrapeAll}
-          disabled={scrapeJob?.status === 'running'}
-          className="h-[34px] rounded-full bg-surface px-4 text-nav text-ink-2 transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          强制重刮全部
-        </button>
-
-        <button
-          type="button"
-          onClick={startScrapeFailed}
-          disabled={scrapeJob?.status === 'running' || failed === 0}
-          className="h-[34px] rounded-full bg-surface px-4 text-nav text-ink-2 transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          只重刮失败项{failed > 0 ? `（${failed}）` : ''}
-        </button>
-      </div>
-
-      <p className="mt-2 text-xs text-ink-3">
-        强制重刮会跳过「只看待刮削」的限制，把**所有歌**重来一遍（只入库，不动文件）。
-        换过刮削规则、想回填封面或歌词时用它。
-      </p>
-
-      {scrapeJob && <Progress job={scrapeJob} />}
+        {scrapeJob && <Progress job={scrapeJob} />}
+      </Panel>
 
       <ScrapeBatches refreshKey={tick} runningId={scrapeJob?.batch_id ?? null} />
-    </Panel>
+    </>
   );
 }
