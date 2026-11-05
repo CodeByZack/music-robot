@@ -22,11 +22,14 @@ export function CollectionHeader({
   meta,
   actions,
   coverId,
-  round,
   fallbackLabel,
+  titleOnCover = true,
 }: {
-  /** 类型小标签：专辑 / 歌手 / 歌单 / 收藏 */
-  kind: string;
+  /**
+   * 类型小标签（专辑 / 歌单 / 收藏）。**不传就没有这一行** ——
+   * 歌手页不传：标题下面紧接着就是「6 张专辑 · 5 首」，上面再写一行「歌手」纯属废话。
+   */
+  kind?: string;
   title: ReactNode;
   /** 图上压的那一行小字（通常是歌手 / 副标题）。 */
   subtitle?: ReactNode;
@@ -35,8 +38,14 @@ export function CollectionHeader({
   actions?: ReactNode;
   /** 有封面就传歌曲 id；传 null 显示渐变色块。 */
   coverId?: number | null;
-  /** 歌手用圆形。 */
-  round?: boolean;
+  /**
+   * 标题要不要再压一份在封面下沿（默认要）。
+   *
+   * 专辑 / 歌单的封面**就是这件东西自己**，压字是唱片封面的语言；
+   * 歌手页那张图是借来的（他某张专辑的封面），把**歌手名**盖在别人的专辑封面上
+   * 说不通，而且标题就在右边 32px 那儿写着。所以歌手页传 false。
+   */
+  titleOnCover?: boolean;
   fallbackLabel?: string;
 }) {
   return (
@@ -47,23 +56,18 @@ export function CollectionHeader({
             <Cover
               id={coverId}
               className="size-[240px] max-[900px]:size-[180px] max-[640px]:size-[132px]"
-              rounded={round ? 'rounded-full' : 'rounded-xl'}
+              rounded="rounded-xl"
               glyphClass="text-[64px]"
               label={fallbackLabel}
             />
           ) : (
-            <div
-              className={[
-                'grid size-[240px] place-items-center bg-gradient-to-br from-[#8f2f5a] to-[#33131f] text-[64px] text-white/80 max-[900px]:size-[180px] max-[640px]:size-[132px]',
-                round ? 'rounded-full' : 'rounded-xl',
-              ].join(' ')}
-            >
+            <div className="grid size-[240px] place-items-center rounded-xl bg-gradient-to-br from-[#8f2f5a] to-[#33131f] text-[64px] text-white/80 max-[900px]:size-[180px] max-[640px]:size-[132px]">
               ♥
             </div>
           )
         ) : null}
         {/* 图上压字：只在有封面时出现（没有封面就别把字压在色块上） */}
-        {coverId && (
+        {coverId && titleOnCover && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-xl bg-gradient-to-t from-black/75 to-transparent px-4 pt-8 pb-3">
             <div className="truncate text-lead font-medium text-white">{title}</div>
             {subtitle && <div className="truncate text-cap text-white/60">{subtitle}</div>}
@@ -72,7 +76,7 @@ export function CollectionHeader({
       </div>
 
       <div className="min-w-0 flex-1 pb-1">
-        <div className="text-cap tracking-[.22em] text-accent uppercase">{kind}</div>
+        {kind && <div className="text-cap tracking-[.22em] text-accent uppercase">{kind}</div>}
         <h1 className="mt-2 text-[32px] leading-[1.15] font-semibold tracking-[-.5px] max-[900px]:text-2xl max-[640px]:text-xl">
           {title}
         </h1>

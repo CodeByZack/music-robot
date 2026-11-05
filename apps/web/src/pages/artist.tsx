@@ -41,11 +41,10 @@ export default function ArtistPage() {
   return (
     <Page>
       <CollectionHeader
-        kind="歌手"
         title={data.artist}
         meta={`${data.albums.length} 张专辑 · ${data.songs.length} 首`}
         coverId={data.albums[0]?.cover_song_id ?? null}
-        round
+        titleOnCover={false}
         fallbackLabel={data.artist}
         actions={<PlayAllBar songs={data.songs} />}
       />
@@ -74,7 +73,8 @@ export default function ArtistPage() {
       )}
 
       <SectionHeader title="全部歌曲" />
-      <SongTable songs={data.songs} density={density} />
+      {/* 歌手列在这一页是废话（每首都是他），专辑列要留 —— 歌手页的歌来自多张专辑 */}
+      <SongTable songs={data.songs} density={density} showArtist={false} />
     </Page>
   );
 }
