@@ -16,19 +16,21 @@ const SORTS = [
   { value: '-added_at', label: '最近添加' },
   { value: 'title', label: '标题' },
   { value: 'artists', label: '歌手' },
-  { value: 'year', label: '年份' },
 ] as const;
 
 /**
  * 音乐库（全部歌曲）。
  *
- * 页头只有标题 + 总数 + 排序 / 密度 —— 早先这里有一条 **歌曲 / 专辑 / 歌手** 的 tab，
- * 但专辑与歌手在侧栏各有一级入口，再在页内放一遍是**同一件事的第二扇门**：
- * 多一次点击、还让人以为「专辑」是曲库的一个子集。现在只有一条路。
+ * 一页就一行操作条：**播放全部 / 随机 在左，排序 / 密度在右**，下面是纯文本表格。
+ * 早先这里还有两样东西，都删了：
  *
- * 下面是操作行（播放全部 / 随机 / 筛选）与纯文本表格。表格**不显示封面**：
- * 库里不少歌没有内嵌封面，一排渐变色块占着 40px 却提供不了任何可比较的信息；
- * 去掉之后一屏能多放两行。
+ * 1. 顶部 **歌曲 / 专辑 / 歌手** 的 tab —— 专辑与歌手在侧栏各有一级入口，
+ *    页内再来一条是同一件事的第二扇门，多一次点击还让人以为「专辑」是曲库的子集。
+ * 2. 右侧 **刮削 / 格式** 两个下拉 —— 它们是给「整理曲库」的人用的，
+ *    而这一页是**听歌**的地方；真要用的时候是按问题去找，不是按筛。后端参数留着。
+ *
+ * 表格**不显示封面**：库里不少歌没有内嵌封面，一排渐变色块占着 40px 却提供不了
+ * 任何可比较的信息；去掉之后一屏能多放两行。
  *
  * ⚠️ 空态文案「曲库还是空的」与「去设置曲库」是 E2E（flow-01）的定位句，别改。
  */
@@ -40,20 +42,9 @@ export default function LibraryPage() {
   const [more, setMore] = useState<Song[]>([]);
   const [moreBusy, setMoreBusy] = useState(false);
   const [moreErr, setMoreErr] = useState<string | null>(null);
-  const [scrapeStatus, setScrapeStatus] = useState('');
-  const [format, setFormat] = useState('');
 
-  const load = useCallback(
-    () =>
-      api.library.list({
-        page_size: PAGE_SIZE,
-        sort,
-        ...(scrapeStatus ? { scrape_status: scrapeStatus } : {}),
-        ...(format ? { format } : {}),
-      }),
-    [sort, scrapeStatus, format],
-  );
-  const { data, error, loading } = useAsync<PageOf<Song>>(load, [sort, scrapeStatus, format]);
+  const load = useCallback(() => api.library.list({ page_size: PAGE_SIZE, sort }), [sort]);
+  const { data, error, loading } = useAsync<PageOf<Song>>(load, [sort]);
 
   useEffect(() => {
     setPages(1);
@@ -61,23 +52,15 @@ export default function LibraryPage() {
     setMoreErr(null);
   }, [data]);
 
-  const first = data?.items ?? [];
-  const songs = [...first, ...more];
+  const songs = [...(data?.items ?? []), ...more];
   const total = data?.total ?? 0;
   const hasMore = songs.length < total;
-  const filtering = Boolean(scrapeStatus || format);
 
   async function loadMore() {
     setMoreBusy(true);
     setMoreErr(null);
     try {
-      const next = await api.library.list({
-        page_size: PAGE_SIZE,
-        sort,
-        page: pages + 1,
-        ...(scrapeStatus ? { scrape_status: scrapeStatus } : {}),
-        ...(format ? { format } : {}),
-      });
+      const next = await api.library.list({ page_size: PAGE_SIZE, sort, page: pages + 1 });
       setMore((prev) => [...prev, ...next.items]);
       setPages((p) => p + 1);
     } catch (e) {
@@ -92,38 +75,6 @@ export default function LibraryPage() {
       <PageHeader
         title="音乐库"
         subtitle={error ? '读取失败' : loading ? '读取中…' : `共 ${total} 首`}
-        actions={
-          <>
-            <label className="flex items-center gap-1.5 text-cap text-ink-4">
-              排序
-              <select
-                value={sort}
-                onChange={(e) => setSort(e.target.value as Sort)}
-                className="h-8 rounded-md bg-transparent pr-1 text-nav text-ink-2 outline-0 transition-colors hover:text-ink"
-              >
-                {SORTS.map((s) => (
-                  <option key={s.value} value={s.value} className="bg-panel">
-                    {s.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button
-              type="button"
-              onClick={toggleDensity}
-              title={density === 'cozy' ? '切换成紧凑列表' : '切换成宽松列表'}
-              aria-label="切换列表密度"
-              className="flex size-8 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
-            >
-              <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor">
-                <rect x="2" y="3.6" width="2.6" height="2.6" rx="0.7" />
-                <rect x="6.4" y="4.2" width="7.6" height="1.4" rx="0.7" />
-                <rect x="2" y="8.2" width="2.6" height="2.6" rx="0.7" />
-                <rect x="6.4" y="8.8" width="7.6" height="1.4" rx="0.7" />
-              </svg>
-            </button>
-          </>
-        }
       />
 
       <div className="pb-4">
@@ -134,46 +85,41 @@ export default function LibraryPage() {
         ) : songs.length === 0 ? (
           <EmptyState
             icon={<span className="text-3xl">♪</span>}
-            title={filtering ? '没有符合条件的歌' : '曲库还是空的'}
-            hint={
-              filtering
-                ? '换个筛选条件试试，或者把筛选切回「全部」。'
-                : '还没有导入任何歌曲。先去设置里添加一个曲库根，然后扫描一次。'
-            }
+            title="曲库还是空的"
+            hint="还没有导入任何歌曲。先去设置里添加一个曲库根，然后扫描一次。"
             action={{ label: '去设置曲库', to: '/settings' }}
           />
         ) : (
           <>
             <PlayAllBar songs={songs}>
               <label className="flex items-center gap-1.5 text-cap text-ink-4">
-                刮削
+                排序
                 <select
-                  value={scrapeStatus}
-                  onChange={(e) => setScrapeStatus(e.target.value)}
-                  aria-label="按刮削状态筛选"
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value as Sort)}
                   className="h-8 rounded-md bg-transparent pr-1 text-nav text-ink-2 outline-0 transition-colors hover:text-ink"
                 >
-                  <option value="" className="bg-panel">全部</option>
-                  <option value="done" className="bg-panel">已刮削</option>
-                  <option value="pending" className="bg-panel">待刮削</option>
-                  <option value="failed" className="bg-panel">未命中</option>
+                  {SORTS.map((s) => (
+                    <option key={s.value} value={s.value} className="bg-panel">
+                      {s.label}
+                    </option>
+                  ))}
                 </select>
               </label>
-              <label className="flex items-center gap-1.5 text-cap text-ink-4">
-                格式
-                <select
-                  value={format}
-                  onChange={(e) => setFormat(e.target.value)}
-                  aria-label="按格式筛选"
-                  className="h-8 rounded-md bg-transparent pr-1 text-nav text-ink-2 outline-0 transition-colors hover:text-ink"
-                >
-                  <option value="" className="bg-panel">全部</option>
-                  <option value="mp3" className="bg-panel">MP3</option>
-                  <option value="flac" className="bg-panel">FLAC</option>
-                  <option value="wav" className="bg-panel">WAV</option>
-                  <option value="m4a" className="bg-panel">M4A</option>
-                </select>
-              </label>
+              <button
+                type="button"
+                onClick={toggleDensity}
+                title={density === 'cozy' ? '切换成紧凑列表' : '切换成宽松列表'}
+                aria-label="切换列表密度"
+                className="flex size-8 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+              >
+                <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor">
+                  <rect x="2" y="3.6" width="2.6" height="2.6" rx="0.7" />
+                  <rect x="6.4" y="4.2" width="7.6" height="1.4" rx="0.7" />
+                  <rect x="2" y="8.2" width="2.6" height="2.6" rx="0.7" />
+                  <rect x="6.4" y="8.8" width="7.6" height="1.4" rx="0.7" />
+                </svg>
+              </button>
             </PlayAllBar>
 
             <SongTable songs={songs} density={density} showCover={false} />
