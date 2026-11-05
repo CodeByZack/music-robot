@@ -7,7 +7,6 @@ import { api } from '@/lib/client.ts';
 import { usePlayer } from '@/lib/player.tsx';
 import { MenuButton, type MenuItem } from '@/components/menu.tsx';
 import { ReportDialog } from '@/components/report-dialog.tsx';
-import { useWriteFiles } from '@/lib/scrape-prefs.ts';
 import { useSession } from '@/lib/session.tsx';
 
 /** 毫秒 → `3:58`。 */
@@ -75,36 +74,19 @@ function useFavorites() {
 }
 
 /**
- * 单曲重新刮削的状态机。刮削是**后台任务**（POST 起 job → 轮询 batch），
- * 所以每行自己记自己的状态，别用一个全局 spinner —— 同时点三行时那个 spinner 会骗人。
- */
-type ScrapeState = { phase: 'running' } | { phase: 'ok' } | { phase: 'err'; message: string };
-
-/** 轮询到任务离开 running 为止。单曲刮削通常 1~3 秒，超时给 60 秒兜底。 */
-async function awaitScrape(batchId: string): Promise<{ failed: number; message: string | null }> {
-  for (let i = 0; i < 80; i++) {
-    const job = await api.jobs.scrape(batchId);
-    if (job.status !== 'running') return { failed: job.failed, message: job.message };
-    await new Promise((r) => setTimeout(r, 750));
-  }
-  return { failed: 1, message: '刮削超时（等了 60 秒还没结束）' };
-}
-
-/**
  * 行尾的「⋯」菜单。收藏仍然是左边那颗心（一键可达，不该藏进菜单），
- * 菜单里放**其余**对这首歌的操作；目前只有「重新刮削」，以后加操作就往这里塞。
+ * 菜单里放**其余**对这首歌的操作，以后加操作就往这里塞。
  *
  * 为什么不摆一排图标按钮：一列三颗小图标很吵，而且每加一个操作就再挤一颗；
- * 收进菜单后，操作还能带一句文字说清后果（会不会动原文件、失败原因是什么）。
+ * 收进菜单后，操作还能带一句文字说清后果。
  *
- * 状态只影响**菜单里的那一项**（文字 + 禁用），trigger 始终是「⋯」——
- * 按钮字形变来变去反而认不出是同一个东西。
+ * ⚠️ 这里原来还有「重新刮削这首歌」。2026-11-05 删掉 —— 它为一行养了一整套状态机
+ * （每行的 running / 已刮削 / 失败文字、轮询批次、重刮后用 patched 覆盖这一行的数据），
+ * 而刮削本来就是**批量**的事，设置页的「开始刮削」已经能选歌单或整库。
+ * 换来的是「重刮一首不用跑设置页」，不值这个复杂度。
  */
-function RowMenu({ state, writeFiles, song, onRescrape, onRemove, onMoveUp, onMoveDown }: {
-  state: ScrapeState | undefined;
-  writeFiles: boolean;
+function RowMenu({ song, onRemove, onMoveUp, onMoveDown }: {
   song: Song;
-  onRescrape: () => void;
   /** 传了才显示「从歌单移除」——只有歌单详情页会传（见 SongTable 的 onRemove）。 */
   onRemove?: () => void;
   /** 传了才显示「上移」。第一行不传（已经是最上面）。 */
@@ -112,17 +94,12 @@ function RowMenu({ state, writeFiles, song, onRescrape, onRemove, onMoveUp, onMo
   /** 传了才显示「下移」。最后一行不传。 */
   onMoveDown?: () => void;
 }) {
-  const running = state?.phase === 'running';
   const { user } = useSession();
   /**
-   * 这一行里**哪些操作只有管理员能做**。目前两项：
+   * 「编辑歌曲信息」只有管理员能做：改库（`PATCH /api/songs/{id}`）与写文件
+   * （`…/tags`）都挂 `AdminUser`。
    *
-   * * 「编辑歌曲信息」—— 改库（`PATCH /api/songs/{id}`）与写文件（`…/tags`）都挂 `AdminUser`；
-   * * 「重新刮削这首歌」—— `POST /api/scrape` 同样是 `AdminUser`。
-   *
-   * 两项都**干脆不给入口**，而不是点下去再收 403。
-   * ⚠️ 以前只拦了编辑入口，「重新刮削」是**无条件**显示的 ——
-   * 实测普通用户点了就弹 403，既白花一次往返，也会让人以为自己能做。
+   * **干脆不给入口**，而不是点下去再收 403 —— 白花一次往返，还会让人以为自己能做。
    * 新增操作时记得一并判断这个开关。
    */
   const isAdmin = user?.role === 'admin';
@@ -171,11 +148,6 @@ function RowMenu({ state, writeFiles, song, onRescrape, onRemove, onMoveUp, onMo
     <>
       <MenuButton
       title="更多操作"
-      header={
-        state?.phase === 'err' ? (
-          <p className="max-w-[230px] text-cap leading-4 text-accent">{state.message}</p>
-        ) : undefined
-      }
       items={[
         ...(isAdmin
           ? ([{ label: '编辑歌曲信息', to: `/songs/${song.id}/edit` }] satisfies MenuItem[])
@@ -183,18 +155,6 @@ function RowMenu({ state, writeFiles, song, onRescrape, onRemove, onMoveUp, onMo
         { label: '添加到歌单', submenu: loadPlaylists },
         // 「标记有问题」**所有人都能用**：它只是留一条提醒，不碰文件、不动数据库里的歌。
         { label: '标记有问题', onClick: () => setReporting(true) },
-        // 刮削同样是 admin-only（`POST /api/scrape`）—— 以前漏了这一重判断
-        ...(isAdmin
-          ? ([
-              {
-                label: running ? '刮削中…' : state?.phase === 'ok' ? '已重新刮削' : '重新刮削这首歌',
-                // 「会不会动原文件」直接写在菜单里 —— 用户没理由记得住设置页那个开关当时开没开
-                hint: writeFiles ? '会写文件' : '只入库',
-                disabled: running,
-                onClick: onRescrape,
-              },
-            ] satisfies MenuItem[])
-          : []),
         // 本行自己能动的位置（拖动排序的兜底入口）。顺序 = 表格里的上下，别写反。
         ...(onMoveUp ? ([{ label: '上移', onClick: onMoveUp }] satisfies MenuItem[]) : []),
         ...(onMoveDown ? ([{ label: '下移', onClick: onMoveDown }] satisfies MenuItem[]) : []),
@@ -226,8 +186,8 @@ function RowMenu({ state, writeFiles, song, onRescrape, onRemove, onMoveUp, onMo
  * 抽出来是因为**这些地方的列、交互、脏标签标记必须完全一致**；
  * 抄几遍迟早漂移。（也顺手把「点行播放」和「单曲重刮」这两件事收在一处。）
  *
- * 重刮成功后**只重取这一行**（见 patched）—— 不要求页面提供 reload 回调，
- * 六个调用点一个都不用改；而且「脏标签」徽标会当场消失，用户看得见效果。
+ * 表格自己只管**看与播放**，改数据的事（改标签、刮削）都在别处 ——
+ * 唯一的例外是收藏：那颗心要立刻有反应，所以本地乐观更新（见 useFavorites）。
  */
 export default function SongTable({
   songs,
@@ -277,11 +237,6 @@ export default function SongTable({
   const player = usePlayer();
   const playingId = player.song?.id ?? null;
   const fav = useFavorites();
-  const writeFiles = useWriteFiles();
-
-  const [scrape, setScrape] = useState<Map<number, ScrapeState>>(() => new Map());
-  // 重刮后的新数据。页面传进来的 songs 是旧的，这里按 id 覆盖。
-  const [patched, setPatched] = useState<Map<number, Song>>(() => new Map());
   /**
    * 拖动排序的进行态：正在拖第几行、当前悬停在第几行。
    *
@@ -289,24 +244,6 @@ export default function SongTable({
    */
   const [drag, setDrag] = useState<{ from: number; over: number } | null>(null);
 
-  async function rescrape(song: Song) {
-    setScrape((m) => new Map(m).set(song.id, { phase: 'running' }));
-    try {
-      // write_files 跟着设置页那个开关走（见 lib/scrape-prefs.ts），默认只入库。
-      const acc = await api.jobs.startScrape({ song_ids: [song.id], write_files: writeFiles });
-      const res = await awaitScrape(acc.batch_id);
-      if (res.failed > 0) throw new Error(res.message ?? '刮削失败');
-      setScrape((m) => new Map(m).set(song.id, { phase: 'ok' }));
-      const fresh = await api.library.song(song.id);
-      setPatched((m) => new Map(m).set(song.id, fresh.song));
-    } catch (err) {
-      setScrape((m) =>
-        new Map(m).set(song.id, { phase: 'err', message: err instanceof Error ? err.message : String(err) }),
-      );
-    }
-  }
-
-  const rows = songs.map((s) => patched.get(s.id) ?? s);
   const compact = density === 'compact';
   // 行高与封面色块一起缩 —— 只缩行高会显得「挤」，只缩封面会显得「空」。
   const rowH = compact ? 'h-11' : 'h-14';
@@ -344,7 +281,7 @@ export default function SongTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((s, i) => (
+          {songs.map((s, i) => (
             <tr
               key={`${s.id}-${i}`}
               onClick={() => player.playList(songs, i)}
@@ -484,13 +421,10 @@ export default function SongTable({
 
               <td className="px-2">
                 <RowMenu
-                  state={scrape.get(s.id)}
-                  writeFiles={writeFiles}
                   song={s}
-                  onRescrape={() => void rescrape(s)}
                   onRemove={onRemove ? () => onRemove(s) : undefined}
                   onMoveUp={onReorder && i > 0 ? () => onReorder(i, i - 1) : undefined}
-                  onMoveDown={onReorder && i < rows.length - 1 ? () => onReorder(i, i + 1) : undefined}
+                  onMoveDown={onReorder && i < songs.length - 1 ? () => onReorder(i, i + 1) : undefined}
                 />
               </td>
             </tr>
