@@ -153,7 +153,7 @@ export default function SettingsPage() {
       ].join(' ')}
     >
       <header className="shrink-0 border-b border-line-weak">
-        <div className="mx-auto flex h-[64px] w-full max-w-[1120px] items-center gap-2.5 px-6">
+        <div className="flex h-[64px] w-full items-center gap-2.5 px-6">
           <h2 className="text-lead font-medium">设置</h2>
           {activeSection && (
             <>
@@ -178,8 +178,8 @@ export default function SettingsPage() {
 
       {/* 左右两栏**作为一个整体居中**（1120）。以前左栏贴着屏幕左边、内容在剩余空间里居中，
           两者之间空出两百多像素，看起来像两块不相干的东西。 */}
-      <div className="flex min-h-0 flex-1 justify-center">
-        <div className="flex min-h-0 w-full max-w-[1120px] px-6 max-[640px]:px-0">
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 w-full px-6 max-[640px]:px-0">
           {/* 分节导航：窄屏横向 tab，桌面左栏。分组标签只在桌面显示。 */}
           {/* 分节导航：纯文字列表（参考样式），窄屏横向 tab，桌面左栏。 */}
           <nav className="flex shrink-0 items-center gap-1 overflow-x-auto px-0 py-2 max-[700px]:px-4 min-[701px]:w-[188px] min-[701px]:flex-col min-[701px]:items-stretch min-[701px]:gap-0.5 min-[701px]:overflow-visible min-[701px]:pt-7 min-[701px]:pr-6">
@@ -208,7 +208,7 @@ export default function SettingsPage() {
           </nav>
 
           <div className="min-h-0 flex-1 overflow-auto px-9 py-7 max-[1024px]:px-6 max-[640px]:px-4 min-[701px]:border-l min-[701px]:border-line-weak">
-            <div className="w-full max-w-[820px]">
+            <div className="w-full">
               {activeSection && (
                 <div className="mb-7">
                   <h1 className="text-2xl leading-9 font-semibold tracking-[-.3px]">{activeSection.title}</h1>
