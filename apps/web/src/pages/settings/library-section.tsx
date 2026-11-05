@@ -239,8 +239,8 @@ export function LibrarySection() {
 
       <Panel title="扫描">
         <Row
-          label="把曲库根下的音频文件入库"
-          hint="扫描是重操作，并发触发会被 409 拒绝。只读文件、不改内容；新歌一律进「待刮削」。"
+          label="立即扫描一次"
+          hint="只读文件、不改内容；新歌一律进「待刮削」。并发触发会被 409 拒绝。"
         >
           <button
             onClick={startScan}
@@ -315,8 +315,8 @@ function AutoScanPanel() {
   return (
     <div className="mt-4 border-t border-line pt-4">
       <Row
-        label="定时把曲库根下的音频文件入库"
-        hint="不做文件监听：到点自己扫一遍磁盘现状。扫描期间若已有扫描在跑，这一拍会跳过。"
+        label="定时扫描"
+        hint="不做文件监听：到点自己扫一遍磁盘现状。已有扫描在跑时这一拍会跳过。"
       >
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
           {presets.map((preset) => {
@@ -330,8 +330,8 @@ function AutoScanPanel() {
                 className={[
                   'h-[30px] rounded-full px-3 text-xs transition-colors disabled:cursor-default',
                   active
-                    ? 'bg-accent font-medium text-white'
-                    : 'bg-surface text-nav hover:bg-surface-hover',
+                    ? 'bg-surface-press font-medium text-ink'
+                    : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
                 ].join(' ')}
               >
                 {preset.label}
@@ -343,31 +343,29 @@ function AutoScanPanel() {
 
       {err && <p className="mt-3 text-xs text-accent">{err}</p>}
 
-      <div className="mt-3 space-y-1.5 text-xs text-ink-3">
-        <div>
-          当前间隔：
-          <span className="text-ink">{on ? `${data.interval_minutes} 分钟` : '已关闭'}</span>
+      {/* 状态用两列 dl：标签定宽，值左对齐 —— 以前是「当前间隔：… / 上一次自动扫描：…」
+          挨着排，读起来像一段话，而且「上一次自动扫描」那行的冒号后面可能直接换行。 */}
+      <dl className="mt-3 grid grid-cols-[40px_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs leading-5">
+        <dt className="text-ink-4">间隔</dt>
+        <dd className="text-ink-2">
+          {on ? `${data.interval_minutes} 分钟` : '已关闭'}
           {on && data.next_run_at !== null && (
-            <span className="ml-2">
-              下一次 {fmtTime(data.next_run_at)}
-            </span>
+            <span className="text-ink-4"> · 下一次 {fmtTime(data.next_run_at)}</span>
           )}
-        </div>
-        <div>
-          上一次自动扫描：
+        </dd>
+        <dt className="text-ink-4">上次</dt>
+        <dd className={data.last_ok || data.last_finished_at === null ? 'text-ink-2' : 'text-accent'}>
           {data.last_finished_at === null ? (
             <span className="text-ink-4">还没跑过</span>
           ) : (
             <>
-              <span className="text-ink">{fmtTime(data.last_finished_at)}</span>
-              <span className={data.last_ok ? 'text-ink-2' : 'text-accent'}>
-                {data.last_ok ? ' · 成功' : ' · 失败'}
-              </span>
+              {fmtTime(data.last_finished_at)}
+              <span className="text-ink-4">{data.last_ok ? ' · 成功' : ' · 失败'}</span>
+              {data.last_message && <div className="mt-0.5 text-ink-4">{data.last_message}</div>}
             </>
           )}
-        </div>
-        {data.last_message && <div className="text-ink-4">{data.last_message}</div>}
-      </div>
+        </dd>
+      </dl>
     </div>
   );
 }

@@ -42,6 +42,8 @@ interface SettingsSection {
   title: string;
   /** 内容区一行说明：这一节能做什么。 */
   desc: string;
+  /** 左栏图标（16×16 描边路径，和主侧栏同一套画法）。 */
+  icon: string;
   /** 仅管理员可见（普通用户点进去只会看到 403 文案，干脆不给这一项）。 */
   adminOnly?: boolean;
   /** 左栏角标：从 lib/stats 取哪个数字。 */
@@ -51,6 +53,7 @@ interface SettingsSection {
 const SECTIONS: SettingsSection[] = [
   {
     id: 'library',
+    icon: 'M8 2.4 14.2 5.8 8 9.2 1.8 5.8z M2.6 9.6 8 12.5l5.4-2.9',
     label: '音乐库',
     group: '管理',
     title: '音乐库',
@@ -59,6 +62,7 @@ const SECTIONS: SettingsSection[] = [
   },
   {
     id: 'scrape',
+    icon: 'M3 13 9.5 6.5 M9.5 6.5 12 4l2 2-2.5 2.5 M5 3l.7 1.6L7.3 5.3 5.7 6 5 7.6 4.3 6 2.7 5.3 4.3 4.6z',
     label: '刮削',
     group: '管理',
     title: '刮削',
@@ -68,6 +72,7 @@ const SECTIONS: SettingsSection[] = [
   },
   {
     id: 'requests',
+    icon: 'M3 12.5V4.5A1.5 1.5 0 0 1 4.5 3h7A1.5 1.5 0 0 1 13 4.5v6A1.5 1.5 0 0 1 11.5 12H6z',
     label: '点歌请求',
     group: '管理',
     title: '点歌请求',
@@ -75,6 +80,7 @@ const SECTIONS: SettingsSection[] = [
   },
   {
     id: 'reports',
+    icon: 'M4 2.5v11 M4 3.2h7.5l-1.6 2.4 1.6 2.4H4',
     label: '问题标记',
     group: '管理',
     title: '问题标记',
@@ -84,6 +90,7 @@ const SECTIONS: SettingsSection[] = [
   },
   {
     id: 'users',
+    icon: 'M6 8.2a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6z M1.8 13.2a4.2 4.2 0 0 1 8.4 0 M11.4 4.2a2 2 0 0 1 0 3.9 M12 13.2c0-1.6-.5-2.9-1.4-3.8',
     label: '用户管理',
     group: '管理',
     title: '用户管理',
@@ -92,6 +99,7 @@ const SECTIONS: SettingsSection[] = [
   },
   {
     id: 'stats',
+    icon: 'M2.5 13.5V9 M6.2 13.5V4.5 M9.8 13.5V7 M13.5 13.5V2.8',
     label: '统计',
     group: '我的',
     title: '播放统计',
@@ -149,85 +157,105 @@ export default function SettingsPage() {
         closing ? 'anim-overlay-out' : 'anim-overlay-in',
       ].join(' ')}
     >
-      <header className="flex h-[64px] shrink-0 items-center gap-2 border-b border-line-weak px-5">
-        <h2 className="text-lead font-medium">设置</h2>
-        {activeSection && (
-          <span className="text-cap text-ink-4">/ {activeSection.label}</span>
-        )}
-        <span className="flex-1" />
-        <button
-          type="button"
-          onClick={close}
-          title="关闭"
-          aria-label="关闭设置"
-          className="flex size-8 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
-        >
-          <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
-            <path d="M4 4l8 8M12 4l-8 8" />
-          </svg>
-        </button>
+      <header className="shrink-0 border-b border-line-weak">
+        <div className="mx-auto flex h-[64px] w-full max-w-[1120px] items-center gap-2.5 px-6">
+          <h2 className="text-lead font-medium">设置</h2>
+          {activeSection && (
+            <>
+              <span className="text-cap text-ink-4">/</span>
+              <span className="text-cap text-ink-3">{activeSection.label}</span>
+            </>
+          )}
+          <span className="flex-1" />
+          <button
+            type="button"
+            onClick={close}
+            title="关闭"
+            aria-label="关闭设置"
+            className="flex size-8 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+          >
+            <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
+              <path d="M4 4l8 8M12 4l-8 8" />
+            </svg>
+          </button>
+        </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col min-[701px]:flex-row">
-        {/* 分节导航：窄屏横向 tab，桌面左栏。分组标签只在桌面显示。 */}
-        <nav className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-line-weak p-2 min-[701px]:w-[212px] min-[701px]:flex-col min-[701px]:items-stretch min-[701px]:border-r min-[701px]:border-b-0 min-[701px]:px-3 min-[701px]:py-4">
-          {groups.map((g) => (
-            <div key={g.name} className="flex shrink-0 items-center gap-1 min-[701px]:mb-1 min-[701px]:flex-col min-[701px]:items-stretch">
-              {g.items.length > 0 && (
-                <div className="hidden px-2 pb-1 text-micro tracking-[.2em] text-ink-4 uppercase min-[701px]:block">
-                  {g.name}
+      {/* 左右两栏**作为一个整体居中**（1120）。以前左栏贴着屏幕左边、内容在剩余空间里居中，
+          两者之间空出两百多像素，看起来像两块不相干的东西。 */}
+      <div className="flex min-h-0 flex-1 justify-center">
+        <div className="flex min-h-0 w-full max-w-[1120px] px-6 max-[640px]:px-0">
+          {/* 分节导航：窄屏横向 tab，桌面左栏。分组标签只在桌面显示。 */}
+          <nav className="flex shrink-0 items-center gap-1 overflow-x-auto px-0 py-2 max-[700px]:px-3 min-[701px]:w-[196px] min-[701px]:flex-col min-[701px]:items-stretch min-[701px]:overflow-visible min-[701px]:pt-5 min-[701px]:pr-4">
+            {groups.map((g) => (
+              <div
+                key={g.name}
+                className="flex shrink-0 items-center gap-1 min-[701px]:mb-4 min-[701px]:flex-col min-[701px]:items-stretch min-[701px]:gap-0.5"
+              >
+                {g.items.length > 0 && (
+                  <div className="hidden px-2.5 pb-1 text-micro tracking-[.2em] text-ink-4 uppercase min-[701px]:block">
+                    {g.name}
+                  </div>
+                )}
+                {g.items.map((s) => {
+                  const badge = badgeOf(s);
+                  const on = active === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setSection(s.id)}
+                      className={[
+                        "group flex shrink-0 items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-nav whitespace-nowrap transition-colors min-[701px]:w-full",
+                        on ? "bg-surface text-ink" : "text-ink-3 hover:bg-surface-hover hover:text-ink",
+                      ].join(" ")}
+                    >
+                      <svg
+                        viewBox="0 0 16 16"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth={1.5}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        className={["ico-sm shrink-0 transition-colors", on ? "text-accent" : "text-ink-4"].join(" ")}
+                      >
+                        <path d={s.icon} />
+                      </svg>
+                      <span className="min-w-0 flex-1 truncate">{s.label}</span>
+                      {badge != null && badge > 0 && (
+                        <span className="shrink-0 rounded-full bg-accent-soft px-1.5 text-micro text-accent tabular-nums">
+                          {badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </nav>
+
+          <div className="min-h-0 flex-1 overflow-auto px-7 py-6 max-[1024px]:px-5 max-[640px]:px-4 min-[701px]:border-l min-[701px]:border-line-weak">
+            <div className="w-full max-w-[720px]">
+              {activeSection && (
+                <div className="mb-6">
+                  <h1 className="text-xl leading-8 font-semibold tracking-[-.2px]">{activeSection.title}</h1>
+                  <p className="mt-1 text-nav text-ink-3">{activeSection.desc}</p>
                 </div>
               )}
-              {g.items.map((s) => {
-                const badge = badgeOf(s);
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setSection(s.id)}
-                    className={[
-                      'flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-left text-nav whitespace-nowrap transition-colors',
-                      active === s.id
-                        ? 'bg-surface text-ink'
-                        : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
-                    ].join(' ')}
-                  >
-                    <span>{s.label}</span>
-                    {badge != null && badge > 0 && (
-                      <span className="rounded-full bg-accent-soft px-1.5 text-micro text-accent tabular-nums">
-                        {badge}
-                      </span>
-                    )}
-                  </button>
-                );
-              })}
+
+              {active === "library" && <LibrarySection />}
+              {active === "scrape" && (
+                <>
+                  {/* 顺序 = 实际流程：先定「抓什么」（插件），再定「结果落哪」（写入 / 批量） */}
+                  <PluginsSection />
+                  <ScrapeSection />
+                </>
+              )}
+              {active === "requests" && <RequestsSection />}
+              {active === "reports" && <ReportsSection />}
+              {active === "users" && <UsersSection />}
+              {active === "stats" && <StatsSection />}
             </div>
-          ))}
-        </nav>
-
-        <div className="min-h-0 flex-1 overflow-auto px-6 py-5 max-[1024px]:px-5 max-[640px]:px-3.5">
-          <div className="mx-auto w-full max-w-[820px]">
-            {activeSection && (
-              <div className="mb-5">
-                <h1 className="text-xl leading-8 font-semibold tracking-[-.2px]">
-                  {activeSection.title}
-                </h1>
-                <p className="mt-1 text-nav text-ink-3">{activeSection.desc}</p>
-              </div>
-            )}
-
-            {active === 'library' && <LibrarySection />}
-            {active === 'scrape' && (
-              <>
-                {/* 顺序 = 实际流程：先定「抓什么」（插件），再定「结果落哪」（写入 / 批量） */}
-                <PluginsSection />
-                <ScrapeSection />
-              </>
-            )}
-            {active === 'requests' && <RequestsSection />}
-            {active === 'reports' && <ReportsSection />}
-            {active === 'users' && <UsersSection />}
-            {active === 'stats' && <StatsSection />}
           </div>
         </div>
       </div>
