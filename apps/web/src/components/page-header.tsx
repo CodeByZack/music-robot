@@ -52,7 +52,7 @@ export function PageHeader({
 export function SectionHeader({ title, action }: { title: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-3 flex items-baseline gap-3">
-      <h2 className="text-base leading-6 font-medium">{title}</h2>
+      <h2 className="text-section leading-7 font-medium">{title}</h2>
       <span className="flex-1" />
       {action}
     </div>

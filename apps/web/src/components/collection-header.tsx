@@ -53,7 +53,14 @@ export function CollectionHeader({
   return (
     <>
       {backTo && <BackLink fallback={backTo} />}
-      <div className="flex flex-wrap items-start gap-6 pt-2 pb-7 max-[760px]:gap-4">
+      {/* 有「返回」时它占一行，封面自然下移；没有时用 pt-4，让封面顶部和列表页的
+          页面标题顶部对齐（84px）—— 否则收藏页会比其它页高 8px，切页时会「跳一下」。 */}
+      <div
+        className={[
+          'flex flex-wrap items-start gap-6 pb-7 max-[760px]:gap-4',
+          backTo ? 'pt-2' : 'pt-4',
+        ].join(' ')}
+      >
       <div className="relative shrink-0">
         {coverId !== undefined ? (
           coverId ? (
@@ -80,7 +87,7 @@ export function CollectionHeader({
       </div>
 
       <div className="min-w-0 flex-1 pb-1">
-        <h1 className="text-[32px] leading-[1.15] font-semibold tracking-[-.5px] max-[900px]:text-2xl max-[640px]:text-xl">
+        <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">
           {title}
         </h1>
         {subtitle && <div className="mt-1.5 text-nav text-ink-2">{subtitle}</div>}

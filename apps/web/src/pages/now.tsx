@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router';
 import type { PlayMode, Song } from '@music-robot/core';
 import Cover from '@/components/cover.tsx';
 import { api } from '@/lib/client.ts';
@@ -233,7 +234,9 @@ export default function NowPage() {
         closing ? 'anim-overlay-out' : 'anim-overlay-in',
       ].join(' ')}
     >
-      {/* 氛围背景：真封面的模糊取色。没封面时退回手挑的紫兜底。 */}
+      {/* 氛围背景：真封面的模糊取色。没有封面时用**强调色**的暖光兜底 ——
+          以前这里是紫 + 洋红 + 橙三团，那是 2026-11 换配色之前的紫色底时代留下的，
+          整个应用现在都是中性石墨，只剩这一页还是紫的。 */}
       {songId ? (
         <img
           src={api.library.coverUrl(songId)}
@@ -242,12 +245,12 @@ export default function NowPage() {
           className="pointer-events-none absolute inset-0 size-full scale-125 object-cover opacity-25 blur-[70px] brightness-[.85] saturate-150"
         />
       ) : (
-        <div className="pointer-events-none absolute -inset-[120px] bg-[radial-gradient(60%_55%_at_26%_34%,#7b4bd0_0%,transparent_62%),radial-gradient(50%_50%_at_62%_18%,#c934e1_0%,transparent_60%),radial-gradient(45%_45%_at_40%_70%,#ef6b3c_0%,transparent_62%)] opacity-50 blur-[110px] saturate-150" />
+        <div className="pointer-events-none absolute -inset-[120px] bg-[radial-gradient(60%_55%_at_28%_32%,var(--color-accent)_0%,transparent_62%),radial-gradient(50%_50%_at_64%_18%,#6b3f22_0%,transparent_60%)] opacity-40 blur-[110px] saturate-125" />
       )}
       {/* 压暗蒙层。**必须够重** —— 浅色封面（这张就是白底插画）不压暗的话整页会泛米白，
           跟 design.md 的「近黑底 + 彩色只用在 logo/主操作/进度条」直接冲突，
           白字也会读不清。 */}
-      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_bottom,rgba(20,18,27,.72)_0%,#14121b_70%)]" />
+      <div className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_bottom,rgba(9,9,11,.72)_0%,var(--color-canvas)_70%)]" />
 
       {/* 顶栏：左上 ⌄ 收起、右上 ✕ 关闭 —— 两个都只是「离开播放页」 */}
       <header className="relative z-10 flex h-[58px] shrink-0 items-center px-4">
@@ -265,8 +268,18 @@ export default function NowPage() {
       </header>
 
       {!p.song ? (
-        <div className="relative z-10 grid flex-1 place-items-center text-nav text-ink-3">
-          还没有在放的歌。去音乐库点一首。
+        <div className="relative z-10 grid flex-1 place-items-center px-6">
+          <div className="text-center">
+            <p className="text-section text-ink-2">还没有在放的歌</p>
+            <p className="mt-1.5 text-nav text-ink-3">去音乐库随便点一首，这里会显示封面和歌词。</p>
+            <Link
+              to="/library"
+              onClick={back}
+              className="mt-5 inline-flex h-9 items-center rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:bg-accent-hover"
+            >
+              去音乐库
+            </Link>
+          </div>
         </div>
       ) : (
         /* 滚动容器自己不居中：交给内层 m-auto。直接给滚动容器 items-center 时，
@@ -390,7 +403,7 @@ export default function NowPage() {
                     key={i}
                     ref={i === activeLine ? activeRef : undefined}
                     className={[
-                      'mb-1 text-lead leading-[30px] transition-colors',
+                      'mb-1 text-section leading-[34px] transition-colors',
                       i === activeLine ? 'text-ink' : 'text-ink-4',
                     ].join(' ')}
                   >

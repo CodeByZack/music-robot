@@ -91,7 +91,7 @@ export default function AlbumPage() {
               type="button"
               onClick={() => player.playList(songs, 0)}
               disabled={songs.length === 0}
-              className="flex h-10 items-center gap-2 rounded-full bg-accent px-5 text-nav font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-40"
+              className="flex h-9 items-center gap-2 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:bg-accent-hover disabled:opacity-40"
             >
               <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
                 <path d="M5 3.5v9L13 8z" />
@@ -102,7 +102,7 @@ export default function AlbumPage() {
               type="button"
               onClick={shuffle}
               disabled={songs.length === 0}
-              className="flex h-10 items-center gap-2 rounded-full bg-surface px-5 text-nav text-ink-2 transition-colors hover:bg-surface-hover disabled:opacity-40"
+              className="flex h-9 items-center gap-2 rounded-full bg-surface px-4 text-nav text-ink-2 transition-colors hover:bg-surface-hover disabled:opacity-40"
             >
               <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
                 <path d="M2 5h2.5l7 6H14" />

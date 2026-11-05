@@ -98,7 +98,7 @@ export function RequestsSection() {
             <button
               type="button"
               onClick={() => setComposing(true)}
-              className="h-[34px] shrink-0 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110"
+              className="h-9 shrink-0 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110"
             >
               点一首
             </button>

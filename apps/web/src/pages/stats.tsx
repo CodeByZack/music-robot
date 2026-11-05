@@ -43,7 +43,7 @@ export function StatsSection() {
 
   return (
     <>
-      <div className="flex flex-wrap items-end gap-4 pt-2.5 pb-5">
+      <div className="flex flex-wrap items-end gap-4 pt-4 pb-5">
         <div className="min-w-0">
           <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">
             播放统计
@@ -137,12 +137,12 @@ function Tile({
 }) {
   return (
     <div className="rounded-xl bg-surface px-4 py-3.5">
-      <div className="text-micro tracking-[.24em] text-ink-4 uppercase">{label}</div>
+      <div className="text-cap text-ink-4">{label}</div>
       <div className="mt-1.5 flex items-baseline gap-1">
         <b className="text-2xl leading-8 font-semibold tabular-nums">{value}</b>
         {unit && <span className="text-cap text-ink-3">{unit}</span>}
       </div>
-      {hint && <div className="mt-0.5 text-micro text-ink-4">{hint}</div>}
+      {hint && <div className="mt-0.5 text-cap text-ink-4">{hint}</div>}
     </div>
   );
 }

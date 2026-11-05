@@ -39,7 +39,7 @@ export default function HomePage() {
 
   return (
     <Page>
-      <div className="pt-5 pb-6">
+      <div className="pt-4 pb-5">
         <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">
           {user ? `${user.username}，晚上好` : '晚上好'}
         </h1>
@@ -81,7 +81,7 @@ export default function HomePage() {
             <button
               type="button"
               onClick={() => player.playList([last], 0)}
-              className="flex h-10 shrink-0 items-center gap-2 rounded-full bg-accent px-5 text-nav font-medium text-white transition-colors hover:bg-accent-hover"
+              className="flex h-9 shrink-0 items-center gap-2 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:bg-accent-hover"
             >
               <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
                 <path d="M5 3.5v9L13 8z" />

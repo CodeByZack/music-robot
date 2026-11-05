@@ -160,7 +160,7 @@ function RootsPanel({ stats, onChanged }: { stats: LibraryStats; onChanged: () =
           type="button"
           onClick={() => save([...paths, extra.trim()])}
           disabled={busy || extra.trim() === ''}
-          className="h-[34px] shrink-0 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+          className="h-9 shrink-0 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
         >
           添加
         </button>
@@ -245,7 +245,7 @@ export function LibrarySection() {
           <button
             onClick={startScan}
             disabled={scanJob?.status === 'running'}
-            className="h-[34px] rounded-full bg-surface px-3.5 text-nav transition-colors hover:bg-surface-hover disabled:opacity-40"
+            className="h-9 rounded-full bg-surface px-3.5 text-nav transition-colors hover:bg-surface-hover disabled:opacity-40"
           >
             {scanJob?.status === 'running' ? '扫描中…' : '开始扫描'}
           </button>

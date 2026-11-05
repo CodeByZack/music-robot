@@ -192,7 +192,7 @@ export default function SettingsPage() {
                   type="button"
                   onClick={() => setSection(s.id)}
                   className={[
-                    "flex shrink-0 items-center gap-2 rounded-lg px-3 py-2.5 text-left text-lead whitespace-nowrap transition-colors min-[701px]:w-full",
+                    "flex shrink-0 items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm whitespace-nowrap transition-colors min-[701px]:w-full",
                     on ? "bg-surface font-medium text-ink" : "text-ink-3 hover:bg-surface-hover hover:text-ink",
                   ].join(" ")}
                 >
@@ -211,7 +211,7 @@ export default function SettingsPage() {
             <div className="w-full">
               {activeSection && (
                 <div className="mb-7">
-                  <h1 className="text-2xl leading-9 font-semibold tracking-[-.3px]">{activeSection.title}</h1>
+                  <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px]">{activeSection.title}</h1>
                   <p className="mt-1.5 text-nav leading-6 text-ink-4">{activeSection.desc}</p>
                 </div>
               )}

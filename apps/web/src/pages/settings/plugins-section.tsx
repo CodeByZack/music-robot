@@ -110,7 +110,7 @@ function DirPanel({
           onClick={onReload}
           disabled={busy}
           title="重新扫描插件目录（新丢进去的插件不用重启服务就能生效）"
-          className="h-[34px] shrink-0 rounded-full bg-surface px-3.5 text-nav transition-colors hover:bg-surface-hover disabled:opacity-40"
+          className="h-9 shrink-0 rounded-full bg-surface px-3.5 text-nav transition-colors hover:bg-surface-hover disabled:opacity-40"
         >
           {busy ? '重新加载中…' : '重新加载'}
         </button>
