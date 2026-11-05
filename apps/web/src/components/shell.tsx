@@ -163,7 +163,7 @@ function UserMenu({ rail = false }: { rail?: boolean }) {
       triggerClass={
         rail
           ? 'flex w-full justify-center rounded-md py-2 text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink'
-          : 'flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left transition-colors hover:bg-surface-hover'
+          : 'flex w-full items-center gap-2.5 rounded-lg bg-surface px-2.5 py-2 text-left transition-colors hover:bg-surface-hover'
       }
       header={
         <div className="flex items-center gap-3">
@@ -479,43 +479,89 @@ function SideFooter({
   /** 抽屉里用：点任何一项都顺手把抽屉关掉。 */
   onNavigate?: () => void;
 }) {
-  return (
-    <div className="mt-2 border-t border-line-weak pt-2">
-      <ScrapeIndicator rail={rail} />
+  const gear = (
+    <svg
+      className="ico-sm shrink-0"
+      viewBox="0 0 16 16"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.4}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      <path d="M6.9 1.9h2.2l.3 1.5c.4.15.8.35 1.15.6l1.4-.7 1.1 1.9-1.2 1c.05.25.08.5.08.75s-.03.5-.08.75l1.2 1-1.1 1.9-1.4-.7c-.35.25-.75.45-1.15.6l-.3 1.5H6.9l-.3-1.5a4.6 4.6 0 0 1-1.15-.6l-1.4.7-1.1-1.9 1.2-1a4.7 4.7 0 0 1 0-1.5l-1.2-1 1.1-1.9 1.4.7c.35-.25.75-.45 1.15-.6z" />
+      <circle cx="8" cy="8" r="1.8" />
+    </svg>
+  );
 
-      <Link
-        to="/settings"
-        onClick={onNavigate}
-        title="设置"
-        className={[
-          'flex items-center rounded-md py-2 text-nav text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink',
-          rail ? 'justify-center' : 'gap-2.5 px-3',
-        ].join(' ')}
-      >
-        <svg className="ico-sm shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
-          <path d="M6.9 1.9h2.2l.3 1.5c.4.15.8.35 1.15.6l1.4-.7 1.1 1.9-1.2 1c.05.25.08.5.08.75s-.03.5-.08.75l1.2 1-1.1 1.9-1.4-.7c-.35.25-.75.45-1.15.6l-.3 1.5H6.9l-.3-1.5a4.6 4.6 0 0 1-1.15-.6l-1.4.7-1.1-1.9 1.2-1a4.7 4.7 0 0 1 0-1.5l-1.2-1 1.1-1.9 1.4.7c.35-.25.75-.45 1.15-.6z" />
-          <circle cx="8" cy="8" r="1.8" />
-        </svg>
-        {!rail && <span>设置</span>}
-      </Link>
-
-      <UserMenu rail={rail} />
-
-      {showToggle && (
-        <button
-          type="button"
-          onClick={onToggle}
-          title={rail ? '展开侧边栏' : '收起侧边栏'}
-          aria-label={rail ? '展开侧边栏' : '收起侧边栏'}
-          className={[
-            'flex w-full items-center rounded-md py-2 text-nav text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink',
-            rail ? 'justify-center' : 'gap-2.5 px-3',
-          ].join(' ')}
+  /**
+   * 折叠态只用图标，竖着排 —— 图标之间再怎么挤也不会像「三行文字叠在一起」。
+   */
+  if (rail) {
+    return (
+      <div className="mt-2 flex flex-col items-center gap-1 border-t border-line-weak pt-2">
+        <ScrapeIndicator rail />
+        <Link
+          to="/settings"
+          onClick={onNavigate}
+          title="设置"
+          className="flex size-9 items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink"
         >
-          <Icon d={rail ? 'M6 3.5 11 8l-5 4.5' : 'M10 3.5 5 8l5 4.5'} size="sm" />
-          {!rail && <span>收起侧栏</span>}
-        </button>
-      )}
+          {gear}
+        </Link>
+        <UserMenu rail />
+        {showToggle && (
+          <button
+            type="button"
+            onClick={onToggle}
+            title="展开侧边栏"
+            aria-label="展开侧边栏"
+            className="flex size-9 items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink"
+          >
+            <Icon d="M6 3.5 11 8l-5 4.5" size="sm" />
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mt-2 border-t border-line-weak pt-3">
+      <ScrapeIndicator rail={false} />
+
+      {/*
+       * 展开态只有**两行**：
+       *   ① 设置 + 收起（收起缩成右侧一颗 32px 图标钮 —— 它是窗口控件，不配占一整行）
+       *   ② 账号块（独立底色的一块，跟上面的行拉开）
+       * 之前是三行等重的文字竖着叠，用户说「挤成这样好看嘛」—— 问题不是间距小，
+       * 是三样不同性质的东西被排成了一模一样的三行。
+       */}
+      <div className="flex items-center gap-1">
+        <Link
+          to="/settings"
+          onClick={onNavigate}
+          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-3 py-2 text-nav text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink"
+        >
+          {gear}
+          <span>设置</span>
+        </Link>
+        {showToggle && (
+          <button
+            type="button"
+            onClick={onToggle}
+            title="收起侧边栏"
+            aria-label="收起侧边栏"
+            className="flex size-8 shrink-0 items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink"
+          >
+            <Icon d="M10 3.5 5 8l5 4.5" size="sm" />
+          </button>
+        )}
+      </div>
+
+      <div className="mt-2.5">
+        <UserMenu />
+      </div>
     </div>
   );
 }
