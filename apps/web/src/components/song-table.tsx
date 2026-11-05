@@ -384,7 +384,10 @@ export default function SongTable({
                 "border-b border-line-weak",
                 // 斑马纹极淡：只为「横着读一行不串行」，不该被看见
                 i % 2 === 1 ? "bg-white/[.015]" : "",
-                playingId === s.id ? "bg-accent-soft" : "",
+                // 正在播放：左边一条 2px 的强调色竖线。用**行上的 inset 阴影**画，不占一格 ——
+                // 以前这里多渲染了一个 <td>，于是正在播放的那一行整行右移一列（标题跑到歌手列）。
+                // 阴影不参与表格布局，窄屏把序号列藏掉时也还在。
+                playingId === s.id ? "bg-accent-soft shadow-[inset_2px_0_0_var(--color-accent)]" : "",
                 drag && drag.over === i && drag.from !== i
                   ? drag.from > i
                     ? "shadow-[inset_0_2px_0_var(--color-accent)]"
@@ -393,13 +396,6 @@ export default function SongTable({
                 drag && drag.from === i ? "opacity-40" : "",
               ].join(" ")}
             >
-              {/* 正在播放：左边一条 2px 的强调色竖线（参考图里也是这个做法，比整行变色更安静） */}
-              {playingId === s.id && (
-                <td className="pointer-events-none relative w-0 p-0">
-                  <span className="absolute inset-y-0 left-0 w-[2px] bg-accent" />
-                </td>
-              )}
-
               {showIndex && (
                 <td className="px-3 text-xs text-ink-4 tabular-nums max-[640px]:hidden">
                   {playingId === s.id ? (
