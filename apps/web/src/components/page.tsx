@@ -12,10 +12,10 @@ import type { ReactNode } from 'react';
  *
  * \`pb-32\` 是给悬浮播放条留的位置（它 \`absolute\` 浮在内容上，不占布局）。
  */
-export function Page({ children }: { children: ReactNode }) {
+export function Page({ children, narrow = false }: { children: ReactNode; /** 窄一点（1200）：首页这种「横滚区块」在大宽度下会被拉得很散。 */ narrow?: boolean }) {
   return (
     <div className="min-h-0 flex-1 overflow-auto px-6 pt-1 pb-32 max-[1024px]:px-5 max-[640px]:px-3.5">
-      <div className="mx-auto w-full max-w-[1440px]">{children}</div>
+      <div className={narrow ? "mx-auto w-full max-w-[1200px]" : "mx-auto w-full max-w-[1440px]"}>{children}</div>
     </div>
   );
 }

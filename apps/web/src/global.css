@@ -168,6 +168,23 @@
     font-family: var(--font-sans);
   }
 
+  /* 焦点样式：鼠标点击不出环（Chrome 那个蓝色方框在深色底上很跳），
+     键盘 Tab 才出 —— 可访问性不能丢，所以是 focus-visible 而不是 outline:none。 */
+  button:focus,
+  a:focus,
+  [role="switch"]:focus {
+    outline: none;
+  }
+  button:focus-visible,
+  a:focus-visible,
+  [role="switch"]:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
   html,
   body,
   #root {
@@ -306,6 +323,16 @@
     .anim-page {
       animation: none;
     }
+  }
+
+  /* 横向滚动区不要滚动条：卡片行里那条灰白横条比内容本身还显眼（用户 2026-11-05 反馈）。
+     滚动能力保留（滚轮 / 触控板 / 拖拽都能滚），另配左右箭头做可见的提示。 */
+  .no-scrollbar {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
   }
 
   /* 图标尺寸。SVG 上写这类 class 代替 `width="17" height="17"`，

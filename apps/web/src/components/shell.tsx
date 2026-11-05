@@ -364,6 +364,20 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
 
       <SearchBox />
       <span className="flex-1" />
+
+      {/* 设置直达。以前只能「点头像 → 点设置」两步（用户 2026-11-05 反馈）。
+          头像菜单里仍然留着那一项 —— 有人习惯从那儿找，两条路不冲突。 */}
+      <Link
+        to="/settings"
+        title="设置"
+        aria-label="设置"
+        className="flex size-9 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+      >
+        <svg className="ico-md" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
+          <path d="M6.9 1.9h2.2l.3 1.5c.4.15.8.35 1.15.6l1.4-.7 1.1 1.9-1.2 1c.05.25.08.5.08.75s-.03.5-.08.75l1.2 1-1.1 1.9-1.4-.7c-.35.25-.75.45-1.15.6l-.3 1.5H6.9l-.3-1.5a4.6 4.6 0 0 1-1.15-.6l-1.4.7-1.1-1.9 1.2-1a4.7 4.7 0 0 1 0-1.5l-1.2-1 1.1-1.9 1.4.7c.35-.25.75-.45 1.15-.6z" />
+          <circle cx="8" cy="8" r="1.8" />
+        </svg>
+      </Link>
       <UserMenu />
     </header>
   );
