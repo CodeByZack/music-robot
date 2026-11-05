@@ -1,48 +1,49 @@
 import type { ReactNode } from 'react';
 
 /**
- * 设置类页面的两个积木：`Panel`（分块）+ `PanelRow`（块里的一行）。
+ * 设置类页面的两个积木：`Panel`（一节）+ `PanelRow`（节里的一行）。
  *
- * 从 `pages/settings.tsx` 里提出来共用 —— 用户 2026-10-02 要求「点歌请求 / 用户管理
- * 的布局大体和设置页一样」，而「一样」的具体载体就是这两个东西：**一块块面板，
- * 面板里一行行「左边标题 + 说明，右边控件」**。抄三份迟早有一处间距 / 字号漂移，
- * 那正是「看起来不一致」的来源。
+ * ## 2026-11-05 改成「平铺」而不是「卡片」
  *
- * `PanelRow` 的右控件**没有宽度约束** —— 按钮、开关、输入框都往这儿放，
- * 由调用处给宽度（设置页里那些是行内小控件，表单输入框自己带 `w-[…]`）。
- */
-/**
- * 面板标题行右侧的控件（筛选、主操作按钮）。
+ * 参考的样式是：**没有卡片底色**，一节就是一个标题 + 若干行，行与行之间一条极淡的
+ * 分隔线，节与节之间空出明显的一段。以前每节是一个 `bg-white/[.04]` 的圆角块，
+ * 一页里叠三四个盒子，边界和「行」争注意力 —— 而且和页面底色只差 4%，看着反而脏。
  *
- * 有它才好在**不改面板外观**的前提下把「这一块的主操作」放在该在的地方 ——
- * `actions` 不传时标题行的布局与宽度和以前逐像素相同。
+ * 行的版式：**左标题（+说明），右控件，控件右对齐**。说明放在标题下面一行小字，
+ * 不放在右侧列 —— 右侧列留给控件，宽度才稳定。
  */
 export function Panel({
   title,
+  hint,
   actions,
   children,
 }: {
   title: string;
+  /** 节标题下面的一句说明（可选）。 */
+  hint?: ReactNode;
+  /** 标题行右侧（计数、主操作按钮）。 */
   actions?: ReactNode;
   children: ReactNode;
 }) {
   return (
-    <div className="mb-4 rounded-xl bg-white/[.04] p-5">
-      <div className="mb-3 flex items-center gap-3">
-        {/* 分区标题。`docs/design.md` §2.2 给这一档留的是 18–20px。
-            以前用的是「宽字距全大写小标签」那档（11px + 最弱色）—— 那是**分组标签**的
-            用法，拿来当整块面板的标题既太小又太虚（用户 2026-10-16 反馈"怎么看怎么别扭"）。
-            用 `items-center` 而不是 `items-start`：有右侧按钮时标题要在整行里垂直居中。 */}
-        <div className="min-w-0 flex-1 text-section font-medium text-ink">
-          {title}
-        </div>
-        {actions && <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div>}
+    <section className="mb-9 last:mb-0">
+      <div className="mb-2.5 flex items-baseline gap-3">
+        <h2 className="text-section font-semibold text-ink">{title}</h2>
+        <span className="flex-1" />
+        {actions}
       </div>
-      {children}
-    </div>
+      {hint && <p className="mb-3 text-nav leading-6 text-ink-4">{hint}</p>}
+      <div className="border-t border-line-weak">{children}</div>
+    </section>
   );
 }
 
+/**
+ * 一行设置：左标题（+ 说明），右控件。
+ *
+ * 控件**右对齐且宽度稳定**（调用处给固定宽度，比如 `w-[360px]`）——
+ * 参考图里那几个下拉框就是同一个宽度、同一条右边界，扫一眼就能比较。
+ */
 export function PanelRow({
   label,
   hint,
@@ -54,12 +55,12 @@ export function PanelRow({
   children?: ReactNode;
 }) {
   return (
-    <div className="flex items-center gap-3.5 border-b border-line-weak py-3 last:border-b-0">
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-line-weak py-4 last:border-b-0">
       <div className="min-w-0 flex-1">
-        <span className="block text-nav">{label}</span>
-        {hint && <span className="text-xs text-ink-3">{hint}</span>}
+        <span className="block text-lead text-ink">{label}</span>
+        {hint && <span className="mt-0.5 block text-nav leading-6 text-ink-4">{hint}</span>}
       </div>
-      {children}
+      <div className="flex shrink-0 items-center justify-end gap-2">{children}</div>
     </div>
   );
 }

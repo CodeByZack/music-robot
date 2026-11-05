@@ -144,11 +144,6 @@ export default function SettingsPage() {
     return null;
   }
 
-  const groups: { name: SettingsSection['group']; items: SettingsSection[] }[] = [
-    { name: '管理', items: visibleSections.filter((s) => s.group === '管理') },
-    { name: '我的', items: visibleSections.filter((s) => s.group === '我的') },
-  ];
-
   return (
     <div
       data-overlay
@@ -186,60 +181,38 @@ export default function SettingsPage() {
       <div className="flex min-h-0 flex-1 justify-center">
         <div className="flex min-h-0 w-full max-w-[1120px] px-6 max-[640px]:px-0">
           {/* 分节导航：窄屏横向 tab，桌面左栏。分组标签只在桌面显示。 */}
-          <nav className="flex shrink-0 items-center gap-1 overflow-x-auto px-0 py-2 max-[700px]:px-3 min-[701px]:w-[196px] min-[701px]:flex-col min-[701px]:items-stretch min-[701px]:overflow-visible min-[701px]:pt-5 min-[701px]:pr-4">
-            {groups.map((g) => (
-              <div
-                key={g.name}
-                className="flex shrink-0 items-center gap-1 min-[701px]:mb-4 min-[701px]:flex-col min-[701px]:items-stretch min-[701px]:gap-0.5"
-              >
-                {g.items.length > 0 && (
-                  <div className="hidden px-2.5 pb-1 text-micro tracking-[.2em] text-ink-4 uppercase min-[701px]:block">
-                    {g.name}
-                  </div>
-                )}
-                {g.items.map((s) => {
-                  const badge = badgeOf(s);
-                  const on = active === s.id;
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => setSection(s.id)}
-                      className={[
-                        "group flex shrink-0 items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-nav whitespace-nowrap transition-colors min-[701px]:w-full",
-                        on ? "bg-surface text-ink" : "text-ink-3 hover:bg-surface-hover hover:text-ink",
-                      ].join(" ")}
-                    >
-                      <svg
-                        viewBox="0 0 16 16"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth={1.5}
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        className={["ico-sm shrink-0 transition-colors", on ? "text-accent" : "text-ink-4"].join(" ")}
-                      >
-                        <path d={s.icon} />
-                      </svg>
-                      <span className="min-w-0 flex-1 truncate">{s.label}</span>
-                      {badge != null && badge > 0 && (
-                        <span className="shrink-0 rounded-full bg-accent-soft px-1.5 text-micro text-accent tabular-nums">
-                          {badge}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            ))}
+          {/* 分节导航：纯文字列表（参考样式），窄屏横向 tab，桌面左栏。 */}
+          <nav className="flex shrink-0 items-center gap-1 overflow-x-auto px-0 py-2 max-[700px]:px-4 min-[701px]:w-[188px] min-[701px]:flex-col min-[701px]:items-stretch min-[701px]:gap-0.5 min-[701px]:overflow-visible min-[701px]:pt-7 min-[701px]:pr-6">
+            {visibleSections.map((s) => {
+              const badge = badgeOf(s);
+              const on = active === s.id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setSection(s.id)}
+                  className={[
+                    "flex shrink-0 items-center gap-2 rounded-lg px-3 py-2.5 text-left text-lead whitespace-nowrap transition-colors min-[701px]:w-full",
+                    on ? "bg-surface font-medium text-ink" : "text-ink-3 hover:bg-surface-hover hover:text-ink",
+                  ].join(" ")}
+                >
+                  <span className="min-w-0 flex-1 truncate">{s.label}</span>
+                  {badge != null && badge > 0 && (
+                    <span className="shrink-0 rounded-full bg-accent-soft px-1.5 text-micro text-accent tabular-nums">
+                      {badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </nav>
 
-          <div className="min-h-0 flex-1 overflow-auto px-7 py-6 max-[1024px]:px-5 max-[640px]:px-4 min-[701px]:border-l min-[701px]:border-line-weak">
-            <div className="w-full max-w-[720px]">
+          <div className="min-h-0 flex-1 overflow-auto px-9 py-7 max-[1024px]:px-6 max-[640px]:px-4 min-[701px]:border-l min-[701px]:border-line-weak">
+            <div className="w-full max-w-[820px]">
               {activeSection && (
-                <div className="mb-6">
-                  <h1 className="text-xl leading-8 font-semibold tracking-[-.2px]">{activeSection.title}</h1>
-                  <p className="mt-1 text-nav text-ink-3">{activeSection.desc}</p>
+                <div className="mb-7">
+                  <h1 className="text-2xl leading-9 font-semibold tracking-[-.3px]">{activeSection.title}</h1>
+                  <p className="mt-1.5 text-nav leading-6 text-ink-4">{activeSection.desc}</p>
                 </div>
               )}
 

@@ -132,7 +132,7 @@ export function ScrapeSection() {
       )}
       {/* 这个开关**真的有用** —— 后端 POST /api/scrape 支持 write_files。
           以前只能在界面上拦一道，拦不住写入本身。 */}
-      <label className="flex cursor-pointer items-center gap-3">
+      <label className="flex cursor-pointer flex-row-reverse items-center justify-between gap-3 py-1">
         <span
           onClick={() => {
             setWriteFilesPref(!writeFiles);
@@ -178,7 +178,7 @@ export function ScrapeSection() {
       )}
 
       {/* 扫描结束后自动刮削：开关存在 server_settings 里，跟扫描间隔一样是「库里的配置」。 */}
-      <div className="mt-4 flex items-start gap-3">
+      <div className="mt-4 flex flex-row-reverse items-center justify-between gap-3">
         <button
           type="button"
           role="switch"

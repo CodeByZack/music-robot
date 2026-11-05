@@ -318,7 +318,7 @@ function AutoScanPanel() {
         label="定时扫描"
         hint="不做文件监听：到点自己扫一遍磁盘现状。已有扫描在跑时这一拍会跳过。"
       >
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+        <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-surface p-0.5">
           {presets.map((preset) => {
             const active = data.interval_minutes === preset.minutes;
             return (
@@ -328,10 +328,10 @@ function AutoScanPanel() {
                 onClick={() => setMinutes(preset.minutes)}
                 disabled={busy || active}
                 className={[
-                  'h-[30px] rounded-full px-3 text-xs transition-colors disabled:cursor-default',
+                  'h-8 rounded-md px-3 text-nav transition-colors disabled:cursor-default',
                   active
-                    ? 'bg-surface-press font-medium text-ink'
-                    : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+                    ? 'bg-accent font-medium text-white'
+                    : 'text-ink-3 hover:text-ink',
                 ].join(' ')}
               >
                 {preset.label}
