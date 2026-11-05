@@ -25,7 +25,7 @@ export function CollectionHeader({
   round,
   fallbackLabel,
 }: {
-  /** 类型小标签：专辑 / 艺人 / 歌单 / 收藏 */
+  /** 类型小标签：专辑 / 歌手 / 歌单 / 收藏 */
   kind: string;
   title: ReactNode;
   /** 图上压的那一行小字（通常是歌手 / 副标题）。 */

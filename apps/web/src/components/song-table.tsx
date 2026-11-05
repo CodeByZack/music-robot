@@ -238,9 +238,6 @@ export default function SongTable({
   showCover = true,
   showAlbum = true,
   showArtist = true,
-  selected,
-  onToggleRow,
-  onToggleAll,
 }: {
   songs: Song[];
   showIndex?: boolean;
@@ -270,18 +267,11 @@ export default function SongTable({
    * 代价是少了呼吸感 —— 所以默认仍是宽松，让用户自己选（选择记在 localStorage）。
    */
   density?: 'cozy' | 'compact';
-  /**
-   * 批量选择（曲库页用）。传了才渲染勾选列 —— 没有批量动作的页面（专辑详情、搜索）不传，
-   * 免得每张表都多一个「勾了也没用」的复选框。
-   */
-  selected?: Set<number>;
-  onToggleRow?: (id: number) => void;
-  onToggleAll?: () => void;
   /** 标题列前面是否带 32px 缩略封面。曲库表**不带**（参考图是纯文本表格，更密更整齐）。 */
   showCover?: boolean;
   /** 是否显示「专辑」列。专辑详情页里它是重复的，传 false。 */
   showAlbum?: boolean;
-  /** 是否显示「艺人」列。专辑 / 歌单详情里整张都是同一个艺人，传 false。 */
+  /** 是否显示「歌手」列。专辑 / 歌单详情里整张都是同一个歌手，传 false。 */
   showArtist?: boolean;
 }) {
   const player = usePlayer();
@@ -337,23 +327,12 @@ export default function SongTable({
       <table className="w-full min-w-0 border-collapse text-nav max-[900px]:[table-layout:fixed]">
         <thead>
           <tr className="text-cap font-normal text-ink-4">
-            {onToggleRow && (
-              <th className="w-[34px] border-b border-line px-3 pb-2.5 text-left max-[640px]:hidden">
-                <input
-                  type="checkbox"
-                  aria-label="全选"
-                  checked={songs.length > 0 && (selected?.size ?? 0) >= songs.length}
-                  onChange={() => onToggleAll?.()}
-                  className="size-3.5 cursor-pointer accent-[var(--color-accent)]"
-                />
-              </th>
-            )}
             {showIndex && (
               <th className="w-[44px] border-b border-line px-3 pb-2.5 text-left max-[640px]:hidden">#</th>
             )}
             <th className="border-b border-line px-3 pb-2.5 text-left">标题</th>
             {showArtist && (
-              <th className="w-[20%] border-b border-line px-3 pb-2.5 text-left max-[900px]:hidden">艺人</th>
+              <th className="w-[20%] border-b border-line px-3 pb-2.5 text-left max-[900px]:hidden">歌手</th>
             )}
             {showAlbum && (
               <th className="w-[22%] border-b border-line px-3 pb-2.5 text-left max-[1100px]:hidden">专辑</th>
@@ -421,23 +400,6 @@ export default function SongTable({
                 </td>
               )}
 
-              {onToggleRow && (
-                <td className="px-3 max-[640px]:hidden">
-                  <input
-                    type="checkbox"
-                    aria-label="选择这首"
-                    checked={selected?.has(s.id) ?? false}
-                    onChange={() => onToggleRow(s.id)}
-                    onClick={(e) => e.stopPropagation()}
-                    /* 平时隐形：勾选列只在要批量操作时才有意义，常驻白占 22px */
-                    className={[
-                      "size-3.5 cursor-pointer accent-[var(--color-accent)] transition-opacity",
-                      selected?.has(s.id) ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
-                    ].join(" ")}
-                  />
-                </td>
-              )}
-
               {showIndex && (
                 <td className="px-3 text-xs text-ink-4 tabular-nums max-[640px]:hidden">
                   {playingId === s.id ? (
@@ -473,7 +435,7 @@ export default function SongTable({
                     >
                       {s.title ?? "（无标题）"}
                     </span>
-                    {/* 窄屏没有单独的「艺人」列，副行补上，信息不丢 */}
+                    {/* 窄屏没有单独的「歌手」列，副行补上，信息不丢 */}
                     <span className="block overflow-hidden text-xs leading-5 text-ellipsis whitespace-nowrap text-ink-3 min-[901px]:hidden">
                       {s.artists ?? "（未知歌手）"}
                       {isDirtyArtist(s.artists) && (

@@ -1,16 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Page as PageOf, Playlist, Song } from '@music-robot/core';
-import { BrowseTabs } from '@/components/browse-tabs.tsx';
+import type { Page as PageOf, Song } from '@music-robot/core';
 import { EmptyState } from '@/components/empty-state.tsx';
-import { MenuButton } from '@/components/menu.tsx';
 import { Page } from '@/components/page.tsx';
+import { PageHeader } from '@/components/page-header.tsx';
 import { PlayAllBar } from '@/components/play-all.tsx';
 import { ListSkeleton } from '@/components/skeleton.tsx';
 import SongTable from '@/components/song-table.tsx';
-import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
 import { useDensity } from '@/lib/density.ts';
-import { messageOf, useSession } from '@/lib/session.tsx';
 import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
 
 const PAGE_SIZE = 100;
@@ -18,18 +15,20 @@ const PAGE_SIZE = 100;
 const SORTS = [
   { value: '-added_at', label: '最近添加' },
   { value: 'title', label: '标题' },
-  { value: 'artists', label: '艺人' },
+  { value: 'artists', label: '歌手' },
   { value: 'year', label: '年份' },
 ] as const;
 
 /**
- * 音乐库（歌曲视图）。
+ * 音乐库（全部歌曲）。
  *
- * 版式照参考图：顶部一条 **歌曲 / 专辑 / 艺人** 的 tab（右侧是排序与密度），
- * 下面一条操作行（播放全部 / 随机 / 共 N 首 / 筛选），再下面是**纯文本表格**。
+ * 页头只有标题 + 总数 + 排序 / 密度 —— 早先这里有一条 **歌曲 / 专辑 / 歌手** 的 tab，
+ * 但专辑与歌手在侧栏各有一级入口，再在页内放一遍是**同一件事的第二扇门**：
+ * 多一次点击、还让人以为「专辑」是曲库的一个子集。现在只有一条路。
  *
- * 表格**不显示封面**：参考图就是纯文本。实测还有额外好处 —— 库里不少歌没有内嵌封面，
- * 一排渐变色块占着 40px 却不提供任何可比较的信息；去掉之后一屏能多放两行。
+ * 下面是操作行（播放全部 / 随机 / 筛选）与纯文本表格。表格**不显示封面**：
+ * 库里不少歌没有内嵌封面，一排渐变色块占着 40px 却提供不了任何可比较的信息；
+ * 去掉之后一屏能多放两行。
  *
  * ⚠️ 空态文案「曲库还是空的」与「去设置曲库」是 E2E（flow-01）的定位句，别改。
  */
@@ -43,11 +42,6 @@ export default function LibraryPage() {
   const [moreErr, setMoreErr] = useState<string | null>(null);
   const [scrapeStatus, setScrapeStatus] = useState('');
   const [format, setFormat] = useState('');
-  const [selected, setSelected] = useState<Set<number>>(() => new Set());
-  const [batchErr, setBatchErr] = useState<string | null>(null);
-  const toast = useToast();
-  const { user } = useSession();
-  const isAdmin = user?.role === 'admin';
 
   const load = useCallback(
     () =>
@@ -65,13 +59,13 @@ export default function LibraryPage() {
     setPages(1);
     setMore([]);
     setMoreErr(null);
-    setSelected(new Set());
   }, [data]);
 
   const first = data?.items ?? [];
   const songs = [...first, ...more];
   const total = data?.total ?? 0;
   const hasMore = songs.length < total;
+  const filtering = Boolean(scrapeStatus || format);
 
   async function loadMore() {
     setMoreBusy(true);
@@ -93,35 +87,11 @@ export default function LibraryPage() {
     }
   }
 
-  function toggleRow(id: number) {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-  function toggleAll() {
-    setSelected((prev) => (prev.size >= songs.length ? new Set() : new Set(songs.map((s) => s.id))));
-  }
-
-  async function runBatch(what: string, fn: (id: number) => Promise<unknown>) {
-    const ids = [...selected];
-    if (ids.length === 0) return;
-    setBatchErr(null);
-    try {
-      for (const id of ids) await fn(id);
-      toast(what);
-      setSelected(new Set());
-    } catch (e) {
-      setBatchErr(messageOf(e));
-    }
-  }
-
   return (
     <Page>
-      <BrowseTabs
-        active="songs"
+      <PageHeader
+        title="音乐库"
+        subtitle={error ? '读取失败' : loading ? '读取中…' : `共 ${total} 首`}
         actions={
           <>
             <label className="flex items-center gap-1.5 text-cap text-ink-4">
@@ -156,7 +126,7 @@ export default function LibraryPage() {
         }
       />
 
-      <div className="py-4">
+      <div className="pb-4">
         {error ? (
           <ErrorNote message={error} hint={<>检查后端是否在 <code>127.0.0.1:8080</code>。</>} />
         ) : loading ? (
@@ -164,9 +134,9 @@ export default function LibraryPage() {
         ) : songs.length === 0 ? (
           <EmptyState
             icon={<span className="text-3xl">♪</span>}
-            title={scrapeStatus || format ? '没有符合条件的歌' : '曲库还是空的'}
+            title={filtering ? '没有符合条件的歌' : '曲库还是空的'}
             hint={
-              scrapeStatus || format
+              filtering
                 ? '换个筛选条件试试，或者把筛选切回「全部」。'
                 : '还没有导入任何歌曲。先去设置里添加一个曲库根，然后扫描一次。'
             }
@@ -174,63 +144,39 @@ export default function LibraryPage() {
           />
         ) : (
           <>
-            {selected.size > 0 ? (
-              <BatchBar
-                count={selected.size}
-                isAdmin={isAdmin}
-                onClear={() => setSelected(new Set())}
-                onAddToPlaylist={(pid) => runBatch('已加入歌单', (id) => api.playlists.addSong(pid, id))}
-                onFavorite={() => runBatch('已收藏', (id) => api.favorites.add(id))}
-                onRescrape={() =>
-                  runBatch('已开始重新刮削', (id) => api.jobs.startScrape({ song_ids: [id] }))
-                }
-              />
-            ) : (
-              <PlayAllBar songs={songs}>
-                <span className="text-cap text-ink-4">共 {total} 首</span>
-                <span className="mx-1 h-4 w-px bg-line" />
-                <label className="flex items-center gap-1.5 text-cap text-ink-4">
-                  刮削
-                  <select
-                    value={scrapeStatus}
-                    onChange={(e) => setScrapeStatus(e.target.value)}
-                    aria-label="按刮削状态筛选"
-                    className="h-8 rounded-md bg-transparent pr-1 text-nav text-ink-2 outline-0 transition-colors hover:text-ink"
-                  >
-                    <option value="" className="bg-panel">全部</option>
-                    <option value="done" className="bg-panel">已刮削</option>
-                    <option value="pending" className="bg-panel">待刮削</option>
-                    <option value="failed" className="bg-panel">未命中</option>
-                  </select>
-                </label>
-                <label className="flex items-center gap-1.5 text-cap text-ink-4">
-                  格式
-                  <select
-                    value={format}
-                    onChange={(e) => setFormat(e.target.value)}
-                    aria-label="按格式筛选"
-                    className="h-8 rounded-md bg-transparent pr-1 text-nav text-ink-2 outline-0 transition-colors hover:text-ink"
-                  >
-                    <option value="" className="bg-panel">全部</option>
-                    <option value="mp3" className="bg-panel">MP3</option>
-                    <option value="flac" className="bg-panel">FLAC</option>
-                    <option value="wav" className="bg-panel">WAV</option>
-                    <option value="m4a" className="bg-panel">M4A</option>
-                  </select>
-                </label>
-              </PlayAllBar>
-            )}
+            <PlayAllBar songs={songs}>
+              <label className="flex items-center gap-1.5 text-cap text-ink-4">
+                刮削
+                <select
+                  value={scrapeStatus}
+                  onChange={(e) => setScrapeStatus(e.target.value)}
+                  aria-label="按刮削状态筛选"
+                  className="h-8 rounded-md bg-transparent pr-1 text-nav text-ink-2 outline-0 transition-colors hover:text-ink"
+                >
+                  <option value="" className="bg-panel">全部</option>
+                  <option value="done" className="bg-panel">已刮削</option>
+                  <option value="pending" className="bg-panel">待刮削</option>
+                  <option value="failed" className="bg-panel">未命中</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5 text-cap text-ink-4">
+                格式
+                <select
+                  value={format}
+                  onChange={(e) => setFormat(e.target.value)}
+                  aria-label="按格式筛选"
+                  className="h-8 rounded-md bg-transparent pr-1 text-nav text-ink-2 outline-0 transition-colors hover:text-ink"
+                >
+                  <option value="" className="bg-panel">全部</option>
+                  <option value="mp3" className="bg-panel">MP3</option>
+                  <option value="flac" className="bg-panel">FLAC</option>
+                  <option value="wav" className="bg-panel">WAV</option>
+                  <option value="m4a" className="bg-panel">M4A</option>
+                </select>
+              </label>
+            </PlayAllBar>
 
-            {batchErr && <p className="mb-2 text-cap text-accent">批量操作失败：{batchErr}</p>}
-
-            <SongTable
-              songs={songs}
-              density={density}
-              showCover={false}
-              selected={selected}
-              onToggleRow={toggleRow}
-              onToggleAll={toggleAll}
-            />
+            <SongTable songs={songs} density={density} showCover={false} />
 
             {moreErr && <p className="mt-3 text-cap text-accent">加载失败：{moreErr}</p>}
             {hasMore && (
@@ -249,67 +195,5 @@ export default function LibraryPage() {
         )}
       </div>
     </Page>
-  );
-}
-
-function BatchBar({
-  count,
-  isAdmin,
-  onClear,
-  onAddToPlaylist,
-  onFavorite,
-  onRescrape,
-}: {
-  count: number;
-  isAdmin: boolean;
-  onClear: () => void;
-  onAddToPlaylist: (playlistId: number) => void;
-  onFavorite: () => void;
-  onRescrape: () => void;
-}) {
-  const loadPlaylists = useCallback(() => api.playlists.list(), []);
-  const { data } = useAsync<{ items: Playlist[]; total: number }>(loadPlaylists, []);
-  const mine = (data?.items ?? []).filter((p) => p.is_owner);
-
-  return (
-    <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg bg-surface px-3 py-2">
-      <span className="text-nav text-ink-2">已选 {count} 首</span>
-      <span className="flex-1" />
-      <MenuButton
-        title="加入歌单"
-        items={
-          mine.length > 0
-            ? mine.map((p) => ({ label: p.name, onClick: () => onAddToPlaylist(p.id) }))
-            : [{ label: '还没有自己的歌单', onClick: () => {} }]
-        }
-      >
-        <span className="flex h-8 shrink-0 items-center rounded-full bg-surface-hover px-3 text-nav whitespace-nowrap text-ink-2 transition-colors hover:brightness-110">
-          加入歌单
-        </span>
-      </MenuButton>
-      <button
-        type="button"
-        onClick={onFavorite}
-        className="h-8 shrink-0 rounded-full bg-surface-hover px-3 text-nav whitespace-nowrap text-ink-2 transition-colors hover:brightness-110"
-      >
-        收藏
-      </button>
-      {isAdmin && (
-        <button
-          type="button"
-          onClick={onRescrape}
-          className="h-8 shrink-0 rounded-full bg-surface-hover px-3 text-nav whitespace-nowrap text-ink-2 transition-colors hover:brightness-110"
-        >
-          重新刮削
-        </button>
-      )}
-      <button
-        type="button"
-        onClick={onClear}
-        className="h-8 shrink-0 rounded-full px-3 text-nav whitespace-nowrap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
-      >
-        取消
-      </button>
-    </div>
   );
 }

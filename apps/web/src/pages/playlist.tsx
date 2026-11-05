@@ -133,7 +133,7 @@ export default function PlaylistPage() {
   return (
     <Page>
       <CollectionHeader
-        kind="PLAYLIST"
+        kind="歌单"
         title={playlist.name}
         coverId={songs[0]?.id ?? null}
         fallbackLabel={playlist.name}

@@ -30,7 +30,7 @@ export default function FavoritesPage() {
       ) : (
         <>
           <CollectionHeader
-            kind="FAVORITES"
+            kind="收藏"
             title="收藏"
             meta={`${data?.total ?? 0} 首`}
             coverId={null}
