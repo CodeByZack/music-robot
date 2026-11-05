@@ -26,7 +26,8 @@ import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
 export default function HomePage() {
   const { user } = useSession();
   const player = usePlayer();
-  const recent = useCallback(() => api.library.list({ page_size: 6 }), []);
+  // 12 张：宽屏上一行能排 8~10 个，6 张会剩下空轨道（右边空一片）。
+  const recent = useCallback(() => api.library.list({ page_size: 12 }), []);
   const history = useCallback(() => api.history.list({ limit: 12 }), []);
   const rec = useAsync<PageOf<Song>>(recent);
   const hist = useAsync<HistoryPage>(history);
@@ -37,7 +38,7 @@ export default function HomePage() {
   const added = rec.data?.items ?? [];
 
   return (
-    <Page narrow>
+    <Page>
       <div className="pt-5 pb-6">
         <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">
           {user ? `${user.username}，晚上好` : '晚上好'}
@@ -104,7 +105,7 @@ export default function HomePage() {
         {rec.loading ? (
           <GridSkeleton count={6} />
         ) : (
-          <div className="grid gap-x-4 gap-y-6 [grid-template-columns:repeat(auto-fill,minmax(150px,1fr))]">
+          <div className="grid grid-cols-2 gap-x-4 gap-y-6 min-[640px]:grid-cols-3 min-[860px]:grid-cols-4 min-[1100px]:grid-cols-6">
             {added.map((s) => (
               <button
                 key={s.id}
