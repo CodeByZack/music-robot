@@ -460,11 +460,12 @@ function SideFooter({ rail, onNavigate }: {
    */
   const gear = (
     <svg
-      className="ico-lg shrink-0"
+      className="ico-md shrink-0"
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.6}
+      // 24 格拉到 18px 时线宽要补一点，否则缩下去比站内其它图标细（等效 1.35px）
+      strokeWidth={1.8}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden
