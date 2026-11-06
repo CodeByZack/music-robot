@@ -451,9 +451,10 @@ function SideFooter({ rail, onNavigate }: {
   /** 抽屉里用：点任何一项都顺手把抽屉关掉。 */
   onNavigate?: () => void;
 }) {
+  // 齿轮 2026-11-06 放大两个档（16 → 21）：它是底部唯一一颗图标，太小就成装饰了。
   const gear = (
     <svg
-      className="ico-sm shrink-0"
+      className="ico-lg shrink-0"
       viewBox="0 0 16 16"
       fill="none"
       stroke="currentColor"
