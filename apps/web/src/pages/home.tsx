@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { Link } from 'react-router';
 import type { HistoryPage, Page as PageOf, Song } from '@music-robot/core';
 import Cover from '@/components/cover.tsx';
@@ -19,20 +19,39 @@ import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
  * 2. **最近添加** —— 6 列网格（不是横滚）
  * 3. **最近播放** —— 紧凑表格（带小封面）
  *
- * ⚠️ **没有断点续播**（2026-10-16 整体移除，队列与位置都不落服务端）。
- * 所以卡片里那行时间是「上次播放的时间 + 时长」，**不是进度条** ——
- * 参考图里有一条 01:35 / 04:12 的进度条，那个我们画不出来，画了就是假的。
+ * ⚠️ **服务端没有断点续播**（2026-10-16 整体移除；2026-11-06 只在浏览器里存了
+ * 「当前这一场」，见 lib/player.tsx）。历史行里没有进度，所以卡片那行时间是
+ * 「上次播放的时间 + 时长」，**不是进度条** —— 参考图里 01:35 / 04:12 的进度条
+ * 我们画不出来，画了就是假的。
  */
 export default function HomePage() {
   const { user } = useSession();
   const player = usePlayer();
   // 12 张：宽屏上一行能排 8~10 个，6 张会剩下空轨道（右边空一片）。
   const recent = useCallback(() => api.library.list({ page_size: 12 }), []);
-  const history = useCallback(() => api.history.list({ limit: 12 }), []);
+  // 多要一些行：下面按歌曲去重之后还要凑够 6 行（同一首连听几遍很常见）
+  const history = useCallback(() => api.history.list({ limit: 30 }), []);
   const rec = useAsync<PageOf<Song>>(recent);
   const hist = useAsync<HistoryPage>(history);
 
-  const played = (hist.data?.items ?? []).map((h) => h.song).filter((s): s is Song => Boolean(s));
+  /**
+   * 「最近播放」按**歌曲**去重，保留最近那一次。
+   *
+   * 一次播放 = 一条历史（统计要用，不能合），所以同一首歌连听三遍这里就是三行一模一样的
+   * —— 用户 2026-11-06 截图问「怎么出现三条记录了」。这块回答的是「最近听过哪些歌」，
+   * 重复只是噪音；播放次数归「播放统计」。
+   */
+  const played = useMemo(() => {
+    const seen = new Set<number>();
+    const out: Song[] = [];
+    for (const item of hist.data?.items ?? []) {
+      const s = item.song;
+      if (!s || seen.has(s.id)) continue;
+      seen.add(s.id);
+      out.push(s);
+    }
+    return out;
+  }, [hist.data]);
   const last = played[0];
   const lastPlayedAt = hist.data?.items[0]?.played_at ?? null;
   const added = rec.data?.items ?? [];
