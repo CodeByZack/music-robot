@@ -117,7 +117,7 @@ curl -X POST localhost:8080/api/auth/register -H 'content-type: application/json
 用户：「播放器可以拖动，也可以收起来变很小那种；播放进度和正在播放的列表同步到
 localStorage，下次打开有记录就默认显示出来；歌曲列表上加一个『下一首播放』。」
 
-* **拖动 + 小条**：都是 `components/player-bar.tsx`（同一组件的两个形态）。位置和小条状态
+* **拖动 + 收起**：都是 `components/player-bar.tsx`（同一组件的两个形态）。位置和收起状态
   写 `localStorage`（`music-robot.player.pos.v1` / `…player.small.v1`）；松手离默认位置
   64px 内**吸回默认**；视口变化会把位置夹回可视区。
   ⚠️ 踩到的坑：`<a>` 和 `<img>` 默认是 HTML5 可拖的 —— 从封面上按下会变成「拖链接」，

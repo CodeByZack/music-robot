@@ -315,12 +315,24 @@
   .anim-page {
     animation: page-in 0.12s ease-out both;
   }
+  /* 收起后的唱片：播放时匀速转一圈 9 秒。
+     暂停用 animation-play-state 控制（见 player-bar.tsx）——
+     直接摘掉 animation 会「跳回 0 度」，再播时唱片像被拧了一把。 */
+  @keyframes mr-rotate {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .anim-disc {
+    animation: mr-rotate 9s linear infinite;
+  }
   /* 系统开了「减弱动态效果」就别动 —— 这是无障碍要求，不是可选项 */
   @media (prefers-reduced-motion: reduce) {
     .anim-overlay-in,
     .anim-overlay-out,
     .anim-toast,
-    .anim-page {
+    .anim-page,
+    .anim-disc {
       animation: none;
     }
   }

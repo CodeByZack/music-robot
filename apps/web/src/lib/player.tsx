@@ -472,7 +472,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
  * 退出登录 / 令牌失效时把「播放现场」清掉。
  *
  * 不清的话，换个人登录会先看到上一个人的队列和歌名 —— 不算越权（媒体接口本来就按
- * 登录态隔离），但很怪。播放条的**位置**和「小条」状态是布局偏好，不跟着清。
+ * 登录态隔离），但很怪。播放条的**位置**和「收起」状态是布局偏好，不跟着清。
  */
 export function clearPlayerSave() {
   try {

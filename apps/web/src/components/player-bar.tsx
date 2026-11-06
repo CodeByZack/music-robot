@@ -52,7 +52,7 @@ function ModeIcon({ mode }: { mode: PlayMode }) {
 
 /** 拖到的位置（相对 `main` 的左上角）。null = 没拖过，停在默认的底部居中。 */
 const POS_KEY = 'music-robot.player.pos.v1';
-/** 收成小条（只剩封面 + 播放 + 展开）。 */
+/** 收起（只剩一颗唱片 + 展开箭头）。 */
 const SMALL_KEY = 'music-robot.player.small.v1';
 /** 离边缘至少留 6px：贴边之后鼠标就抓不住它了。 */
 const EDGE = 6;
@@ -118,8 +118,8 @@ function save(key: string, value: string | null) {
  *    （它们是通往「正在播放」的链接 —— 按住不动是点击，拖起来是拖）。按钮和进度条
  *    不参与拖动（它们自己有动作）。松手时如果离默认位置很近，**吸附回默认**，
  *    省得拖歪了几个像素就再也摆不正。
- * 2. **可收成小条**：只剩封面 + 播放/暂停 + 展开，40×48 的一颗胶囊。
- *    小条也能拖、也能吸回默认。
+ * 2. **可收起**：只剩一颗 52px 圆唱片（点它播放/暂停，播起来就转）+ 一颗右向小箭头。
+ *    唱片也能拖、也能吸回默认。
  *
  * 尺寸沿用：展开 72px 高 / 最宽 720px，收起来 48px 高。⚠️ 各页面底部留白按 130px 算的
  * （见 page.tsx），改成更矮的条也别把留白收掉，否则最后一行会被盖住。
@@ -149,7 +149,7 @@ export default function PlayerBar() {
   /** 刚拖过：下一次 click 要吞掉（否则从封面上拖完会顺带跳到 /now）。 */
   const draggedRef = useRef(false);
 
-  // 位置与「小条」状态都记住，下次打开还是你摆的那个样子
+  // 位置与「收起」状态都记住，下次打开还是你摆的那个样子
   useEffect(() => {
     save(POS_KEY, pos ? JSON.stringify(pos) : null);
   }, [pos]);
@@ -157,7 +157,7 @@ export default function PlayerBar() {
     save(SMALL_KEY, small ? '1' : null);
   }, [small]);
 
-  // 视口变小 / 大条收成小条之后，把位置夹回可视区（否则会有一半在屏幕外）
+  // 视口变小 / 收起之后，把位置夹回可视区（否则会有一半在屏幕外）
   useEffect(() => {
     if (!pos) return;
     const clamp = () => {
@@ -182,8 +182,9 @@ export default function PlayerBar() {
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return;
     const target = e.target as HTMLElement;
-    // 按钮自己有动作；进度条要能点着跳转（`data-no-drag`）。链接**允许**拖。
-    if (target.closest('button, [data-no-drag]')) return;
+    // 按钮自己有动作；进度条要能点着跳转（`data-no-drag`）。链接**允许**拖；
+    // 标了 `data-drag` 的按钮也允许（收起后的唱片：点=播放，拖=挪位置）。
+    if (target.closest('button:not([data-drag]), [data-no-drag]')) return;
     const el = boxRef.current;
     const parent = el?.offsetParent as HTMLElement | null;
     if (!el || !parent) return;
@@ -241,19 +242,19 @@ export default function PlayerBar() {
   }
 
   const boxClass = [
-    'absolute flex items-center border border-line bg-glass',
-    'shadow-[0_8px_32px_rgba(0,0,0,.42)] backdrop-blur-[18px] backdrop-saturate-150',
-    'touch-none select-none',
+    'group absolute flex items-center touch-none select-none',
     dragging ? 'cursor-grabbing' : 'cursor-grab',
     // 整条是拖拽区，但里面的按钮/链接仍然是「可点」—— 不然鼠标停在播放键上
     // 也会显示抓手，看着像不该点。
     '[&_button]:cursor-pointer [&_a]:cursor-pointer',
     pos ? '' : 'left-1/2 -translate-x-1/2',
+    // 收起态**没有外壳**：就是一张唱片 + 一颗小箭头（用户 2026-11-06：
+    // 「收起来的时候就是一个圆圈就行了」）。唱片自己带阴影，浮在内容上也分得开。
     small
-      ? 'bottom-[18px] h-12 gap-1 rounded-full px-1.5'
+      ? 'bottom-[18px] gap-1.5'
       : [
-          'bottom-[18px] w-[min(720px,calc(100%-56px))] gap-4 rounded-2xl px-4',
-          'h-[72px]',
+          'bottom-[18px] h-[72px] w-[min(720px,calc(100%-56px))] gap-4 rounded-2xl border border-line px-4',
+          'bg-glass shadow-[0_8px_32px_rgba(0,0,0,.42)] backdrop-blur-[18px] backdrop-saturate-150',
           'max-[900px]:bottom-3 max-[900px]:h-14 max-[900px]:w-[calc(100%-24px)] max-[900px]:gap-2.5 max-[900px]:px-3',
         ].join(' '),
   ].join(' ');
@@ -498,16 +499,17 @@ function FullBar({
         </svg>
       </button>
 
-      {/* 收成小条。它和上面两个按钮不是一类：那两个改的是播放，这个改的是**这条东西本身**。 */}
+      {/* 收起。它和上面两个按钮不是一类：那两个改的是播放，这个改的是**这条东西本身**。
+          箭头**左右向**（用户 2026-11-06）：上下箭头读起来像「升起/落下」，和收起无关。 */}
       <button
         type="button"
         onClick={onMinimize}
-        title="收起成小条"
-        aria-label="收起成小条"
+        title="收起播放条"
+        aria-label="收起播放条"
         className="hidden size-8 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink min-[901px]:flex"
       >
         <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M3.5 6 8 10.5 12.5 6" />
+          <path d="M10 3.5 5.5 8 10 12.5" />
         </svg>
       </button>
 
@@ -550,10 +552,17 @@ function FullBar({
 }
 
 /**
- * 收起后的小条：封面 + 播放/暂停 + 展开。
+ * 收起后的样子：**一颗圆唱片 + 一颗小箭头**。
  *
- * 为什么要它：播放条一直占着底部 720×72 的地方，而听歌的时候人可能正在看别的列表 ——
- * 收起来之后它就只是一颗胶囊，能拖到角落去。
+ * 用户 2026-11-06：「收起来的时候就是一个圆圈就行了，播放按钮就是那个歌曲的图片，
+ * 播放的时候就旋转；然后这个箭头用左右方向的，上下太奇怪了。」
+ *
+ * - 点唱片 = 播放 / 暂停（不再单独放一颗白色播放键）；
+ * - 播放时封面匀速转（`anim-disc`，9 秒一圈），暂停用 `animation-play-state` 停住，
+ *   角度不回到 0；
+ * - 暂停态中间压一层暗底 + 播放三角（否则一颗唱片看不出能点）；播放态只在悬停时
+ *   露出暂停键 —— 转起来本身就是「正在放」的信号；
+ * - 认歌靠封面，所以不留歌名。要歌名就展开。
  */
 function SmallBar({
   song,
@@ -568,33 +577,47 @@ function SmallBar({
 }) {
   return (
     <>
-      <Link to="/now" title="正在播放" className="shrink-0">
-        <Cover id={song.id} className="size-9" rounded="rounded-md" glyphClass="text-xs" />
-      </Link>
       <button
+        type="button"
+        // 允许从唱片上拖：点 = 播放/暂停，按住拖 = 挪位置（见 onPointerDown 的排除表）
+        data-drag
         onClick={toggle}
         title={playing ? '暂停' : '播放'}
-        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-ink text-[#14121b] transition-transform hover:scale-105"
+        aria-label={playing ? '暂停' : '播放'}
+        className="group/disc relative block size-[52px] shrink-0 overflow-hidden rounded-full border border-line shadow-[0_8px_24px_rgba(0,0,0,.45)]"
       >
-        {playing ? (
-          <svg className="ico-xs" viewBox="0 0 16 16" fill="currentColor">
-            <path d="M5 3.5h2.4v9H5zM8.6 3.5H11v9H8.6z" />
-          </svg>
-        ) : (
-          <svg className="ico-xs translate-x-[1px]" viewBox="0 0 16 16" fill="currentColor">
-            <path d="M5 3.5v9L13 8z" />
-          </svg>
-        )}
+        <span
+          className="anim-disc block size-full"
+          style={{ animationPlayState: playing ? 'running' : 'paused' }}
+        >
+          <Cover id={song.id} className="size-full" rounded="rounded-full" glyphClass="text-sm" />
+        </span>
+        <span
+          className={[
+            'absolute inset-0 flex items-center justify-center bg-black/45 text-white transition-opacity',
+            playing ? 'opacity-0 group-hover/disc:opacity-100' : 'opacity-100',
+          ].join(' ')}
+        >
+          {playing ? (
+            <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor">
+              <path d="M5 3.5h2.4v9H5zM8.6 3.5H11v9H8.6z" />
+            </svg>
+          ) : (
+            <svg className="ico-sm translate-x-[1px]" viewBox="0 0 16 16" fill="currentColor">
+              <path d="M5 3.5v9L13 8z" />
+            </svg>
+          )}
+        </span>
       </button>
       <button
         type="button"
         onClick={onExpand}
         title="展开播放条"
         aria-label="展开播放条"
-        className="flex size-8 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+        className="flex size-6 shrink-0 items-center justify-center rounded-full text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink group-hover:text-ink-2"
       >
-        <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M3.5 10 8 5.5 12.5 10" />
+        <svg className="ico-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M6 3.5 10.5 8 6 12.5" />
         </svg>
       </button>
     </>
