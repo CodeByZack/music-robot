@@ -188,15 +188,17 @@ function UserMenu({ rail = false }: { rail?: boolean }) {
       ]}
     >
       {rail ? (
-        <span className="flex size-7 items-center justify-center rounded-full bg-surface text-note font-medium text-ink-2">
+        <span className="flex size-8 items-center justify-center rounded-full bg-surface text-nav font-medium text-ink-2">
           {initial}
         </span>
       ) : (
         <>
-          <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-micro font-medium text-ink-2">
+          {/* 2026-11-06：头像 28 → 32、首字 11 → 13、名字 15 → 16（用户「放大一点」）。
+              它和右边那颗 18px 的齿轮是一行，太小了整行像条说明文字。 */}
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface text-note font-medium text-ink-2">
             {initial}
           </span>
-          <span className="min-w-0 flex-1 truncate text-sm text-ink-2 transition-colors group-hover:text-ink">
+          <span className="min-w-0 flex-1 truncate text-lead text-ink-2 transition-colors group-hover:text-ink">
             {user?.username ?? '未登录'}
           </span>
         </>
