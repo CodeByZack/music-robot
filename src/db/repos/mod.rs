@@ -1,4 +1,4 @@
-//! S3 · Repositories —— 8 张业务表的读写入口。
+//! S3 · Repositories —— 9 张业务表的读写入口（2026-11-06 加了 song_covers）。
 //!
 //! ## 方法签名为什么是 &Connection
 //!

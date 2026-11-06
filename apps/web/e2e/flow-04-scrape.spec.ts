@@ -41,7 +41,8 @@ test.describe('流程 4 · 刮削', () => {
     await page.getByText('编辑歌曲信息').click();
 
     // ① 只查不写：候选列表应当出来。
-    await page.getByRole('button', { name: /让插件查一下/ }).click();
+    // 2026-11-06：入口改名为「刮削建议」，结果在弹窗里展示。
+    await page.getByRole('button', { name: '刮削建议' }).click();
     // 「N 条候选」每个插件各一行，取第一个。
     await expect(page.getByText(/条候选/).first()).toBeVisible({ timeout: 30_000 });
 

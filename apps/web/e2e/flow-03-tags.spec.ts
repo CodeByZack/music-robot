@@ -42,7 +42,8 @@ test.describe('流程 3 · 改歌曲信息', () => {
 
     // ② 改标题 → 保存到数据库。
     await page.getByLabel('标题').fill(NEW);
-    await page.getByRole('button', { name: /保存到数据库/ }).click();
+    // 2026-11-06：按钮文案改成了「保存」/「保存 (N)」（不再叫「保存到数据库」）
+    await page.getByRole('button', { name: /^保存/ }).click();
     await expect(page.getByText(/已保存 \d+ 处到数据库/)).toBeVisible({ timeout: 15_000 });
 
     // ③ **关键**：数据库改了，文件必须一个字节都没动。
@@ -55,15 +56,16 @@ test.describe('流程 3 · 改歌曲信息', () => {
     // ⑤ 再进编辑页 → 预览差异。**预览同样不落盘**。
     await page.locator('[title="更多操作"]').first().click();
     await page.getByText('编辑歌曲信息').click();
-    await page.getByRole('button', { name: '预览差异' }).click();
-    // 「写入文件」只有在拿到**对应当前差异**的预览之后才解禁 —— 等它变可用，
-    // 就说明预览真的回来了（比找一个可能重名的文案更可靠）。
-    await expect(page.getByRole('button', { name: /写入文件/ })).toBeEnabled({ timeout: 15_000 });
+    // 2026-11-06：「预览差异」并进了「同步到文件」弹窗 —— 打开即自动预览，
+    // 「写入文件」变可用就说明预览回来了（比找文案更可靠）。
+    await page.getByRole('button', { name: '同步到文件' }).click();
+    const syncDialog = page.getByRole('dialog', { name: '同步到文件' });
+    await expect(syncDialog.getByRole('button', { name: /写入文件/ })).toBeEnabled({ timeout: 15_000 });
     expect(snapshotLibrary()).toEqual(before);
 
     // ⑥ 写入文件 → 磁盘真的变了，且 TIT2 等于数据库里那个标题。
-    await page.getByRole('button', { name: /写入文件/ }).click();
-    await expect(page.getByText(/已写入文件/)).toBeVisible({ timeout: 15_000 });
+    await syncDialog.getByRole('button', { name: /写入文件/ }).click();
+    await expect(syncDialog.getByText(/已写入文件/)).toBeVisible({ timeout: 15_000 });
     expect(snapshotLibrary()).not.toEqual(before);
 
     const dir = fs.readFileSync('/tmp/mr-e2e-library-path', 'utf8').trim();
@@ -81,11 +83,14 @@ test.describe('流程 3 · 改歌曲信息', () => {
       mimeType: 'image/png',
       buffer: PNG,
     });
-    // 换了封面 = 待写的东西变了 → 预览作废，必须重新预览。
-    await page.getByRole('button', { name: '预览差异' }).click();
-    await expect(page.getByRole('button', { name: /写入文件/ })).toBeEnabled({ timeout: 15_000 });
-    await page.getByRole('button', { name: /写入文件/ }).click();
-    await expect(page.getByText(/已写入文件/)).toBeVisible({ timeout: 15_000 });
+    // 封面现在也是**数据库字段**：先「保存」进 song_covers，再同步到文件。
+    await page.getByRole('button', { name: /^保存/ }).click();
+    await expect(page.getByText(/已保存 \d+ 处到数据库/)).toBeVisible({ timeout: 15_000 });
+    await page.getByRole('button', { name: '同步到文件' }).click();
+    const coverDialog = page.getByRole('dialog', { name: '同步到文件' });
+    await expect(coverDialog.getByRole('button', { name: /写入文件/ })).toBeEnabled({ timeout: 15_000 });
+    await coverDialog.getByRole('button', { name: /写入文件/ }).click();
+    await expect(coverDialog.getByText(/已写入文件/)).toBeVisible({ timeout: 15_000 });
 
     // 封面也要验到字节：APIC 帧存在、是合法 PNG（我们上传的就是 PNG）。
     const coverPath = path.join(os.tmpdir(), `e2e-cover-${Date.now()}.png`);

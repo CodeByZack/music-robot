@@ -554,6 +554,18 @@ box-shadow: 0 8px 32px #00000047;
 所以凡是渲染封面的地方都走 `components/cover.tsx` —— 它带 `onError` 兜底到 `♪` 占位。
 播放页的背景取色也用同一个 URL（`<img>` 放大 + `blur(70px)` + `saturate`），不是从图里算颜色。
 
+**`GET /api/songs/{id}/cover` 的取图顺序**（2026-11-06 起）：
+
+| 顺序 | 来源 | 谁写的 |
+|---|---|---|
+| 1 | `song_covers` 表（一首歌一张） | 手动编辑封面（保存到数据库）、刮削「只入库」 |
+| 2 | `data/covers/{id}.img` 缓存文件 | `GET /cover` 自己，从音频文件抽出来时落盘 |
+| 3 | 音频文件内嵌封面（ID3 APIC / FLAC PICTURE） | 下载器 / 同步到文件 |
+| 4 | `albums.cover_data`（整张专辑共享） | 刮削写入专辑封面时 |
+
+第 1 层是**用户编辑的真相**，跟着 `music.db` 备份；第 2 层只是缓存，删了会自动重建。
+手动换封面不会再写 `covers/`，只会动 `song_covers`（见 §15 的 2026-11-06 条目）。
+
 
 ---
 

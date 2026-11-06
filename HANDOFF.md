@@ -35,10 +35,10 @@
 | 项 | 值 |
 |---|---|
 | `cargo check --lib` | **0 警告** |
-| 库用例（`cargo test --lib`） | **510 passed / 0 failed / 1 ignored** |
+| 库用例（`cargo test --lib`） | **561 passed / 0 failed / 1 ignored**（2026-11-06 复测） |
 | 集成用例（`tests/`，11 个文件） | **125 passed / 0 failed** |
 | 合计 | **635 passed / 0 failed / 1 ignored** |
-| 端到端 API 脚本 | `node scripts/api_test.mjs` → **171 通过 / 0 失败** |
+| 端到端 API 脚本 | `node scripts/api_test.mjs` → **267 通过 / 0 失败** |
 | core 单测（`packages/core`，node:test） | **34 通过 / 0 失败** |
 | `Cargo.lock` 包数 | **107** |
 | 画布进度 | **26/28**（S25 曲库与播放器 · S26 管理与编辑已于 2026-10-02 标绿；未绿：S27 文件整理 · S28 集成打包） |
@@ -959,7 +959,7 @@ timeout 600 cargo build && timeout 900 node scripts/api_test.mjs   # 端到端
 
 ### 8.2 测试文件对照（**实测数字**）
 
-库用例（`cargo test --lib`）共 **499 passed / 0 failed / 1 ignored**。集成测试：
+库用例（`cargo test --lib`）共 **561 passed / 0 failed / 1 ignored**（2026-11-06 复测）。集成测试：
 
 | 文件 | 用例 | 覆盖 |
 |---|---|---|
@@ -967,16 +967,18 @@ timeout 600 cargo build && timeout 900 node scripts/api_test.mjs   # 端到端
 | `tests/cli_args.rs` | 14 | 参数解析 |
 | `tests/cli_read.rs` | 21 | read / write / blank 命令 |
 | `tests/cli_scan.rs` | 23 | scan / doctor / wash |
-| `tests/mp3write.rs` | 12 | MP3 写侧 |
+| `tests/mp3write.rs` | 16 | MP3 写侧 |
 | `tests/intent.rs` | 7 | 意图层 |
 | `tests/sandbox.rs` | 10 | 路径沙箱（**10 个对抗用例**）|
-| `tests/flacwav.rs` | 9 | FLAC / WAV 写侧 |
+| `tests/flacwav.rs` | 11 | FLAC / WAV 写侧 |
 | `tests/apev2.rs` | 5 | APEv2 读 |
 | `tests/wav.rs` | 4 | WAV 读 |
-| `tests/plugin_e2e.rs` | 3 | **真拉起 `node` / `python3` / `sh`** 跑插件协议 |
-| **合计** | **124** | |
+| `tests/plugin_e2e.rs` | 4 | **真拉起 `node` / `python3` / `sh`** 跑插件协议 |
+| **合计** | **131** | |
 
-另有 `scripts/api_test.mjs`：起临时服务、逐条打 HTTP，**171 通过 / 0 失败**，
+全部加起来 `cargo test` = **692 passed / 0 failed / 4 ignored**。
+
+另有 `scripts/api_test.mjs`：起临时服务、逐条打 HTTP，**267 通过 / 0 失败**，
 分 9 组（鉴权 / 扫描 / 曲库 / Range / 封面 / 转码 / 歌单 / 播放周边 / 点歌）。
 它自带两个防呆：**拒绝陈旧二进制**（§1）、**转码缓存目录已隔离**（不会写脏 `~/.local/share/music-robot/transcode`）。
 

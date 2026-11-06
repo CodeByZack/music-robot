@@ -30,8 +30,9 @@ const SORTS = [
  * 2. 右侧 **刮削 / 格式** 两个下拉 —— 它们是给「整理曲库」的人用的，
  *    而这一页是**听歌**的地方；真要用的时候是按问题去找，不是按筛。后端参数留着。
  *
- * 表格**不显示封面**：库里不少歌没有内嵌封面，一排渐变色块占着 40px 却提供不了
- * 任何可比较的信息；去掉之后一屏能多放两行。
+ * 表格**显示封面**（2026-11-06 改回来）：以前担心「一排渐变色块占 40px 没有信息量」，
+ * 但现在封面可以存进数据库（`song_covers`）、刮削也会写，绝大多数歌都有真图，
+ * 一眼能看到「哪张专辑」比多看两行更值。
  *
  * ⚠️ 空态文案「曲库还是空的」与「去设置曲库」是 E2E（flow-01）的定位句，别改。
  */
@@ -98,7 +99,7 @@ export default function LibraryPage() {
               </button>
             </PlayAllBar>
 
-            <SongTable songs={songs} density={density} showCover={false} />
+            <SongTable songs={songs} density={density} />
 
             <LoadMore
               hasMore={hasMore}

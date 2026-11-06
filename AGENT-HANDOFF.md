@@ -2,8 +2,8 @@
 
 > **这份是给「下一个 agent」的**：边界、现状、剩下什么、不能破的规矩、我踩过的坑。
 > 深度设计文档是 [`HANDOFF.md`](HANDOFF.md)（1200 行，含移植史与设计推演），
-> 需要「为什么这么设计」时再翻它。**这份里的所有数字都是 2026-10-01 在
-> commit `63be874` 上重新实测的**，不是抄的 —— 过期数字在这个项目里算 bug。
+> 需要「为什么这么设计」时再翻它。**这份里的所有数字都是 2026-11-06 晚上重新实测的**，
+> 不是抄的 —— 过期数字在这个项目里算 bug。
 
 ---
 
@@ -12,9 +12,9 @@
 | | |
 |---|---|
 | 项目 | 自托管音乐服务器。Rust 后端（axum + rusqlite，标签读写**全自研**）+ Web 前端（Vite + React） |
-| 后端 | **已完成**，645 个用例全绿，接口 33 条路径 / 42 个操作 |
+| 后端 | **已完成**，**692 个用例全绿**（`cargo test`，4 ignored），接口 47 条路径 |
 | 前端 | **主体已跑通**：15 条路由、15 个页面，真数据真播放。差收尾（见 §3） |
-| 你大概率要做的 | ① 前端收尾与 UI 库决策 ② 标签编辑（**卡后端**）③ 点歌请求页 ④ S27/S28 |
+| 你大概率要做的 | **§3.5：调试「歌曲自动请求」+ 做 provider（下载）插件流程**（2026-11-06 用户指定）；其余看 §3 |
 | 不该做的 | 别重写标签引擎，别「顺手修好」§5.2 列出的那些**故意的**行为 |
 
 ---
@@ -233,8 +233,13 @@ devDependencies:  vite 8 · @vitejs/plugin-react · tailwindcss 4 + @tailwindcss
 磁盘一个字节都不动 —— 这是有意的，别再让它顺手写文件。
 
 文件是**另一层**，走「同步到文件」：`PATCH /api/songs/{id}/tags`（仅 admin，
-**`dry_run` 默认 true**），强制「先预览差异、改动即作废旧预览」，可勾选写前备份。
+**`dry_run` 默认 true**）。2026-11-06 起界面上是**顶栏一颗按钮 → 弹窗**：
+打开发一次 dry-run 自动预览，弹窗里只列「数据库 → 文件」的差异，确认才写；
 同步只写**数据库里有值**的字段，不会去清空文件里多出来的东西。
+
+**封面 2026-11-06 起也是数据库字段**（`song_covers` 表，迁移 v10）：
+`PATCH /api/songs/{id}` 收 `cover: { data } | null`，和标题歌手一样「保存」就落库；
+「同步到文件」时后端会自己拿库里的图和文件里的 front cover 逐字节比，不同才提议替换。
 
 改之前先读 `docs/scrape-worklog-2026-11.md` 的「编辑页改成 DB 为准」与
 `src/server/routes/tags.rs` 的头注释（那两个接口的语义差别都写在那里）。
@@ -256,10 +261,10 @@ devDependencies:  vite 8 · @vitejs/plugin-react · tailwindcss 4 + @tailwindcss
 **不做**改密码 / 删号：前者后端没接口，后者会牵动 playlists / favorites /
 history / song_requests 一串 CASCADE —— 没有需求就别动。
 
-**③ 刮削失败原因没露到 API**
-单曲重刮失败时，界面上只有任务摘要「失败 1」，真正的原因
-（`musicbrainz：插件报错（NOT_FOUND）：没有找到匹配的录音`）**只在服务端日志里**。
-要露出就得动 `src/service/scrape.rs` 的批次 message（单曲批次带上失败原因）。
+**③ 刮削失败原因 —— ✅ 已露到界面（2026-11-06）**
+`scrape_logs.detail` 里带 `attempts` / `error`；设置 → 刮削管理 → 批次明细把每个插件压成
+一颗标签（`netease 0.10` / `musicbrainz 报错` / `限流`），长句进 tooltip。
+旧格式（`detail.error` 是一整串「插件：原因；插件：原因」）在前端按 `；` 拆开，两种都能读。
 
 **④ provider（下载）插件 kind** —— 见上面 ②。
 
@@ -323,6 +328,44 @@ history / song_requests 一串 CASCADE —— 没有需求就别动。
   接口层靠 `scripts/api_test.mjs`（263 项，**起真服务逐条打 HTTP**），
   Rust 侧 655 项。
 - 规矩见 §7.1：**没有变异验证过的「全绿」不算证据**。
+
+---
+
+## 3.5 下一步（2026-11-06 用户指定）
+
+> 「下一步主要调试**歌曲自动请求**的功能，做**歌曲插件下载**的流程。」
+
+### 现状（已经有的）
+
+| 部件 | 位置 | 状态 |
+|---|---|---|
+| 点歌请求 CRUD | `src/server/routes/requests.rs` · `apps/web/src/pages/settings/requests-section.tsx` | ✅ 提交 / 筛选 / 接受 / 拒绝 / 关联已有歌 |
+| `POST /api/requests/{id}/fetch` | `requests.rs:588` | ⚠️ **恒 503**（`FETCH_UNAVAILABLE_MESSAGE`），前端也故意没放这个按钮 |
+| 插件清单 kind | `src/plugin/manifest.rs:50` | `scraper` / `provider` / `mv_provider` 三种都已能解析 |
+| 插件注册表 | `src/plugin/registry.rs:184` | **只装载 `scraper`**，`provider` 被 skip 掉（日志里会说 skipped） |
+| 目录扫描入库 | `src/service/library.rs` | ✅ 扫到新文件会入库；这是下载完成后「接管」的落点 |
+
+### 要做的（按依赖顺序）
+
+1. **registry 装载 provider**：`PluginKind::Provider` 不再 skip，单独一张表（别和刮削的执行器混）。
+2. **provider 协议**：画布原文「入参 `{song:{title,artist,album}, target_dir}` → 出参 `{ok, file_path}`」。
+   需要在 `src/plugin/` 里补 request/response 的编解码 + 沙箱路径校验（只允许把文件写到 `target_dir` 内）。
+3. **fetch 的真实实现**：挑插件（按现有 `rankKey` 那套「歌手 / 时长」思路，别用 score）→ 下载到临时目录
+   → 校验是合法音频（`read_tags` 能读）→ 交给扫描入库 → 关联 `song_id` 并把请求置 `done`。
+   失败语义沿用画布：**保留 pending + 记录错误信息，可重试**（不是 500，也不是丢弃）。
+4. **前端**：`requests-section.tsx` 里把「自动获取」按钮放出来（现在故意没有），显示下载进度与失败原因。
+5. **配置**：下载目录（`target_dir`）要不要新增配置项？现在只有 `audio.cover_dir` / `transcode` 一类的派生目录，
+   下载区需要一个带「不会和曲库根重叠」校验的新目录（否则下完直接被扫描成重复文件）。
+
+### 调试时先确认的三件事
+
+1. 插件目录里有没有 `kind = provider` 的插件 —— **现在一个都没有**：`plugins/` 下 5 个（itunes / kugou /
+   musicbrainz / netease / 示例）全是 `scraper`。所以这条线得先写一个下载插件，或者用假插件（见
+   `plugins/examples/`）把链路跑通；
+2. `MR_PLUGINS_DIR` 指向哪（`scripts/e2e-backend.sh` 用的是 `plugins/examples/`）；
+3. 503 的文案到底是什么 —— 它现在精确区分「没有 provider 插件」与「刮削插件」，别照着旧文案查。
+
+参考：`HANDOFF.md` §6「两个已知缺口」的 ①，写清了这条接口的失败语义与为什么一直没做。
 
 ---
 
