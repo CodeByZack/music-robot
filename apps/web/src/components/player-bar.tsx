@@ -248,17 +248,31 @@ export default function PlayerBar() {
     // 也会显示抓手，看着像不该点。
     '[&_button]:cursor-pointer [&_a]:cursor-pointer',
     pos ? '' : 'left-1/2 -translate-x-1/2',
+    // 悬停长出来的 40px 是往**右**长的：条子居中，所以补回一半位移，左边缘不动
+    // ⚠️ 用 `hover:` 而不是 `group-hover:` —— 这一条**自己就是那个 group**，
+    // `group-hover` 的规则是「.group:hover 的**后代**」，挂在自己身上永远不匹配。
+    pos ? '' : 'min-[901px]:hover:translate-x-[calc(-50%+20px)]',
     // 展开 ⇄ 收起要**动**起来（用户 2026-11-06）。⚠️ 只过渡几何属性：
     // 加 `transition-all` 会把拖动时的 left/top 也一起过渡，变成拖不动的水滴。
-    'transition-[width,height,border-radius,padding,gap] duration-200 ease-out',
+    // transform 也要过渡：悬停长宽时用 translate 把左边缘钉住，不一起过渡就会跳一下
+    'transition-[width,height,border-radius,padding,gap,transform] duration-200 ease-out',
     // 收起态没有外壳：就是一张唱片（用户：「收起来的时候就是一个圆圈就行了」）。
     // **尺寸两种状态都写死**，否则 width 从 auto 到固定值没法过渡。
     small
       ? 'bottom-[18px] h-16 w-16 justify-center gap-0'
       : [
-          'bottom-[18px] h-[84px] w-[min(760px,calc(100%-56px))] gap-2.5 rounded-2xl border border-line px-4',
+          // 2026-11-06：**两行** —— 上面一行是封面/歌名/控件，下面一行是整条进度。
+          // 进度不再横着抢宽度，所以整条能从 760 收到 600。
+          // 宽度按**内容**量出来（封面 48 + 标题 120 + 五个 40 的控件 + 间距 + px-4），
+          // 不再留一截空尾巴 —— 用户 2026-11-06 圈出来的就是右边那段死区。
+          'bottom-[18px] h-[96px] w-[min(466px,calc(100%-56px))] rounded-2xl border border-line px-4 py-3',
+          // 悬停时 +40：给右边那颗收起钮腾一格（用户 2026-11-06：「hover 上去的是增加
+          // 一点右边的长度嘛」）。<900 的条子本来就是满宽，不再长。
+          'min-[901px]:hover:w-[min(506px,calc(100%-56px))]',
           'bg-glass shadow-[0_8px_32px_rgba(0,0,0,.42)] backdrop-blur-[18px] backdrop-saturate-150',
-          'max-[900px]:bottom-3 max-[900px]:h-14 max-[900px]:w-[calc(100%-24px)] max-[900px]:gap-2 max-[900px]:px-3',
+          'max-[900px]:bottom-3 max-[900px]:h-[88px] max-[900px]:w-[calc(100%-24px)] max-[900px]:px-3',
+          // <640 没有进度那一行，条子跟着矮回来
+          'max-[640px]:h-16',
         ].join(' '),
   ].join(' ');
 
@@ -289,12 +303,14 @@ export default function PlayerBar() {
         key={small ? 'small' : 'full'}
         className={[
           'anim-bar flex min-w-0 flex-1 items-center',
-          small ? 'justify-center' : 'gap-2.5 max-[900px]:gap-2',
+          small ? 'justify-center' : '',
         ].join(' ')}
       >
       {small ? (
         <SmallBar song={song} playing={playing} toggle={toggle} onExpand={() => setSmall(false)} />
       ) : (
+        <>
+        <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
         <FullBar
           song={song}
           playing={playing}
@@ -315,8 +331,35 @@ export default function PlayerBar() {
             playList(queueSongs, i);
             setQueueOpen(false);
           }}
-          onMinimize={() => setSmall(true)}
         />
+        </div>
+
+        </>
+      )}
+
+      {/*
+        收起：鼠标进来时**条子往右长 40px**，这一格是那 40px（用户 2026-11-06：
+        「hover 上去的是增加一点右边的长度嘛」）。
+        宽度从 0 涨到 40、配 overflow-hidden 把它卷出来；条子和它同时过渡，所以左列
+        （两行内容）的宽度**始终不变** —— 用户接着提的「下面的进度条不用跟着变长」
+        就是靠这个：进度行在左列里，左列不被拉宽，它就不动。
+      */}
+      {/* ⚠️ 槽的缓动必须和条子那条 `transition-[width…] duration-200 ease-out` 一模一样：
+          两边曲线不同的话，每一帧「条宽 - 槽宽」都在变，左列（含进度行）就会抖。 */}
+      {!small && (
+        <div className="hidden w-0 shrink-0 items-center justify-center overflow-hidden transition-[width] duration-200 ease-out group-hover:w-10 min-[901px]:flex">
+          <button
+            type="button"
+            onClick={() => setSmall(true)}
+            title="收起播放条"
+            aria-label="收起播放条"
+            className="flex size-10 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink focus-visible:text-ink"
+          >
+            <svg className="ico-md" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M10 3.5 5.5 8 10 12.5" />
+            </svg>
+          </button>
+        </div>
       )}
       </div>
     </div>
@@ -341,7 +384,6 @@ function FullBar({
   queueSongs,
   currentId,
   onPick,
-  onMinimize,
 }: {
   song: Song;
   playing: boolean;
@@ -359,7 +401,6 @@ function FullBar({
   queueSongs: Song[];
   currentId: number;
   onPick: (index: number) => void;
-  onMinimize: () => void;
 }) {
   // 进度条拖动中（按下 → 移动 → 松开）。用 ref：它不参与渲染。
   const seekingRef = useRef(false);
@@ -374,6 +415,7 @@ function FullBar({
 
   return (
     <>
+      <div className="flex w-full min-w-0 items-center gap-2">
       {/* 点封面 / 歌名进「正在播放」详情页。这是各家播放器的通行手势。
           以前这里**一个入口都没有**，/now 只能手敲地址栏（用户 2026-10-02 反馈）。
           外面那层的 gap 是 14px，所以这里也补一份同样的 gap，视觉上跟原来一样。 */}
@@ -386,11 +428,11 @@ function FullBar({
         {/* 真封面。没内嵌封面的歌由 Cover 自己退回 ♪ 占位。 */}
         <Cover
           id={song.id}
-          className="size-14 shrink-0 transition-colors group-hover:brightness-110 max-[900px]:size-10"
+          className="size-12 shrink-0 transition-colors group-hover:brightness-110 max-[900px]:size-9"
           rounded="rounded-md"
           glyphClass="text-sm"
         />
-        <div className="w-[130px] min-w-0 shrink-0 max-[900px]:w-auto max-[900px]:flex-1">
+        <div className="w-[120px] min-w-0 shrink-0 max-[900px]:w-auto max-[900px]:flex-1">
           <div className="overflow-hidden text-lead font-medium text-ellipsis whitespace-nowrap">
             {song.title ?? '（无标题）'}
           </div>
@@ -438,9 +480,42 @@ function FullBar({
         </svg>
       </button>
 
+      <button
+        onClick={cycleMode}
+        title={MODE_LABEL[mode]}
+        className={[
+          'hidden size-[40px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
+          mode === 'order' ? 'text-ink-2' : 'text-accent',
+        ].join(' ')}
+      >
+        <ModeIcon mode={mode} />
+      </button>
+
+      {/* 队列抽屉的开关。窄屏隐藏（空间不够，展开的是全屏播放页）。 */}
+      <button
+        type="button"
+        onClick={() => setQueueOpen((v) => !v)}
+        title="播放队列"
+        aria-label="播放队列"
+        aria-expanded={queueOpen}
+        className={[
+          'hidden size-[40px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
+          queueOpen ? 'bg-surface text-ink' : 'text-ink-2',
+        ].join(' ')}
+      >
+        {/* 「播放队列」：三横线 + 左边一个播放三角。以前只有三横线，和「顺序播放」
+            那个按钮几乎一模一样 —— 两个图标长得像同一个东西。 */}
+        <svg className="ico-md" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M6.4 4h7.6M6.4 8h7.6M6.4 12h7.6" />
+          <path d="M1.8 5.3v5.4L5.2 8z" fill="currentColor" stroke="none" />
+        </svg>
+      </button>
+
+      </div>
+
       {/* <640 的条子上进度条只剩几像素、既看不清也拖不准 —— 全屏播放页有完整的一套 */}
-      <div className="flex min-w-0 flex-1 items-center gap-2.5 max-[640px]:hidden">
-        <span className="shrink-0 text-note text-ink-3 tabular-nums max-[900px]:hidden">
+      <div className="flex w-full min-w-0 items-center gap-2 max-[640px]:hidden">
+        <span className="shrink-0 text-note text-ink-3 tabular-nums">
           {clock(positionMs)}
         </span>
         {/* data-no-drag：进度条上按下是「跳到这儿 / 拖着走」，不是「拖播放条」。
@@ -480,51 +555,6 @@ function FullBar({
           {clock(durationMs)}
         </span>
       </div>
-
-      <button
-        onClick={cycleMode}
-        title={MODE_LABEL[mode]}
-        className={[
-          'hidden size-[40px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
-          mode === 'order' ? 'text-ink-2' : 'text-accent',
-        ].join(' ')}
-      >
-        <ModeIcon mode={mode} />
-      </button>
-
-      {/* 队列抽屉的开关。窄屏隐藏（空间不够，展开的是全屏播放页）。 */}
-      <button
-        type="button"
-        onClick={() => setQueueOpen((v) => !v)}
-        title="播放队列"
-        aria-label="播放队列"
-        aria-expanded={queueOpen}
-        className={[
-          'hidden size-[40px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
-          queueOpen ? 'bg-surface text-ink' : 'text-ink-2',
-        ].join(' ')}
-      >
-        {/* 「播放队列」：三横线 + 左边一个播放三角。以前只有三横线，和「顺序播放」
-            那个按钮几乎一模一样 —— 两个图标长得像同一个东西。 */}
-        <svg className="ico-md" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M6.4 4h7.6M6.4 8h7.6M6.4 12h7.6" />
-          <path d="M1.8 5.3v5.4L5.2 8z" fill="currentColor" stroke="none" />
-        </svg>
-      </button>
-
-      {/* 收起。它和上面两个按钮不是一类：那两个改的是播放，这个改的是**这条东西本身**。
-          箭头**左右向**（用户 2026-11-06）：上下箭头读起来像「升起/落下」，和收起无关。 */}
-      <button
-        type="button"
-        onClick={onMinimize}
-        title="收起播放条"
-        aria-label="收起播放条"
-        className="hidden size-[40px] shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink min-[901px]:flex"
-      >
-        <svg className="ico-md" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M10 3.5 5.5 8 10 12.5" />
-        </svg>
-      </button>
 
       {queueOpen && (
         <div className="absolute right-2 bottom-[calc(100%+10px)] z-20 w-[320px] rounded-xl border border-line bg-float p-2 shadow-[0_16px_48px_#000a]">

@@ -96,7 +96,9 @@ export default function SettingsPage() {
   const section = (rawSection as SectionId | undefined) ?? 'library';
   const setSection = (id: SectionId) => navigate(`/settings/${id}`, { replace: true });
 
-  const { closing, close } = useOverlayClose('/');
+  // 2026-11-06：去掉进场 / 退场动画（用户：「打开设置页面那个过渡动画先删了，不自然」）。
+  // 连那 180ms 的退场等待一起去掉 —— 没有动画还等，就只是「点了半天没反应」。
+  const { close } = useOverlayClose('/', 0);
   useEscapeToClose(close);
   const { user } = useSession();
 
@@ -125,10 +127,7 @@ export default function SettingsPage() {
   return (
     <div
       data-overlay
-      className={[
-        'app-bg fixed inset-0 z-50 flex flex-col overflow-hidden',
-        closing ? 'anim-overlay-out' : 'anim-overlay-in',
-      ].join(' ')}
+      className="app-bg fixed inset-0 z-50 flex flex-col overflow-hidden"
     >
       {/* 标题栏通栏（`设置 / 分节` 靠左、关闭靠右）：它是「窗口」的一部分，
           不跟着下面那块 1040 的工作区一起居中。 */}
