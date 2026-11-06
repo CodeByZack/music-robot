@@ -611,12 +611,14 @@ function SmallBar({
             playing ? 'opacity-0 group-hover/disc:opacity-100' : 'opacity-100',
           ].join(' ')}
         >
+          {/* 64px 的唱片上，播放/暂停要够大才按得准也看得清（用户 2026-11-06：
+              「收起来的时候播放暂停按钮再调大一点」）—— 21 → 28 */}
           {playing ? (
-            <svg className="ico-lg" viewBox="0 0 16 16" fill="currentColor">
+            <svg className="ico-xl" viewBox="0 0 16 16" fill="currentColor">
               <path d="M5 3.5h2.4v9H5zM8.6 3.5H11v9H8.6z" />
             </svg>
           ) : (
-            <svg className="ico-lg translate-x-[1px]" viewBox="0 0 16 16" fill="currentColor">
+            <svg className="ico-xl translate-x-[1px]" viewBox="0 0 16 16" fill="currentColor">
               <path d="M5 3.5v9L13 8z" />
             </svg>
           )}
