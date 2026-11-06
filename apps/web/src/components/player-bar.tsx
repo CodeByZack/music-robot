@@ -23,7 +23,7 @@ function ModeIcon({ mode }: { mode: PlayMode }) {
     // 以前这里是**三条横线** —— 和右边的「播放队列」图标几乎一样，两个按钮长得像同一个东西
     // （用户 2026-11-05：「重复的图标处理下」）。顺序播放改成前进箭头，一眼能分开。
     return (
-      <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      <svg className="ico-md" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
         <path d="M2.5 8h10" />
         <path d="M9.2 4.8 12.5 8l-3.3 3.2" />
       </svg>
@@ -31,7 +31,7 @@ function ModeIcon({ mode }: { mode: PlayMode }) {
   }
   if (mode === 'shuffle') {
     return (
-      <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      <svg className="ico-md" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
         <path d="M2 5h2.5l7 6H14" />
         <path d="M2 11h2.5l7-6H14" />
         <path d="M12 3.2 14 5l-2 1.8" />
@@ -40,7 +40,7 @@ function ModeIcon({ mode }: { mode: PlayMode }) {
     );
   }
   return (
-    <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+    <svg className="ico-md" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
       <path d="M3 8a5 5 0 0 1 5-5h3.5" />
       <path d="M9.5 1.2 11.7 3 9.5 4.8" />
       <path d="M13 8a5 5 0 0 1-5 5H4.5" />
@@ -405,7 +405,7 @@ function FullBar({
         title="上一首"
         className="flex size-[40px] shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink max-[900px]:size-[32px]"
       >
-        <svg className="ico-md" viewBox="0 0 16 16" fill="currentColor">
+        <svg className="ico-lg" viewBox="0 0 16 16" fill="currentColor">
           <path d="M12.5 4v8l-6-4z" />
           <path d="M3.5 4h1.2v8H3.5z" />
         </svg>
@@ -417,11 +417,11 @@ function FullBar({
         className="flex size-[48px] shrink-0 items-center justify-center rounded-full bg-ink text-[#14121b] transition-transform hover:scale-105 max-[900px]:size-[38px]"
       >
         {playing ? (
-          <svg className="ico-md" viewBox="0 0 16 16" fill="currentColor">
+          <svg className="ico-lg" viewBox="0 0 16 16" fill="currentColor">
             <path d="M5 3.5h2.4v9H5zM8.6 3.5H11v9H8.6z" />
           </svg>
         ) : (
-          <svg className="ico-md translate-x-[1px]" viewBox="0 0 16 16" fill="currentColor">
+          <svg className="ico-lg translate-x-[1px]" viewBox="0 0 16 16" fill="currentColor">
             <path d="M5 3.5v9L13 8z" />
           </svg>
         )}
@@ -432,7 +432,7 @@ function FullBar({
         title="下一首"
         className="flex size-[40px] shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink max-[900px]:size-[32px]"
       >
-        <svg className="ico-md" viewBox="0 0 16 16" fill="currentColor">
+        <svg className="ico-lg" viewBox="0 0 16 16" fill="currentColor">
           <path d="M3.5 4v8l6-4z" />
           <path d="M11.3 4h1.2v8h-1.2z" />
         </svg>
@@ -506,7 +506,7 @@ function FullBar({
       >
         {/* 「播放队列」：三横线 + 左边一个播放三角。以前只有三横线，和「顺序播放」
             那个按钮几乎一模一样 —— 两个图标长得像同一个东西。 */}
-        <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <svg className="ico-md" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M6.4 4h7.6M6.4 8h7.6M6.4 12h7.6" />
           <path d="M1.8 5.3v5.4L5.2 8z" fill="currentColor" stroke="none" />
         </svg>
@@ -521,7 +521,7 @@ function FullBar({
         aria-label="收起播放条"
         className="hidden size-[40px] shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink min-[901px]:flex"
       >
-        <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <svg className="ico-md" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M10 3.5 5.5 8 10 12.5" />
         </svg>
       </button>
@@ -612,11 +612,11 @@ function SmallBar({
           ].join(' ')}
         >
           {playing ? (
-            <svg className="ico-md" viewBox="0 0 16 16" fill="currentColor">
+            <svg className="ico-lg" viewBox="0 0 16 16" fill="currentColor">
               <path d="M5 3.5h2.4v9H5zM8.6 3.5H11v9H8.6z" />
             </svg>
           ) : (
-            <svg className="ico-md translate-x-[1px]" viewBox="0 0 16 16" fill="currentColor">
+            <svg className="ico-lg translate-x-[1px]" viewBox="0 0 16 16" fill="currentColor">
               <path d="M5 3.5v9L13 8z" />
             </svg>
           )}
@@ -644,7 +644,7 @@ function SmallBar({
           '[@media(hover:none)]:translate-x-0 [@media(hover:none)]:opacity-100',
         ].join(' ')}
       >
-        <svg className="ico-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M6 3.5 10.5 8 6 12.5" />
         </svg>
       </button>
