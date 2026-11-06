@@ -114,7 +114,8 @@ function SideNav({ rail, onNavigate }: { rail: boolean; onNavigate?: () => void 
             <path d="M6 12.5a2 2 0 1 1-1.5-1.94V4.2l7-1.6v7.4a2 2 0 1 1-1.5-1.94V5.1L6 6.1z" />
           </svg>
         </span>
-        {!rail && <b className="text-sm font-semibold tracking-[.1px]">music-robot</b>}
+        {/* 品牌字 2026-11-06 从 15 提到 18：侧栏里它是最上面一行，15 号看着像导航项 */}
+        {!rail && <b className="text-section font-semibold tracking-[-.2px]">music-robot</b>}
       </Link>
 
       <nav className="flex flex-col gap-px">

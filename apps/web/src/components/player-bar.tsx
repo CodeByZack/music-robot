@@ -248,14 +248,17 @@ export default function PlayerBar() {
     // 也会显示抓手，看着像不该点。
     '[&_button]:cursor-pointer [&_a]:cursor-pointer',
     pos ? '' : 'left-1/2 -translate-x-1/2',
-    // 收起态**没有外壳**：就是一张唱片 + 一颗小箭头（用户 2026-11-06：
-    // 「收起来的时候就是一个圆圈就行了」）。唱片自己带阴影，浮在内容上也分得开。
+    // 展开 ⇄ 收起要**动**起来（用户 2026-11-06）。⚠️ 只过渡几何属性：
+    // 加 `transition-all` 会把拖动时的 left/top 也一起过渡，变成拖不动的水滴。
+    'transition-[width,height,border-radius,padding,gap] duration-200 ease-out',
+    // 收起态没有外壳：就是一张唱片（用户：「收起来的时候就是一个圆圈就行了」）。
+    // **尺寸两种状态都写死**，否则 width 从 auto 到固定值没法过渡。
     small
-      ? 'bottom-[18px] gap-2'
+      ? 'bottom-[18px] h-16 w-16 justify-center gap-0'
       : [
-          'bottom-[18px] h-[84px] w-[min(840px,calc(100%-56px))] gap-4 rounded-2xl border border-line px-5',
+          'bottom-[18px] h-[84px] w-[min(760px,calc(100%-56px))] gap-2.5 rounded-2xl border border-line px-4',
           'bg-glass shadow-[0_8px_32px_rgba(0,0,0,.42)] backdrop-blur-[18px] backdrop-saturate-150',
-          'max-[900px]:bottom-3 max-[900px]:h-14 max-[900px]:w-[calc(100%-24px)] max-[900px]:gap-2.5 max-[900px]:px-3',
+          'max-[900px]:bottom-3 max-[900px]:h-14 max-[900px]:w-[calc(100%-24px)] max-[900px]:gap-2 max-[900px]:px-3',
         ].join(' '),
   ].join(' ');
 
@@ -281,6 +284,14 @@ export default function PlayerBar() {
       style={pos ? { left: pos.x, top: pos.y, bottom: 'auto' } : undefined}
       className={boxClass}
     >
+      {/* key 一换就重放淡入：外壳的宽高在过渡，内容硬切会闪一下 */}
+      <div
+        key={small ? 'small' : 'full'}
+        className={[
+          'anim-bar flex min-w-0 flex-1 items-center',
+          small ? 'justify-center' : 'gap-2.5 max-[900px]:gap-2',
+        ].join(' ')}
+      >
       {small ? (
         <SmallBar song={song} playing={playing} toggle={toggle} onExpand={() => setSmall(false)} />
       ) : (
@@ -307,6 +318,7 @@ export default function PlayerBar() {
           onMinimize={() => setSmall(true)}
         />
       )}
+      </div>
     </div>
   );
 }
@@ -378,7 +390,7 @@ function FullBar({
           rounded="rounded-md"
           glyphClass="text-sm"
         />
-        <div className="w-[150px] min-w-0 shrink-0 max-[900px]:w-auto max-[900px]:flex-1">
+        <div className="w-[130px] min-w-0 shrink-0 max-[900px]:w-auto max-[900px]:flex-1">
           <div className="overflow-hidden text-lead font-medium text-ellipsis whitespace-nowrap">
             {song.title ?? '（无标题）'}
           </div>
@@ -391,7 +403,7 @@ function FullBar({
       <button
         onClick={prev}
         title="上一首"
-        className="flex size-[38px] shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink max-[900px]:size-[30px]"
+        className="flex size-[40px] shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink max-[900px]:size-[32px]"
       >
         <svg className="ico-md" viewBox="0 0 16 16" fill="currentColor">
           <path d="M12.5 4v8l-6-4z" />
@@ -402,7 +414,7 @@ function FullBar({
       <button
         onClick={toggle}
         title={playing ? '暂停' : '播放'}
-        className="flex size-[46px] shrink-0 items-center justify-center rounded-full bg-ink text-[#14121b] transition-transform hover:scale-105 max-[900px]:size-[36px]"
+        className="flex size-[48px] shrink-0 items-center justify-center rounded-full bg-ink text-[#14121b] transition-transform hover:scale-105 max-[900px]:size-[38px]"
       >
         {playing ? (
           <svg className="ico-md" viewBox="0 0 16 16" fill="currentColor">
@@ -418,7 +430,7 @@ function FullBar({
       <button
         onClick={next}
         title="下一首"
-        className="flex size-[38px] shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink max-[900px]:size-[30px]"
+        className="flex size-[40px] shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink max-[900px]:size-[32px]"
       >
         <svg className="ico-md" viewBox="0 0 16 16" fill="currentColor">
           <path d="M3.5 4v8l6-4z" />
@@ -473,7 +485,7 @@ function FullBar({
         onClick={cycleMode}
         title={MODE_LABEL[mode]}
         className={[
-          'hidden size-[34px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
+          'hidden size-[40px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
           mode === 'order' ? 'text-ink-2' : 'text-accent',
         ].join(' ')}
       >
@@ -488,7 +500,7 @@ function FullBar({
         aria-label="播放队列"
         aria-expanded={queueOpen}
         className={[
-          'hidden size-[34px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
+          'hidden size-[40px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
           queueOpen ? 'bg-surface text-ink' : 'text-ink-2',
         ].join(' ')}
       >
@@ -507,7 +519,7 @@ function FullBar({
         onClick={onMinimize}
         title="收起播放条"
         aria-label="收起播放条"
-        className="hidden size-[34px] shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink min-[901px]:flex"
+        className="hidden size-[40px] shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink min-[901px]:flex"
       >
         <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M10 3.5 5.5 8 10 12.5" />
@@ -610,14 +622,29 @@ function SmallBar({
           )}
         </span>
       </button>
+      {/*
+        展开箭头做成**贴着唱片右下角的一颗小圆钮**，而且**平时不出现**。
+        之前它是一颗悬在唱片右边的裸箭头 —— 用户 2026-11-06：「这个箭头有点突兀」。
+        现在：静止时光秃秃一张唱片（就是他最初要的「就是一个圆圈」），鼠标进来才
+        从唱片边缘探出来一颗带底色的圆钮；触屏（hover:none）没有「进来」这个动作，
+        所以那种设备上一直显示。
+      */}
       <button
         type="button"
         onClick={onExpand}
         title="展开播放条"
         aria-label="展开播放条"
-        className="flex size-7 shrink-0 items-center justify-center rounded-full text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink group-hover:text-ink-2"
+        className={[
+          'absolute top-1/2 -right-3 z-10 flex size-6 -translate-y-1/2 translate-x-1 items-center justify-center',
+          'rounded-full border border-line bg-float text-ink-3 shadow-[0_2px_10px_rgba(0,0,0,.5)]',
+          'opacity-0 transition-all duration-150 hover:text-ink',
+          'group-hover:translate-x-0 group-hover:opacity-100',
+          'focus-visible:translate-x-0 focus-visible:opacity-100',
+          // 触屏设备没有 hover，箭头常驻
+          '[@media(hover:none)]:translate-x-0 [@media(hover:none)]:opacity-100',
+        ].join(' ')}
       >
-        <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <svg className="ico-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M6 3.5 10.5 8 6 12.5" />
         </svg>
       </button>

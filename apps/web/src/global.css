@@ -315,6 +315,15 @@
   .anim-page {
     animation: page-in 0.12s ease-out both;
   }
+  /* 播放条展开 / 收起时，里面的内容淡入一下 —— 外壳的宽高在过渡，内容硬切会闪。 */
+  @keyframes bar-in {
+    from {
+      opacity: 0;
+    }
+  }
+  .anim-bar {
+    animation: bar-in 0.18s ease-out both;
+  }
   /* 收起后的唱片：播放时匀速转一圈 9 秒。
      暂停用 animation-play-state 控制（见 player-bar.tsx）——
      直接摘掉 animation 会「跳回 0 度」，再播时唱片像被拧了一把。 */
@@ -332,7 +341,8 @@
     .anim-overlay-out,
     .anim-toast,
     .anim-page,
-    .anim-disc {
+    .anim-disc,
+    .anim-bar {
       animation: none;
     }
   }
