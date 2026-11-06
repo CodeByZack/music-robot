@@ -30,7 +30,7 @@ export function ListSkeleton({ rows = 8 }: { rows?: number }) {
 export function GridSkeleton({ count = 12 }: { count?: number }) {
   return (
     <div
-      className="grid gap-x-4 gap-y-6 [grid-template-columns:repeat(auto-fill,minmax(160px,1fr))]"
+      className="grid gap-x-4 gap-y-6 [grid-template-columns:repeat(auto-fill,minmax(144px,1fr))]"
       aria-hidden
     >
       {Array.from({ length: count }).map((_, i) => (

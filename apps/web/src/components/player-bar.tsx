@@ -251,9 +251,9 @@ export default function PlayerBar() {
     // 收起态**没有外壳**：就是一张唱片 + 一颗小箭头（用户 2026-11-06：
     // 「收起来的时候就是一个圆圈就行了」）。唱片自己带阴影，浮在内容上也分得开。
     small
-      ? 'bottom-[18px] gap-1.5'
+      ? 'bottom-[18px] gap-2'
       : [
-          'bottom-[18px] h-[72px] w-[min(720px,calc(100%-56px))] gap-4 rounded-2xl border border-line px-4',
+          'bottom-[18px] h-[84px] w-[min(840px,calc(100%-56px))] gap-4 rounded-2xl border border-line px-5',
           'bg-glass shadow-[0_8px_32px_rgba(0,0,0,.42)] backdrop-blur-[18px] backdrop-saturate-150',
           'max-[900px]:bottom-3 max-[900px]:h-14 max-[900px]:w-[calc(100%-24px)] max-[900px]:gap-2.5 max-[900px]:px-3',
         ].join(' '),
@@ -374,15 +374,15 @@ function FullBar({
         {/* 真封面。没内嵌封面的歌由 Cover 自己退回 ♪ 占位。 */}
         <Cover
           id={song.id}
-          className="size-12 shrink-0 transition-colors group-hover:brightness-110 max-[900px]:size-9"
+          className="size-14 shrink-0 transition-colors group-hover:brightness-110 max-[900px]:size-10"
           rounded="rounded-md"
           glyphClass="text-sm"
         />
-        <div className="w-[170px] min-w-0 shrink-0 max-[900px]:w-auto max-[900px]:flex-1">
-          <div className="overflow-hidden font-medium text-ellipsis whitespace-nowrap">
+        <div className="w-[150px] min-w-0 shrink-0 max-[900px]:w-auto max-[900px]:flex-1">
+          <div className="overflow-hidden text-lead font-medium text-ellipsis whitespace-nowrap">
             {song.title ?? '（无标题）'}
           </div>
-          <div className="overflow-hidden text-xs leading-4 text-ellipsis whitespace-nowrap text-ink-3">
+          <div className="overflow-hidden text-note leading-5 text-ellipsis whitespace-nowrap text-ink-3">
             {song.artists ?? '（未知歌手）'}
           </div>
         </div>
@@ -391,7 +391,7 @@ function FullBar({
       <button
         onClick={prev}
         title="上一首"
-        className="flex size-[34px] shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink"
+        className="flex size-[38px] shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink max-[900px]:size-[30px]"
       >
         <svg className="ico-md" viewBox="0 0 16 16" fill="currentColor">
           <path d="M12.5 4v8l-6-4z" />
@@ -402,14 +402,14 @@ function FullBar({
       <button
         onClick={toggle}
         title={playing ? '暂停' : '播放'}
-        className="flex size-[40px] shrink-0 items-center justify-center rounded-full bg-ink text-[#14121b] transition-transform hover:scale-105"
+        className="flex size-[46px] shrink-0 items-center justify-center rounded-full bg-ink text-[#14121b] transition-transform hover:scale-105 max-[900px]:size-[36px]"
       >
         {playing ? (
-          <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor">
+          <svg className="ico-md" viewBox="0 0 16 16" fill="currentColor">
             <path d="M5 3.5h2.4v9H5zM8.6 3.5H11v9H8.6z" />
           </svg>
         ) : (
-          <svg className="ico-sm translate-x-[1px]" viewBox="0 0 16 16" fill="currentColor">
+          <svg className="ico-md translate-x-[1px]" viewBox="0 0 16 16" fill="currentColor">
             <path d="M5 3.5v9L13 8z" />
           </svg>
         )}
@@ -418,7 +418,7 @@ function FullBar({
       <button
         onClick={next}
         title="下一首"
-        className="flex size-[34px] shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink"
+        className="flex size-[38px] shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink max-[900px]:size-[30px]"
       >
         <svg className="ico-md" viewBox="0 0 16 16" fill="currentColor">
           <path d="M3.5 4v8l6-4z" />
@@ -426,8 +426,9 @@ function FullBar({
         </svg>
       </button>
 
-      <div className="flex min-w-0 flex-1 items-center gap-2.5">
-        <span className="shrink-0 text-cap text-ink-3 tabular-nums max-[900px]:hidden">
+      {/* <640 的条子上进度条只剩几像素、既看不清也拖不准 —— 全屏播放页有完整的一套 */}
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 max-[640px]:hidden">
+        <span className="shrink-0 text-note text-ink-3 tabular-nums max-[900px]:hidden">
           {clock(positionMs)}
         </span>
         {/* data-no-drag：进度条上按下是「跳到这儿 / 拖着走」，不是「拖播放条」。
@@ -463,7 +464,7 @@ function FullBar({
             style={{ left: pct + '%' }}
           />
         </div>
-        <span className="shrink-0 text-cap text-ink-3 tabular-nums max-[900px]:hidden">
+        <span className="shrink-0 text-note text-ink-3 tabular-nums max-[900px]:hidden">
           {clock(durationMs)}
         </span>
       </div>
@@ -472,7 +473,7 @@ function FullBar({
         onClick={cycleMode}
         title={MODE_LABEL[mode]}
         className={[
-          'hidden size-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
+          'hidden size-[34px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
           mode === 'order' ? 'text-ink-2' : 'text-accent',
         ].join(' ')}
       >
@@ -487,7 +488,7 @@ function FullBar({
         aria-label="播放队列"
         aria-expanded={queueOpen}
         className={[
-          'hidden size-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
+          'hidden size-[34px] shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
           queueOpen ? 'bg-surface text-ink' : 'text-ink-2',
         ].join(' ')}
       >
@@ -506,7 +507,7 @@ function FullBar({
         onClick={onMinimize}
         title="收起播放条"
         aria-label="收起播放条"
-        className="hidden size-8 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink min-[901px]:flex"
+        className="hidden size-[34px] shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink min-[901px]:flex"
       >
         <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M10 3.5 5.5 8 10 12.5" />
@@ -584,7 +585,7 @@ function SmallBar({
         onClick={toggle}
         title={playing ? '暂停' : '播放'}
         aria-label={playing ? '暂停' : '播放'}
-        className="group/disc relative block size-[52px] shrink-0 overflow-hidden rounded-full border border-line shadow-[0_8px_24px_rgba(0,0,0,.45)]"
+        className="group/disc relative block size-16 shrink-0 overflow-hidden rounded-full border border-line shadow-[0_8px_24px_rgba(0,0,0,.45)]"
       >
         <span
           className="anim-disc block size-full"
@@ -599,11 +600,11 @@ function SmallBar({
           ].join(' ')}
         >
           {playing ? (
-            <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor">
+            <svg className="ico-md" viewBox="0 0 16 16" fill="currentColor">
               <path d="M5 3.5h2.4v9H5zM8.6 3.5H11v9H8.6z" />
             </svg>
           ) : (
-            <svg className="ico-sm translate-x-[1px]" viewBox="0 0 16 16" fill="currentColor">
+            <svg className="ico-md translate-x-[1px]" viewBox="0 0 16 16" fill="currentColor">
               <path d="M5 3.5v9L13 8z" />
             </svg>
           )}
@@ -614,9 +615,9 @@ function SmallBar({
         onClick={onExpand}
         title="展开播放条"
         aria-label="展开播放条"
-        className="flex size-6 shrink-0 items-center justify-center rounded-full text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink group-hover:text-ink-2"
+        className="flex size-7 shrink-0 items-center justify-center rounded-full text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink group-hover:text-ink-2"
       >
-        <svg className="ico-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M6 3.5 10.5 8 6 12.5" />
         </svg>
       </button>

@@ -124,7 +124,9 @@ export default function HomePage() {
         {rec.loading ? (
           <GridSkeleton count={6} />
         ) : (
-          <div className="grid grid-cols-2 gap-x-4 gap-y-6 min-[640px]:grid-cols-3 min-[860px]:grid-cols-4 min-[1100px]:grid-cols-6">
+          // 与专辑 / 歌单 / 歌手页同一个网格模板。以前这里写死 6 列，结果封面比别的页面还大
+          // （2026-11-06 用户：图片有点大了，对比着看的话）。
+          <div className="grid gap-x-4 gap-y-6 [grid-template-columns:repeat(auto-fill,minmax(144px,1fr))]">
             {added.map((s) => (
               <button
                 key={s.id}

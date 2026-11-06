@@ -39,7 +39,7 @@ export default function AlbumsPage() {
           action={{ label: '去设置', to: '/settings' }}
         />
       ) : (
-        <div className="grid gap-x-4 gap-y-6 [grid-template-columns:repeat(auto-fill,minmax(160px,1fr))]">
+        <div className="grid gap-x-4 gap-y-6 [grid-template-columns:repeat(auto-fill,minmax(144px,1fr))]">
           {(data?.items ?? []).map((a) => (
             <Link key={a.id} to={`/albums/${a.id}`} className="group min-w-0 rounded-lg">
               <Cover

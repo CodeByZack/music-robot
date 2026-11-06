@@ -262,7 +262,8 @@ export default function SongTable({
 
   const compact = density === 'compact';
   // 行高与封面色块一起缩 —— 只缩行高会显得「挤」，只缩封面会显得「空」。
-  const rowH = compact ? 'h-11' : 'h-14';
+  // 2026-11-06 又整体加了一档（56 → 60 / 44 → 48）：用户觉得列表比界面其它部分小一号。
+  const rowH = compact ? 'h-12' : 'h-[60px]';
 
   if (songs.length === 0) {
     return (
@@ -277,7 +278,7 @@ export default function SongTable({
 
   return (
     <div className="w-full overflow-x-auto">
-      <table className="w-full min-w-0 border-collapse text-nav max-[900px]:[table-layout:fixed]">
+      <table className="w-full min-w-0 border-collapse text-sm max-[900px]:[table-layout:fixed]">
         <thead>
           <tr className="text-cap font-normal text-ink-4">
             {showIndex && (
@@ -373,7 +374,7 @@ export default function SongTable({
               <td className="overflow-hidden px-3">
                 <div className="flex min-w-0 items-center gap-3">
                   {showCover && (
-                    <Cover id={s.id} className="size-8 shrink-0" rounded="rounded" glyphClass="text-xs" />
+                    <Cover id={s.id} className="size-9 shrink-0" rounded="rounded" glyphClass="text-xs" />
                   )}
                   <span className="min-w-0">
                     <span

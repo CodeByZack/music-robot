@@ -111,7 +111,7 @@ export default function LibraryPage() {
                 onClick={toggleDensity}
                 title={density === 'cozy' ? '切换成紧凑列表' : '切换成宽松列表'}
                 aria-label="切换列表密度"
-                className="flex size-8 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+                className="hidden size-8 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink min-[641px]:flex"
               >
                 <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor">
                   <rect x="2" y="3.6" width="2.6" height="2.6" rx="0.7" />
