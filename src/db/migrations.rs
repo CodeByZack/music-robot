@@ -184,6 +184,20 @@ const MIGRATION_9_DROP_SCRAPE_ERROR: &str = r#"
 ALTER TABLE songs DROP COLUMN scrape_error;
 "#;
 
+/// 第 10 版迁移：**每首歌自己的封面**。
+///
+/// 之前封面只存在于「专辑表（按专辑共享）」和「音频文件内嵌」两处，改一首歌的封面
+/// 只能写文件 —— 于是「保存到数据库」这条路对封面不存在，界面上只能灰着保存按钮。
+/// 这张表补上那一格（见 `db::repos::song_covers` 的模块文档）。
+const MIGRATION_10_SONG_COVERS: &str = r#"
+CREATE TABLE song_covers (
+    song_id    INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
+    data       BLOB    NOT NULL,
+    mime       TEXT    NOT NULL,
+    updated_at INTEGER NOT NULL
+);
+"#;
+
 pub const MIGRATIONS: &[Migration] = &[
     Migration {
         version: 1,
@@ -229,6 +243,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 9,
         name: "drop_scrape_error",
         sql: MIGRATION_9_DROP_SCRAPE_ERROR,
+    },
+    Migration {
+        version: 10,
+        name: "song_covers",
+        sql: MIGRATION_10_SONG_COVERS,
     },
 ];
 

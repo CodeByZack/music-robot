@@ -147,6 +147,62 @@ localStorage，下次打开有记录就默认显示出来；歌曲列表上加�
 * 仍然全量（用户明确说可以）：收藏、歌曲请求、用户、歌单、问题标记。
   问题标记顺手把前端 limit 提到 200（后端上限），否则积压超过 50 条列表会少一截。
 
+### 2026-11-06 深夜：封面也变成「保存到数据库」的一个字段
+
+用户：「不能合成一起作为数据保存嘛？像其它字段一样 —— 虽然它确实特殊，但真的做不到嘛」
+
+* 之前封面只有两处落点：`albums.cover_data`（**按专辑共享**）和音频文件内嵌那张。
+  于是标签编辑页挑一张新封面时，「保存到数据库」这条路根本不存在，界面只能灰着按钮。
+* 现在：迁移 **v10** 建 `song_covers(song_id PK → songs ON DELETE CASCADE, data, mime, updated_at)`，
+  一首歌一张；`PATCH /api/songs/{id}` 收 `cover: {data} | null`（base64 / data URL，MIME 按文件头嗅探），
+  `GET /api/songs/{id}/cover` 的优先级变成 **song_covers → 缓存文件 → 文件内嵌 → 专辑表**。
+  改一首歌的封面**不会**连带改同专辑其它歌（所以没复用 albums 那一列）。
+* 前端：封面直接进 DB patch，底部只有「N 处待保存 / 与数据库一致」两种状态；
+  保存成功后封面区显示刚存进去的那张（`savedCover`），同时记住 `pendingFileCover`，
+  下次「同步到文件」会把它一起写进文件。
+* 测试：`db_cover_survives_a_save_and_disappears_on_clear`（存 → 读字节/MIME → 清空后 404）。
+* ⚠️ 改了后端就得重启 `target/debug/music-robot serve`，否则前端保存封面会 400（未知字段 cover）。
+
+### 2026-11-06 深夜 · 补丁：同步预览现在自己比对封面
+
+用户报：「同步到文件 没有识别到封面的差异」。
+
+原因是**判断依据在前端内存里**：只有「这次会话里换过封面」时才会把封面塞进 dry-run 请求，
+刷新页面（或换台设备）之后那个标记就没了，于是预览显示「文件和数据库已经一致」——假的。
+
+改成后端比对：`service/tag_edit.rs` 的 `with_db_cover()` 在**调用方没指定封面**时，
+读 `song_covers` 里那张和文件的 front cover 逐字节比；不一样就补一个 `replace_cover`，
+一样就什么都不做（所以不会每次同步都重写封面）。`preview` 和 `apply` 都走它。
+前端那个 `pendingFileCover` 内存标记因此删掉了。
+
+实测：换封面 → 保存 → **刷新页面** → 打开「同步到文件」→ 仍显示 `封面 原封面 → 换成数据库里那张`。
+
+### 2026-11-06 深夜 · 刮削也切到 song_covers
+
+用户：「顺手把刮削也切过来，封面在全项目只有一种保存方式」。
+
+* `service/scrape.rs` 的**只入库**分支不再写 `data/covers/{id}.img`，改成把字节带进
+  下面那个事务，`song_covers::put(&tx, …)` 和歌曲行一起提交（超 10 MiB 直接跳过并 warn）。
+* `ScrapeService` 的 `cover_dir` 字段与构造参数**删掉**（只剩 library 那边用它做抽取缓存）。
+* 新增测试 `default_mode_keeps_the_scraped_cover_in_the_database`：
+  走 `scrape_song_with(id, false)`，断言封面进了 `song_covers`、且**文件里的封面一个字节没动**。
+* `cargo test --lib`：561 passed / 0 failed。后端已用新构建重启。
+
+### 2026-11-06 深夜 · 同步到文件的两个收尾
+
+用户：「同步到文件后弹窗状态不对，应该恢复成『没有任何可写入的更改』；另外写入完成后检测下文件合法，
+bak 备份的就可以删了，不要留着。」
+
+* **弹窗状态**：写成功后前端再发一次 `dry_run`（空 fields），用新结果覆盖 `preview`。
+  以前直接把「写入前算出的 diff」留在界面上，按钮还写着「已写入」，看着像没生效。
+* **临时备份**：`service/tag_edit.rs::apply` 里 `.bak` 改成**临时**的 ——
+  写完 → `read_tags` 回读（这一步同时就是「文件是否合法」的校验）→ `sync_db` 成功
+  → **删掉 .bak**。只有「读不回来」时才保留，并在错误里点名那个 .bak 路径。
+  删失败只 warn，不让一次成功的写入变成失败。
+* 提示文案改成「…改动 N 处；校验通过，临时备份已删除」。
+* 顺手删掉用户曲库里遗留的一个 `毛不易-东北民谣.mp3.bak`（先确认当前 mp3 能正常读标签）。
+* `cargo test --lib`：562 passed / 0 failed。
+
 ### ⚠️ 待定（2026-10-16 没做，等拍板）
 
 * ✅ **`/api/settings` + `user_settings` 已连根删除**（用户 2026-10-16 确认）：接口、repo、

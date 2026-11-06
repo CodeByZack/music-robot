@@ -486,8 +486,6 @@ pub struct ScrapeService {
     plugins: Vec<PluginSlot>,
     cfg: ScrapeConfig,
     self_write: Arc<SelfWriteRegistry>,
-    /// 封面缓存目录（`covers/{id}.img`）。只入库模式下封面只能落这里。
-    cover_dir: Option<PathBuf>,
     clock: Arc<dyn Clock>,
     seq: AtomicU64,
 }
@@ -499,9 +497,8 @@ impl ScrapeService {
         plugins: Vec<ScrapePlugin>,
         cfg: ScrapeConfig,
         self_write: Arc<SelfWriteRegistry>,
-        cover_dir: Option<PathBuf>,
     ) -> ScrapeService {
-        ScrapeService::with_clock(db, plugins, cfg, self_write, cover_dir, Arc::new(SystemClock))
+        ScrapeService::with_clock(db, plugins, cfg, self_write, Arc::new(SystemClock))
     }
 
     /// 用可注入的时钟构造（测试用假时钟推进冷却窗口）。
@@ -510,7 +507,6 @@ impl ScrapeService {
         plugins: Vec<ScrapePlugin>,
         cfg: ScrapeConfig,
         self_write: Arc<SelfWriteRegistry>,
-        cover_dir: Option<PathBuf>,
         clock: Arc<dyn Clock>,
     ) -> ScrapeService {
         let slots = plugins
@@ -541,7 +537,6 @@ impl ScrapeService {
             plugins: slots,
             cfg,
             self_write,
-            cover_dir,
             clock,
             seq: AtomicU64::new(0),
         }
@@ -889,8 +884,10 @@ impl ScrapeService {
         // `source` 只有查询接口用得上（给界面看数据来源）；批量落库不需要它。
         let ScrapedHit { plugin, confidence, tags, lyrics, cover_pictures, source: _ } = hit;
         let path = PathBuf::from(&song.file_path);
-        // 只入库模式下封面落到缓存文件后置真，用来在「改动 N 处」里如实报告
+        // 只入库模式下封面落库后置真，用来在「改动 N 处」里如实报告
         let mut cover_saved = false;
+        // 待写进 song_covers 的封面（字节 + MIME）。和歌曲行同一个事务写，避免半截状态。
+        let mut pending_cover: Option<(Vec<u8>, String)> = None;
         // 只入库模式：**一个字节都不写**。连 note_write 都不登记 —— 没写就没有自写事件，
         // 登记了反而会让监听器误以为这个文件刚被我们改过。
         let write_result = if write_files {
@@ -899,18 +896,21 @@ impl ScrapeService {
             self.self_write.note_write(&path);
             write_tags(&path, &meta)
         } else {
-            // 只入库模式：**库里没有封面列**，封面只能落到缓存文件
-            // （`covers/{id}.img`，与 `GET /cover` 和扫描用的是同一个位置）。
+            // 只入库模式：封面落 **song_covers 表**（2026-11-06 起）。
             //
-            // 不做这一步的话，自动刮削（固定 write_files=false）抓到的封面会被
-            // 直接丢掉 —— 「抓了但一张都留不下」（2026-11-02 用户发现）。
-            if let (Some(dir), Some(pics)) = (self.cover_dir.as_deref(), cover_pictures.as_ref()) {
-                if let Some(pic) = pics.first().filter(|p| !p.data.is_empty()) {
-                    let _ = std::fs::create_dir_all(dir);
-                    if std::fs::write(dir.join(format!("{}.img", song.id)), &pic.data).is_ok() {
-                        cover_saved = true;
-                    }
-                }
+            // 以前是写缓存文件 data/covers/{id}.img，理由是「库里没有封面列」。
+            // v10 之后有这张表了，于是全项目只剩一种封面存法：图跟着 music.db 走
+            // （备份、搬家都不会丢），covers/ 退回它本来的身份 —— 只缓存
+            // 「从音频文件里抽出来」的那份。
+            //
+            // 真正写库放在下面的事务里（和歌曲行的更新同一个事务），这里只备好字节。
+            if let Some(pic) = cover_pictures
+                .as_ref()
+                .and_then(|pics| pics.first())
+                .filter(|p| !p.data.is_empty())
+            {
+                pending_cover = Some((pic.data.clone(), pic.mime_type.clone()));
+                cover_saved = true;
             }
             Ok(())
         };
@@ -921,6 +921,18 @@ impl ScrapeService {
         let before = TagSnapshot::of(&song);
         let album_before = album_name(&tx, before.album_id);
         apply_tags_to_song(&tx, &mut song, &tags)?;
+        // 只入库模式抓到的封面落 song_covers（与歌曲行同一事务）。
+        // 超过上限的直接跳过并记一笔：宁可没有封面，也不要往库里塞一段畸形数据。
+        if let Some((data, mime)) = pending_cover.as_ref() {
+            if data.len() > crate::audio::cover::MAX_COVER_BYTES {
+                crate::serverlog::warn(
+                    "scrape",
+                    format!("曲目 {} 的封面 {} 字节超过上限，已跳过", song.id, data.len()),
+                );
+            } else if let Err(e) = crate::db::repos::song_covers::put(&tx, song.id, data, mime) {
+                return Err(ScrapeError::Repo(crate::db::repos::RepoError::Sqlite(e)));
+            }
+        }
         let album_after = album_name(&tx, song.album_id);
         // 歌词只入 DB：Absent = 保留原值，Clear = 清空，Set = 覆盖。
         //
@@ -1937,7 +1949,6 @@ mod tests {
                 plugins,
                 self.config(),
                 Arc::new(SelfWriteRegistry::default()),
-                None, // 单测不写封面缓存
                 clock,
             ))
         }
@@ -2391,6 +2402,33 @@ mod tests {
         assert_eq!(after.pictures[0].data, b"FAKEJPEGBYTES");
         assert_eq!(after.pictures[0].mime_type, "image/jpeg");
         assert_eq!(after.title.as_deref(), Some("With Cover"));
+    }
+
+    /// 2026-11-06：只入库模式（自动刮削固定 write_files=false）抓到的封面落 **song_covers**，
+    /// 不再穿过 `data/covers/{id}.img`。这条测的就是那次切换 —— 文件一个字节都不许动。
+    #[test]
+    fn default_mode_keeps_the_scraped_cover_in_the_database() {
+        let env = Env::new("scrape-cover-db");
+        let song = env.seed_one();
+        let before = read_tags(Path::new(&song.file_path)).expect("读原始标签");
+        let body = r#"printf 'DBCOVERBYTES' > "$wd/cover.jpg"
+  printf '{"id":"%s","protocol":1,"action":"scrape","ok":true,"confidence":0.95,"tags":{"title":"Cover In DB"},"cover":{"path":"cover.jpg","mime":"image/jpeg"}}\n' "$id""#;
+        let service = env.service(vec![plugin(&env, "cover", body)]);
+        // **只入库**那一档（自动刮削用的就是它）
+        assert!(service.scrape_song_with(song.id, false).expect("刮削").is_done());
+
+        // 库里有了
+        let conn = env.pool.acquire().expect("借连接");
+        let stored = crate::db::repos::song_covers::get(&conn, song.id)
+            .expect("读 song_covers")
+            .expect("只入库模式必须把封面存进库");
+        assert_eq!(stored.data, b"DBCOVERBYTES");
+        assert_eq!(stored.mime, "image/jpeg");
+        drop(conn);
+
+        // 文件没被碰过：只入库模式「一个字节都不写」
+        let after = read_tags(Path::new(&song.file_path)).expect("读回文件标签");
+        assert_eq!(after.pictures.len(), before.pictures.len(), "文件里的封面不能被改写");
     }
 
     #[test]

@@ -188,7 +188,7 @@ export function CoverEditor({
         </div>
 
         {err && <p className="text-cap leading-4 text-accent">{err}</p>}
-        {picked && <p className="text-cap leading-4 text-accent">预览的是新封面，写入后才生效。</p>}
+        {picked && <p className="text-cap leading-4 text-accent">封面随「保存」存进数据库；要让文件里也换，用「同步到文件」。</p>}
 
         {children}
 

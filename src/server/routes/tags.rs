@@ -918,6 +918,14 @@ pub async fn update_song_meta(
         .clone();
     check_meta_types(&obj)?;
 
+    // 封面：None = 没提这个字段；Some(None) = 清空；Some(Some((bytes, mime))) = 替换。
+    let cover = match obj.get("cover") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(v) => Some(Some(parse_db_cover(v)?)),
+    };
+    let had_cover = cover.is_some();
+
     let db = Arc::clone(&state.db);
     let updated = run_db(db, move |conn| {
         let Some(mut song) = songs::get(conn, id, false)? else {
@@ -971,6 +979,17 @@ pub async fn update_song_meta(
         // 搜索串必须跟着重建，否则改了标题搜不到
         song.search_text = rebuild_search_text_db(conn, &song)?;
         songs::update_tags(conn, &song)?;
+        // ③ 封面（2026-11-06）：和文本字段一样，「保存到数据库」就落库。
+        //    只写 song_covers 这一张表 —— 不动专辑封面，也不碰文件。
+        match &cover {
+            Some(Some((data, mime))) => {
+                crate::db::repos::song_covers::put(conn, id, data, mime)?;
+            }
+            Some(None) => {
+                crate::db::repos::song_covers::delete(conn, id)?;
+            }
+            None => {}
+        }
         // 改了专辑名之后旧专辑可能已经没人引用 —— 清掉空专辑，别在「专辑」页留 0 首的空壳。
         albums::delete_orphans(conn)?;
         // 出口形状与 GET /api/songs/{id} 完全一致（含专辑名与歌词）
@@ -980,9 +999,55 @@ pub async fn update_song_meta(
     .await?;
 
     match updated {
-        Some(song) => Ok(Json(json!({ "song": song }))),
+        Some(song) => {
+            // 封面变了 → 把「从文件抽出来」的那份缓存删掉。
+            // 不清的话：用户清空数据库封面后，GET /cover 会退到缓存文件，看到的还是旧图。
+            if had_cover {
+                let cover_dir = state.config.audio.cover_dir.clone();
+                let _ = tokio::task::spawn_blocking(move || {
+                    let _ = std::fs::remove_file(
+                        std::path::Path::new(&cover_dir).join(format!("{id}.img")),
+                    );
+                })
+                .await;
+            }
+            Ok(Json(json!({ "song": song })))
+        }
         None => Err(ApiError::not_found("请求的歌曲不存在")),
     }
+}
+
+/// 解析 PATCH 请求体里的 cover：base64 / data URL → (字节, MIME)。
+///
+/// 与写文件那条路的 parse_cover 同一套口径：**MIME 按文件头嗅探**，不信声明；
+/// 上限用 MAX_COVER_BYTES。区别只在于它不产出 Picture，而是直接落库。
+fn parse_db_cover(value: &Value) -> Result<(Vec<u8>, String), ApiError> {
+    let mut data = value
+        .as_object()
+        .and_then(|o| o.get("data"))
+        .and_then(Value::as_str)
+        .ok_or_else(|| ApiError::bad_request("cover.data 期望 base64 字符串"))?;
+    if let Some(rest) = data.strip_prefix("data:") {
+        if let Some((_, body)) = rest.split_once(',') {
+            data = body;
+        }
+    }
+    let bytes = B64
+        .decode(data.trim())
+        .map_err(|e| ApiError::bad_request(format!("封面的 base64 解不开：{e}")))?;
+    if bytes.is_empty() {
+        return Err(ApiError::bad_request("封面数据是空的"));
+    }
+    if bytes.len() > MAX_COVER_BYTES {
+        return Err(ApiError::bad_request(format!(
+            "封面太大（{:.1} MB），上限 {} MB",
+            bytes.len() as f64 / 1048576.0,
+            MAX_COVER_BYTES / 1048576
+        )));
+    }
+    let mime = sniff_image_mime(&bytes)
+        .ok_or_else(|| ApiError::bad_request("封面不是 JPEG / PNG / GIF（按文件头判断）"))?;
+    Ok((bytes, mime.to_string()))
 }
 
 /// 请求体类型校验。
@@ -1001,13 +1066,33 @@ fn check_meta_types(obj: &serde_json::Map<String, Value>) -> Result<(), ApiError
         "timed_lyrics",
     ];
     const NUMS: &[&str] = &["year", "track", "disc"];
+    // 封面按**字节**存，形状和文本 / 数字都不一样：null 或 { data }。
+    const SPECIAL: &[&str] = &["cover"];
 
     for (key, value) in obj {
-        if !TEXT.contains(&key.as_str()) && !NUMS.contains(&key.as_str()) {
+        if !TEXT.contains(&key.as_str())
+            && !NUMS.contains(&key.as_str())
+            && !SPECIAL.contains(&key.as_str())
+        {
             return Err(ApiError::bad_request(format!(
                 "未知字段：{key}（可用：{}）",
-                [TEXT, NUMS].concat().join(", ")
+                [TEXT, NUMS, SPECIAL].concat().join(", ")
             )));
+        }
+        if SPECIAL.contains(&key.as_str()) {
+            if value.is_null() {
+                continue;
+            }
+            let ok = value
+                .as_object()
+                .and_then(|o| o.get("data"))
+                .is_some_and(Value::is_string);
+            if !ok {
+                return Err(ApiError::bad_request(
+                    "字段 cover 期望 { data: <base64> } 或 null",
+                ));
+            }
+            continue;
         }
         if value.is_null() {
             continue;

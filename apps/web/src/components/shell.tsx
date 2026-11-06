@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router';
-import type { Song } from '@music-robot/core';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router';
+import type { Playlist, Song } from '@music-robot/core';
 import { MenuButton } from '@/components/menu.tsx';
 import { ScrapeIndicator } from '@/components/scrape-indicator.tsx';
 import Cover from '@/components/cover.tsx';
 import { api } from '@/lib/client.ts';
 import { usePlayer } from '@/lib/player.tsx';
 import { useSession } from '@/lib/session.tsx';
+import { useAsync } from '@/lib/use-async.tsx';
 
 /**
  * 应用外壳：可收起侧边栏 + 常驻顶栏 + 内容区。
@@ -36,7 +37,6 @@ const NAV: { to: string; label: string; d: string }[] = [
   { to: '/library', label: '音乐库', d: 'M8 2.4 14.2 5.8 8 9.2 1.8 5.8z M2.6 9.6 8 12.5l5.4-2.9' },
   { to: '/albums', label: '专辑', d: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 6.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z' },
   { to: '/artists', label: '歌手', d: 'M8 2.8a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2zM3.2 13.4a4.9 4.9 0 0 1 9.6 0' },
-  { to: '/playlists', label: '歌单', d: 'M2 4h12M2 8h12M2 12h7' },
 ];
 
 /**
@@ -65,7 +65,15 @@ function useNeedRail(): boolean {
 }
 
 /** 导航图标。尺寸走 `.ico-*`（值来自 `--icon-*`），不写死像素。 */
-function Icon({ d, size = 'sm' }: { d: string; size?: 'xs' | 'sm' | 'md' | 'lg' }) {
+function Icon({
+  d,
+  size = 'sm',
+  className = '',
+}: {
+  d: string;
+  size?: 'xs' | 'sm' | 'md' | 'lg';
+  className?: string;
+}) {
   return (
     <svg
       viewBox="0 0 16 16"
@@ -74,7 +82,7 @@ function Icon({ d, size = 'sm' }: { d: string; size?: 'xs' | 'sm' | 'md' | 'lg' 
       strokeWidth={1.5}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={`ico-${size} shrink-0`}
+      className={`ico-${size} shrink-0 ${className}`}
     >
       <path d={d} />
     </svg>
@@ -127,8 +135,119 @@ function SideNav({ rail, onNavigate }: { rail: boolean; onNavigate?: () => void 
             {!rail && <span>{item.label}</span>}
           </NavLink>
         ))}
+        {/* 歌单收进图标导轨时只留一颗入口 —— 名字太长，导轨里塞不下 */}
+        {rail && (
+          <NavLink
+            to="/playlists"
+            title="歌单"
+            onClick={onNavigate}
+            className={({ isActive }) =>
+              [
+                'flex items-center justify-center rounded-md py-2.5 text-sm transition-colors',
+                isActive ? 'bg-surface text-ink' : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+              ].join(' ')
+            }
+          >
+            <Icon d="M2 4h12M2 8h12M2 12h7" size="md" />
+          </NavLink>
+        )}
       </nav>
+
+      {!rail && <PlaylistNav onNavigate={onNavigate} />}
     </>
+  );
+}
+
+/**
+ * 侧栏的**歌单快捷入口**（2026-11-06 用户给了一张 Apple Music 的参考图：
+ * 「把歌单罗列在下面，算是快捷入口，也得留一个看全部歌单的入口」）。
+ *
+ * 结构：小标题「歌单」+ 一行「全部歌单」+ 歌单列表（可滚动）。
+ * 列表自己滚，不跟主导航抢高度 —— 歌单可能有几十个，但上面那 4 项必须一直在。
+ *
+ * ⚠️ 只在**展开态**渲染：图标导轨宽 64px，塞不下名字，那里只留一颗「歌单」入口
+ * （见 SideNav）。窄屏抽屉里照常显示。
+ */
+function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
+  const location = useLocation();
+  // 歌单列表接口自己是全量返回的（歌单是用户自己攒的，量级小），直接拿。
+  const list = useAsync<{ items: Playlist[]; total: number }>(
+    useCallback(() => api.playlists.list(), []),
+    [],
+  );
+  const items: Playlist[] = list.data?.items ?? [];
+  const total = list.data?.total ?? items.length;
+
+  if (items.length === 0) return null;
+
+  const favActive = location.pathname === '/favorites';
+
+  return (
+    // 2026-11-06：和上面的主导航之间**加一条分割线**（用户要求），并整体放大一号。
+    <div className="mt-3 flex min-h-0 flex-1 flex-col border-t border-line-weak pt-3">
+      <div className="flex items-center gap-2 px-3 pb-2">
+        {/* 和主导航同一字号（15），用户 2026-11-06：这行字太小了 */}
+        <span className="text-sm text-ink-4">歌单</span>
+        <span className="flex-1" />
+        {/* 右箭头 = 「看全部歌单」。用图标而不是「全部 1」这种文字，标题行才不挤 */}
+        <Link
+          to="/playlists"
+          onClick={onNavigate}
+          title={`全部歌单（${total}）`}
+          aria-label={`全部歌单，共 ${total} 个`}
+          className="flex size-6 items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink"
+        >
+          <svg
+            className="ico-sm"
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d="M6 3.5 10.5 8 6 12.5" />
+          </svg>
+        </Link>
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto">
+        {/* 收藏是内置歌单，钉在最上面 —— 它没有「全部」那种入口，只能从这里进 */}
+        <Link
+          to="/favorites"
+          onClick={onNavigate}
+          title="收藏"
+          className={[
+            'flex items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-colors',
+            favActive ? 'bg-surface text-ink' : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+          ].join(' ')}
+        >
+          <svg className="ico-md shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+            <path d="M8 13.2S2.6 10 2.6 6.3A2.7 2.7 0 0 1 8 5a2.7 2.7 0 0 1 5.4 1.3C13.4 10 8 13.2 8 13.2z" />
+          </svg>
+          <span className="min-w-0 truncate">收藏</span>
+        </Link>
+        {items.map((pl) => {
+          const active = location.pathname === `/playlists/${pl.id}`;
+          return (
+            <Link
+              key={pl.id}
+              to={`/playlists/${pl.id}`}
+              onClick={onNavigate}
+              title={pl.name}
+              className={[
+                'flex items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-colors',
+                active ? 'bg-surface text-ink' : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+              ].join(' ')}
+            >
+              {/* 参考图里每行左边都有一枚列表图标，用同一枚 */}
+              <Icon d="M2 4h12M2 8h12M2 12h7" size="md" className="text-ink-4" />
+              <span className="min-w-0 truncate">{pl.name}</span>
+            </Link>
+          );
+        })}
+      </div>
+    </div>
   );
 }
 

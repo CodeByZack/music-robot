@@ -138,7 +138,51 @@ impl TagEditService {
         fields: WritableFields,
     ) -> Result<EditResult, TagEditError> {
         let (song, before) = self.current(song_id)?;
+        let fields = self.with_db_cover(song_id, &before, fields);
         Ok(self.diff_result(&song, &before, fields))
+    }
+
+    /// 调用方没指定封面时，**把数据库里那张补进来**。
+    ///
+    /// 为什么需要：2026-11-06 起封面可以「保存到数据库」（\`song_covers\` 表），
+    /// 于是「文件里的图」和「数据库里的图」可能不一致。而「同步到文件」的语义是
+    /// **拿数据库的值去覆盖文件** —— 封面当然也是其中之一。
+    ///
+    /// 以前靠前端在内存里记「刚换过封面」，刷新一次就没了，预览会显示
+    /// 「文件和数据库已经一致」（用户 2026-11-06 截图报的就是这个）。
+    /// 改成由后端自己比对：数据库有图、且和文件里那张不一样 → 提议替换。
+    /// 字节相同就什么都不做，所以不会每次同步都重写封面。
+    fn with_db_cover(
+        &self,
+        song_id: i64,
+        before: &AudioMetadata,
+        fields: WritableFields,
+    ) -> WritableFields {
+        if fields.replace_cover.is_some() || fields.unset_cover {
+            return fields;
+        }
+        let stored = {
+            let Ok(conn) = self.db.acquire() else {
+                return fields;
+            };
+            match crate::db::repos::song_covers::get(&conn, song_id) {
+                Ok(Some(row)) => row,
+                _ => return fields,
+            }
+        };
+        let same = crate::audio::cover::front_cover(&before.pictures)
+            .is_some_and(|p| p.data == stored.data);
+        if same {
+            return fields;
+        }
+        let mut fields = fields;
+        fields.replace_cover = Some(crate::tag::read::Picture {
+            mime_type: stored.mime,
+            pic_type: 3,
+            description: "front".to_string(),
+            data: stored.data,
+        });
+        fields
     }
 
     /// 落盘：写文件标签 → **重新读回** → 同步 DB。
@@ -151,6 +195,7 @@ impl TagEditService {
         backup: bool,
     ) -> Result<EditResult, TagEditError> {
         let (song, before) = self.current(song_id)?;
+        let fields = self.with_db_cover(song_id, &before, fields.clone());
         let result = self.diff_result(&song, &before, fields.clone());
         // 没有变化就不写盘、不动库。重写文件不可撤销，不做无用功。
         // ⚠️ 判断必须包含封面操作：换封面是 1 → 1，diffs 是空的。
@@ -161,9 +206,13 @@ impl TagEditService {
         let intent = merge_fields(fields);
         let path = PathBuf::from(&song.file_path);
 
-        if backup {
-            let bak = format!("{}.bak", song.file_path);
-            std::fs::copy(&path, &bak)
+        // 备份是**临时**的：写完之后能读回来（文件合法）就删掉。
+        // 用户 2026-11-06：「写入完成后检测下文件合法，bak 备份的就可以删了，不要留着。」
+        // 留着的代价是每同步一次多一个 .bak 堆积在曲库里，扫描时还会当成音频文件。
+        // 只有「读不回来 / 写库失败」时才保留 —— 那时候它才是真正有用的救命文件。
+        let bak = backup.then(|| format!("{}.bak", song.file_path));
+        if let Some(bak) = &bak {
+            std::fs::copy(&path, bak)
                 .map_err(|e| TagEditError::Io(format!("备份失败，已中止（原文件未改动）：{e}")))?;
         }
 
@@ -174,8 +223,29 @@ impl TagEditService {
         // 写完**重新读回文件**，拿它当唯一真源更新 DB。
         // 为什么不拿 intent 手工映射成 Song：unset / 多值 / 专辑换名 这些分支在
         // build_song + upsert_album 里已经有唯一一份正确实现，抄一遍必然漂移。
-        let fresh = read_tags(&path).map_err(|e| TagEditError::Read(e.to_string()))?;
+        //
+        // 这一步同时就是「文件是否合法」的校验：能读出标签，说明写进去的是个好文件。
+        let fresh = match read_tags(&path) {
+            Ok(fresh) => fresh,
+            Err(e) => {
+                // 读不回来 = 文件可能坏了：**.bak 必须留着**（这是唯一的退路）。
+                return Err(TagEditError::Read(format!(
+                    "{e}；原文件已备份为 {bak_tip}，可手工恢复",
+                    bak_tip = bak
+                        .as_deref()
+                        .unwrap_or("（本次未备份）")
+                )));
+            }
+        };
         self.sync_db(&song, &fresh, &intent)?;
+
+        // 走到这里 = 文件写成功、能重新读回、DB 也已更新 → 临时备份没用了，删掉。
+        // 删失败只记日志：它顶多是个多余文件，不该让一次成功的写入变成失败。
+        if let Some(bak) = &bak {
+            if let Err(e) = std::fs::remove_file(bak) {
+                crate::serverlog::warn("tags", format!("临时备份 {bak} 删除失败：{e}"));
+            }
+        }
 
         Ok(EditResult { applied: true, ..result })
     }

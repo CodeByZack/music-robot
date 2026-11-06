@@ -11,14 +11,18 @@
  * 这两件事以前共用一个表单和一个按钮，于是「列表变了、文件没变」看着像 bug。
  *
  * ```
- * ┌─ 顶栏：编辑歌曲信息 · 文件名 · 格式 · 大小 · [✕] ───────────────┐
- * ├─ 说明（通栏一行）：改的是数据库，文件不会跟着变 ───────────────┤
- * │ 编辑区（滚动）                   │ 右栏（固定 330px）           │
- * │   左：封面 + 文件信息             │   刮削建议                   │
- * │   右：基本信息 / 编号 / 歌词       │   同步到文件（预览 → 写入）   │
- * │                                  │   [保存到数据库]（钉在底部）  │
- * └──────────────────────────────────┴─────────────────────────────┘
+ * ┌─ 顶栏：编辑歌曲信息 · 文件名 · 格式 · 大小 · [刮削建议][同步到文件][✕] ┐
+ * │ 编辑区（滚动）                                                          │
+ * │   左 248：封面 + 文件信息（只读）     右 flex-1：基本信息 / 编号 / 歌词    │
+ * ├─ 底部动作条：N 处待保存 ············ [撤销改动] [保存] ─────────────────┤
+ * └─────────────────────────────────────────────────────────────────────────┘
  * ```
+ *
+ * 2026-11-06 重排（用户：「抛开目前这个布局，重新设计 —— 重点是歌曲信息编辑；
+ * 写到文件只作为一个功能入口，点完弹一个弹窗，显示预览改动，确认了再写入」）：
+ * 原来右侧那条常驻的「刮削 / 同步」栏整个撤掉，**表单占满宽度**；
+ * 写文件降级成顶栏一颗按钮 → `tag-edit/sync-dialog.tsx` 里看差异再确认。
+ * 页面进出场动画也一并去掉。
  *
  * ## 为什么保存没有「预览」这一步
  *
@@ -53,8 +57,10 @@ import {
   Section,
   type Form,
 } from './tag-edit/parts.tsx';
+import { Dialog } from '@/components/dialog.tsx';
+import { useToast } from '@/components/toast.tsx';
 import { ScrapeSuggestions } from './tag-edit/scrape-suggestions.tsx';
-import { changeCount, SyncPanel, syncStateOf, type FileOnlyField } from './tag-edit/sync-panel.tsx';
+import { changeCount, SyncDialog, syncStateOf, type FileOnlyField } from './tag-edit/sync-dialog.tsx';
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -86,7 +92,9 @@ async function readCachedCover(songId: number): Promise<{ data: string } | undef
 export default function SongEditPage() {
   const { id: rawId } = useParams<{ id: string }>();
   const songId = Number(rawId);
-  const { closing, close } = useOverlayClose('/');
+  // 2026-11-06：去掉进出场动画（用户要求「编辑歌曲信息的过渡动画也先删掉」），
+  // 连退场那 180ms 的等待一起去掉。
+  const { close } = useOverlayClose('/', 0);
 
   const loadSong = useCallback(() => api.library.song(songId), [songId]);
   const songQ = useAsync(loadSong, [songId]);
@@ -112,18 +120,36 @@ export default function SongEditPage() {
 
   // ── 保存到数据库 ────────────────────────────────────────────────────
   const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const toast = useToast();
 
   const patch = useMemo(
     () => (form && initial ? dbPatchOf(form, initial) : { fields: {}, invalid: [] }),
     [form, initial],
   );
-  const dirty = Object.keys(patch.fields).length > 0;
+  // 封面（2026-11-06 起是普通字段，存进 song_covers 表）
+  const [newCover, setNewCover] = useState<string | null>(null);
+  const [dropCover, setDropCover] = useState(false);
+  // 换封面用的缓存失效序号：写盘 / 写库后同一个 URL 在浏览器缓存里还是旧图（已踩），
+  // 端点虽然给了 no-store，这里是第二道保险。
+  const [coverNonce, setCoverNonce] = useState(0);
+  /** 已经存进数据库的那张（显示用；`newCover` 是还没保存的那张）。 */
+  const [savedCover, setSavedCover] = useState<string | null>(null);
+  const coverDirty = newCover !== null || dropCover;
+
+  // 「有改动」＝ 文本/数字字段变了，**或者**封面换了
+  const dirty = Object.keys(patch.fields).length > 0 || coverDirty;
 
   function set<K extends keyof Form>(key: K, value: string) {
     setForm((prev) => (prev ? { ...prev, [key]: value } : prev));
-    setNotice(null);
+    setFailure(null);
+  }
+
+  /** 放弃所有没保存的改动（字段和封面一起）。 */
+  function reset() {
+    if (initial) setForm(initial);
+    setNewCover(null);
+    setDropCover(false);
     setFailure(null);
   }
 
@@ -133,21 +159,33 @@ export default function SongEditPage() {
       setFailure(`这些字段不是有效的非负整数：${patch.invalid.join('、')}`);
       return;
     }
-    if (!dirty) {
-      setNotice('没有字段被改动。');
-      return;
-    }
-    const count = Object.keys(patch.fields).length;
+    if (!dirty) return;
+    const count = Object.keys(patch.fields).length + (coverDirty ? 1 : 0);
     setBusy(true);
     setFailure(null);
-    setNotice(null);
     try {
-      const res = await api.library.update(songId, patch.fields);
+      // 封面和文本字段走**同一个** PATCH（2026-11-06）：后端把它写进 song_covers，
+      // 不碰文件，也不动同专辑其它歌的封面。所以「保存」现在真的能保存封面。
+      const body = {
+        ...patch.fields,
+        ...(newCover ? { cover: { data: newCover } } : dropCover ? { cover: null } : {}),
+      };
+      const res = await api.library.update(songId, body);
       setSong(res.song);
       const next = formFromSong(res.song);
       setForm(next);
       setInitial(next);
-      setNotice(`已保存 ${count} 处到数据库。文件没动 —— 需要的话在右栏「同步到文件」。`);
+      // 数据库里的封面换了 → 界面上的图要重新取（缓存按 URL 来，不换 nonce 还是旧图）。
+      if (coverDirty) {
+        setCoverNonce((n) => n + 1);
+        // 保存后封面区要显示**刚存进去的那张**：文件里那张还是旧的，
+        // 而封面区默认读的是文件内嵌封面（`/tags/cover`）。
+        setSavedCover(dropCover ? null : newCover);
+        setNewCover(null);
+        setDropCover(false);
+        fileQ.reload();
+      }
+      toast(`已保存 ${count} 处到数据库`);
     } catch (e) {
       setFailure(messageOf(e));
     } finally {
@@ -155,14 +193,9 @@ export default function SongEditPage() {
     }
   }
 
-  // ── 封面（属于文件层）────────────────────────────────────────────────
-  const [newCover, setNewCover] = useState<string | null>(null);
-  const [dropCover, setDropCover] = useState(false);
-  // 换封面用的缓存失效序号：写盘后同一个 URL 在浏览器缓存里还是旧图（已踩），
-  // 端点虽然给了 `no-store`，这里是第二道保险。
-  const [coverNonce, setCoverNonce] = useState(0);
 
   // ── 同步到文件 ──────────────────────────────────────────────────────
+  const [syncOpen, setSyncOpen] = useState(false);
   const [preview, setPreview] = useState<TagPatchResult | null>(null);
   const [previewOf, setPreviewOf] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
@@ -171,8 +204,6 @@ export default function SongEditPage() {
   // 备份默认**打开**：写标签不可撤销，多一个 .bak 是这里最划算的保险。
   const [backup, setBackup] = useState(true);
 
-  // 窄屏时右栏详情区的展开状态（宽屏忽略它 —— 那边本来就常显）。
-  const [sheetOpen, setSheetOpen] = useState(false);
 
   // ── 刮削（只查不写）────────────────────────────────────────────────
   //
@@ -237,13 +268,20 @@ export default function SongEditPage() {
       setPreviewOf(syncSig);
       if (write && result.applied) {
         setSyncNotice(
-          `已写入文件：${result.file_name}，改动 ${changeCount(result)} 处${backup ? '，原文件已备份为同名 .bak' : ''}。`,
+          `已写入文件：${result.file_name}，改动 ${changeCount(result)} 处${backup ? '；校验通过，临时备份已删除' : ''}。`,
         );
         // 写成功 = 新封面已经进文件了：本地暂存清掉，回落去读服务端那张。
         setNewCover(null);
         setDropCover(false);
+        setSavedCover(null);
         setCoverNonce((n) => n + 1);
         fileQ.reload();
+        // 写完之后**重新算一遍差异**：这一轮已经写完，正确状态是「没有要写的字段」。
+        // 不重算的话弹窗会一直停在那份「即将写入」的差异上（按钮还写着「已写入」），
+        // 看着像没生效 —— 用户 2026-11-06 报的就是这个。
+        const after = await api.tags.patch(songId, { fields: {}, dry_run: true });
+        setPreview(after);
+        setPreviewOf(syncSig);
       } else if (!result.changed) {
         setSyncNotice('文件和数据库已经一致，没有要写的字段。');
       }
@@ -260,7 +298,6 @@ export default function SongEditPage() {
     setScrapeError(null);
     try {
       setScrape(await api.tags.queryScrape(songId));
-      setSheetOpen(true);
     } catch (e) {
       setScrapeError(messageOf(e));
     } finally {
@@ -294,7 +331,7 @@ export default function SongEditPage() {
       if (p.lyrics) next.lyrics = p.lyrics;
       return next;
     });
-    setNotice('已把这条候选填进表单 —— 还没保存。确认后点「保存到数据库」。');
+    toast('已把这条候选填进表单（还没保存）');
   }
 
   /** 文件里有、数据库里没有的字段（只读）。 */
@@ -317,12 +354,7 @@ export default function SongEditPage() {
    */
   if (!isAdmin) {
     return (
-      <div
-        className={[
-          'app-bg fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 px-6',
-          closing ? 'anim-overlay-out' : 'anim-overlay-in',
-        ].join(' ')}
-      >
+      <div className="bg-canvas fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 px-6">
         <p className="text-lead font-medium">编辑歌曲信息仅管理员可用</p>
         <p className="max-w-[380px] text-center text-nav text-ink-3">
           改库和写文件都会影响所有人的曲库，所以只开放给管理员。
@@ -341,25 +373,38 @@ export default function SongEditPage() {
 
   const fileName = fileQ.data?.file.name ?? '';
   const size = song?.file_size ? `${(song.file_size / 1024 / 1024).toFixed(1)} MB` : '';
-  const saveCount = Object.keys(patch.fields).length;
+  const saveCount = Object.keys(patch.fields).length + (coverDirty ? 1 : 0);
 
   return (
-    <div
-      data-overlay
-      className={[
-        'app-bg fixed inset-0 z-50 flex flex-col overflow-hidden',
-        closing ? 'anim-overlay-out' : 'anim-overlay-in',
-      ].join(' ')}
-    >
-      {/* 顶栏。 */}
-      <header className="flex h-[58px] shrink-0 items-center gap-3 border-b border-line-weak px-5">
-        <h2 className="shrink-0 text-lead font-medium">编辑歌曲信息</h2>
-        <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-cap text-ink-4">
+    // 2026-11-06 重排：**编辑就是主角**。右栏那条常驻的「刮削 / 同步」抽走了，
+    // 「写文件」降级成顶栏的一颗按钮 → 弹窗里看差异 → 确认才写。
+    <div data-overlay className="bg-canvas fixed inset-0 z-50 flex flex-col overflow-hidden">
+      {/* 顶栏：标题 + 文件信息 + 两个动作 + 关闭 */}
+      <header className="flex h-[60px] shrink-0 items-center gap-3 border-b border-line-weak px-6">
+        <h2 className="shrink-0 text-section font-medium">编辑歌曲信息</h2>
+        <span className="min-w-0 truncate text-note text-ink-4">
           {fileName}
           {format ? ` · ${format}` : ''}
           {size ? ` · ${size}` : ''}
         </span>
         <span className="flex-1" />
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={openScrape}
+            disabled={scrapeBusy}
+            className="h-9 shrink-0 rounded-md border border-line px-3.5 text-note text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
+          >
+            {scrapeBusy ? '查询中…' : '刮削建议'}
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setSyncOpen(true)}
+          className="h-9 shrink-0 rounded-md border border-line px-3.5 text-note text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink"
+        >
+          同步到文件
+        </button>
         <button
           type="button"
           onClick={close}
@@ -373,15 +418,6 @@ export default function SongEditPage() {
         </button>
       </header>
 
-      {/* 说明：这一页改的是哪一层。必须写在最上面 —— 用户一进来就得知道
-          「保存」不会动磁盘上的文件。 */}
-      {/* 用**中性**配色而不是警告色：这是一句说明，不是危险提示。
-          真正的危险（不可撤销）在「同步到文件」那一栏里标。 */}
-      <div className="shrink-0 border-b border-line-weak bg-surface px-5 py-2 text-cap leading-4 text-ink-3">
-        这里改的是<b className="font-medium text-ink">数据库</b> —— 保存后列表、详情、搜索立刻生效，
-        <b className="font-medium text-ink">文件不会变</b>。要让文件跟上，用右栏的「同步到文件」。
-      </div>
-
       {songQ.loading ? (
         <div className="p-6">
           <LoadingNote />
@@ -391,21 +427,29 @@ export default function SongEditPage() {
           <ErrorNote message={songQ.error} />
         </div>
       ) : !form || !song ? null : (
-        <div className="flex min-h-0 flex-1 flex-col min-[1100px]:flex-row">
-          {/* 编辑区（滚动）。只管数据库字段 —— 刮削与同步都在右栏。 */}
-          <div className="min-h-0 flex-1 overflow-auto px-5 py-5">
-            <div className="mx-auto flex max-w-[940px] flex-col gap-5 min-[760px]:flex-row min-[760px]:items-start">
-              <aside className="w-full shrink-0 min-[760px]:w-[210px]">
+        <>
+          <div className="min-h-0 flex-1 overflow-auto px-6 py-6">
+            <div className="mx-auto flex max-w-[1060px] flex-col gap-8 min-[880px]:flex-row min-[880px]:items-start">
+              {/* 左：封面 + 文件信息（只读）。窄屏落在表单上面。 */}
+              <aside className="w-full shrink-0 min-[880px]:w-[248px]">
                 <CoverEditor
                   songId={songId}
                   hasCover={Boolean(fileTags?.has_cover) && !dropCover}
                   nonce={coverNonce}
-                  picked={newCover}
-                  onPick={setNewCover}
-                  onRemove={() => setDropCover(true)}
+                  picked={newCover ?? savedCover}
+                  onPick={(data) => {
+                    setNewCover(data);
+                    setSavedCover(null);
+                  }}
+                  onRemove={() => {
+                    setDropCover(true);
+                    setSavedCover(null);
+                  }}
                   onRefresh={() => setCoverNonce((n) => n + 1)}
                 >
                   <dl className="space-y-1.5 text-cap">
+                    <Meta label="格式" value={format || '—'} />
+                    <Meta label="大小" value={size || '—'} />
                     <Meta
                       label="封面"
                       value={
@@ -429,7 +473,8 @@ export default function SongEditPage() {
                 </CoverEditor>
               </aside>
 
-              <div className="min-w-0 flex-1 space-y-4">
+              {/* 右：表单本体。字段分组不变，只是从「卡片套卡片」改成素面表单。 */}
+              <div className="min-w-0 flex-1 space-y-7">
                 <Section title="基本信息">
                   <Row label="标题">
                     <input className={`${INPUT} w-full`} value={form.title} onChange={(e) => set('title', e.target.value)} />
@@ -453,7 +498,6 @@ export default function SongEditPage() {
                 </Section>
 
                 <Section title="编号与分类">
-                  {/* 音轨 / 碟号 并排：各自很窄，竖着排太浪费 */}
                   <div className="grid gap-x-6 min-[701px]:grid-cols-2">
                     <Row label="音轨">
                       <input
@@ -481,8 +525,8 @@ export default function SongEditPage() {
                   <div className="space-y-4">
                     <div>
                       <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2">
-                        <span className="text-nav text-ink-2">歌词</span>
-                        <span className="text-cap text-ink-4">{form.lyrics.length} 字 · 播放页读这份</span>
+                        <span className="text-lead text-ink-2">歌词</span>
+                        <span className="text-note text-ink-4">{form.lyrics.length} 字 · 播放页读这份</span>
                       </div>
                       <textarea
                         className={`${INPUT} h-[180px] w-full resize-y py-2.5 font-mono text-note leading-5`}
@@ -493,8 +537,8 @@ export default function SongEditPage() {
                     </div>
                     <div>
                       <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2">
-                        <span className="text-nav text-ink-2">同步歌词</span>
-                        <span className="text-cap text-ink-4">每行形如 [00:12.34]歌词</span>
+                        <span className="text-lead text-ink-2">同步歌词</span>
+                        <span className="text-note text-ink-4">每行形如 [00:12.34]歌词</span>
                       </div>
                       <textarea
                         className={`${INPUT} h-[180px] w-full resize-y py-2.5 font-mono text-note leading-5`}
@@ -504,7 +548,7 @@ export default function SongEditPage() {
                       />
                       {noTimedLyrics && (
                         <p className="mt-1.5 text-cap leading-4 text-ink-4">
-                          FLAC 文件没有存放同步歌词的位置 —— 同步到文件时会跳过它（数据库里这份照留，播放页仍然能用）。
+                          FLAC 没有存放同步歌词的位置 —— 同步到文件时跳过它（数据库里这份照留，播放页仍然能用）。
                         </p>
                       )}
                     </div>
@@ -514,103 +558,80 @@ export default function SongEditPage() {
             </div>
           </div>
 
-          {/* 右栏：刮削（找值）→ 同步到文件（落盘）→ 保存到数据库（钉底）。
-              宽屏常显；窄屏详情默认折叠、只留底部动作栏 —— 空间金贵。 */}
-          <aside className="flex shrink-0 flex-col border-line-weak bg-black/15 max-[1099px]:border-t min-[1100px]:w-[330px] min-[1100px]:border-l">
-            <div
-              className={[
-                'flex min-h-0 flex-col min-[1100px]:flex-1',
-                'max-[1099px]:max-h-[46vh] max-[1099px]:overflow-auto',
-                sheetOpen ? '' : 'max-[1099px]:hidden',
-              ].join(' ')}
+          {/* 底部动作条：这一页唯一的常驻操作区。左边是「现在是什么状态」，
+              右边是「放弃 / 保存」。 */}
+          <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-line-weak bg-canvas px-6 py-3">
+            {/* 封面 2026-11-06 起是**普通字段**（存进 song_covers 表），
+                所以这里只有两种状态：有改动 / 与数据库一致。 */}
+            <span className="text-cap text-ink-4">
+              {dirty ? `${saveCount} 处待保存` : '与数据库一致'}
+            </span>
+            {patch.invalid.length > 0 && (
+              <span className="text-cap text-accent">{patch.invalid.join('、')} 需要非负整数</span>
+            )}
+            {failure && <span className="text-cap text-accent">{failure}</span>}
+            <span className="flex-1" />
+            <button
+              type="button"
+              onClick={reset}
+              disabled={(!dirty && !coverDirty) || busy}
+              className="h-9 rounded-full px-4 text-note text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
             >
-              <div
-                className={[
-                  'flex shrink-0 flex-col border-b border-line-weak',
-                  scrapeOpen ? 'min-h-0 max-[1099px]:max-h-[30vh] min-[1100px]:max-h-[40%]' : '',
-                ].join(' ')}
-              >
-                <ScrapeSuggestions
-                  open={scrapeOpen}
-                  data={scrape}
-                  busy={scrapeBusy}
-                  error={scrapeError}
-                  currentOf={currentOf}
-                  onApply={applyProposal}
-                  onUseCover={(d) => {
-                    setNewCover(d);
-                    setDropCover(false);
-                    setNotice('已把刮削到的封面放进封面栏 —— 还没写盘，随「同步到文件」一起写。');
-                  }}
-                  onResearch={openScrape}
-                  onToggleOpen={() => setScrapeOpen((v) => !v)}
-                />
-              </div>
+              撤销改动
+            </button>
+            <button
+              type="button"
+              disabled={busy || !dirty || patch.invalid.length > 0}
+              onClick={() => void save()}
+              className="h-9 rounded-full bg-accent px-5 text-note font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {busy ? '保存中…' : dirty ? `保存 (${saveCount})` : '保存'}
+            </button>
+          </footer>
+        </>
+      )}
 
-              <div className="flex min-h-0 flex-1 flex-col">
-                <SyncPanel
-                  blocked={syncBlocked}
-                  state={syncState}
-                  preview={preview}
-                  busy={syncBusy}
-                  backup={backup}
-                  onBackup={setBackup}
-                  onPreview={() => void runSync(false)}
-                  onWrite={() => void runSync(true)}
-                  notice={syncNotice}
-                  failure={syncFailure}
-                  pendingCover={newCover ? 'replace' : dropCover ? 'remove' : null}
-                  fileOnly={fileOnly}
-                />
-              </div>
-            </div>
+      {syncOpen && (
+        <SyncDialog
+          blocked={syncBlocked}
+          state={syncState}
+          preview={preview}
+          busy={syncBusy}
+          backup={backup}
+          onBackup={setBackup}
+          onPreview={() => void runSync(false)}
+          onWrite={() => void runSync(true)}
+          onClose={() => setSyncOpen(false)}
+          notice={syncNotice}
+          failure={syncFailure}
+          fileOnly={fileOnly}
+        />
+      )}
 
-            {/* 底部动作栏：这一页的主出口（保存到数据库），必须常显。 */}
-            <div className="shrink-0 border-t border-line-weak px-4 py-3">
-              {failure && (
-                <p className="mb-2 rounded-md bg-accent-soft px-3 py-2 text-cap leading-4 text-accent">{failure}</p>
-              )}
-              {notice && (
-                <p className="mb-2 rounded-md bg-black/25 px-3 py-2 text-cap leading-4 text-ink-2">{notice}</p>
-              )}
-
-              {/* 这一行**只在窄屏渲染**：宽屏详情常显，没有可折叠的东西。 */}
-              <button
-                type="button"
-                onClick={() => setSheetOpen((v) => !v)}
-                aria-expanded={sheetOpen}
-                className="mb-2 flex w-full items-center gap-2 rounded-md bg-black/20 px-2.5 py-1.5 text-left text-cap text-ink-3 transition-colors hover:bg-black/30 min-[1100px]:hidden"
-              >
-                <span className={dirty ? 'text-ink-2' : ''}>{dirty ? `${saveCount} 处待保存` : '与数据库一致'}</span>
-                <span className="flex-1" />
-                <span>{sheetOpen ? '收起详情' : '刮削 / 同步'}</span>
-                <svg
-                  className={`ico-xs transition-transform ${sheetOpen ? 'rotate-180' : ''}`}
-                  viewBox="0 0 16 16"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={1.8}
-                  strokeLinecap="round"
-                >
-                  <path d="M3.5 6 8 10.5 12.5 6" />
-                </svg>
-              </button>
-
-              {patch.invalid.length > 0 && (
-                <p className="mb-2 text-cap leading-4 text-accent">{patch.invalid.join('、')} 需要非负整数</p>
-              )}
-
-              <button
-                type="button"
-                disabled={busy || !dirty || patch.invalid.length > 0}
-                onClick={() => void save()}
-                className="h-9 w-full rounded-full bg-accent px-3 text-note font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-              >
-                {busy ? '保存中…' : dirty ? `保存到数据库 (${saveCount})` : '保存到数据库'}
-              </button>
-            </div>
-          </aside>
-        </div>
+      {scrapeOpen && (
+        <Dialog title="刮削建议" onClose={() => setScrapeOpen(false)} width={560}>
+          <div>
+            <ScrapeSuggestions
+              open
+              data={scrape}
+              busy={scrapeBusy}
+              error={scrapeError}
+              currentOf={currentOf}
+              onApply={(p) => {
+                applyProposal(p);
+                setScrapeOpen(false);
+              }}
+              onUseCover={(d) => {
+                setNewCover(d);
+                setDropCover(false);
+                toast('已把封面放进封面栏（随「同步到文件」一起写）');
+                setScrapeOpen(false);
+              }}
+              onResearch={openScrape}
+              onToggleOpen={() => setScrapeOpen(false)}
+            />
+          </div>
+        </Dialog>
       )}
     </div>
   );

@@ -44,6 +44,7 @@ pub mod requests;
 pub mod scrape_logs;
 /// 服务端**全局**设置（自动扫描间隔 / 库根 / 插件开关）。
 pub mod server_settings;
+pub mod song_covers;
 pub mod songs;
 pub mod users;
 

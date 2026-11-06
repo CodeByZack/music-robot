@@ -43,10 +43,13 @@ export function Dialog({
   title,
   onClose,
   children,
+  width = 440,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  /** 面板最大宽度（px）。默认 440 够放两三个字段；预览类弹窗要更宽，由调用方给。 */
+  width?: number;
 }) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   /** 关闭过的标记 —— 避免「父组件已卸载，回调还在跑」。 */
@@ -90,8 +93,9 @@ export function Dialog({
           aria-modal="true"
           aria-label={title}
           onClick={(e) => e.stopPropagation()}
+          style={{ maxWidth: width }}
           className={[
-            'w-full max-w-[440px] rounded-2xl border border-line bg-panel shadow-[0_18px_60px_rgba(0,0,0,.6)]',
+            'w-full rounded-2xl border border-line bg-panel shadow-[0_18px_60px_rgba(0,0,0,.6)]',
             open ? 'anim-overlay-in' : 'anim-overlay-out',
           ].join(' ')}
         >

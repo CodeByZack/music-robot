@@ -80,6 +80,12 @@ export interface SongMetaPatch {
   disc?: number | null;
   lyrics?: string | null;
   timed_lyrics?: string | null;
+  /**
+   * 封面（2026-11-06）：和文本字段一样属于「数据库」这一层。
+   * null 清空；{ data } 替换（base64 或 data URL，MIME 由后端按文件头判断）。
+   * 写的是 song_covers 表，**不会**连带改同专辑其它歌的封面。
+   */
+  cover?: { data: string } | null;
 }
 
 export interface Album {

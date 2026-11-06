@@ -53,7 +53,7 @@ use axum::http::{header, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 
 use crate::audio::cover::{self, CoverError, CoverImage};
-use crate::db::repos::{albums, songs};
+use crate::db::repos::{albums, song_covers, songs};
 use crate::server::auth::AuthUser;
 use crate::server::error::{ApiError, ApiResult};
 use crate::server::state::AppState;
@@ -108,8 +108,22 @@ async fn cover_inner(state: AppState, raw_id: String) -> ApiResult<Response> {
         return Err(ApiError::not_found("请求的歌曲不存在"));
     };
 
-    // 歌曲可能没挂专辑（单曲 / 扫描时没匹配上），那就没有第 2 步可退。
+    // 歌曲可能没挂专辑（单曲 / 扫描时没匹配上），那就没有第 3 步可退。
     let album_id = song.album_id;
+
+    // ── 第 0.5 步：**这首歌自己存在数据库里的封面**（2026-11-06 新增）───────
+    //
+    // 标签编辑页现在可以把封面当普通字段一样「保存到数据库」—— 落的就是这张表。
+    // 它必须排在缓存文件之前：缓存是「从文件里抽出来的」，而用户刚在界面上换的是
+    // 数据库里这张，两者不一样时以用户的动作为准。
+    let own = run_db(Arc::clone(&state.db), move |conn| {
+        Ok(song_covers::get(conn, id)?)
+    })
+    .await?;
+    if let Some(own) = own {
+        let image = cover::from_stored(own.data, Some(&own.mime)).map_err(map_cover_error)?;
+        return cover_response(image, CACHE_NO_STORE);
+    }
 
     // ── 第 0 步：封面缓存文件（上次从文件里抽出来落盘的）──────────────────
     //
@@ -467,6 +481,87 @@ mod tests {
             .get(name)
             .and_then(|value| value.to_str().ok())
             .map(|text| text.to_string())
+    }
+
+    /// 1x1 的 PNG（合法的文件头，sniff_image_mime 认它是 image/png）。
+    const ONE_PIXEL_PNG_B64: &str =
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
+
+    /// PATCH /api/songs/{id}（带 JSON 体）。
+    async fn patch_json(
+        state: &AppState,
+        uri: &str,
+        token: &str,
+        body: serde_json::Value,
+    ) -> (StatusCode, Vec<u8>) {
+        let request = Request::builder()
+            .method("PATCH")
+            .uri(uri)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .expect("构造 PATCH 请求");
+        let response = build_router(state.clone())
+            .oneshot(request)
+            .await
+            .expect("oneshot");
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .expect("读响应体")
+            .to_vec();
+        (status, bytes)
+    }
+
+    /// 2026-11-06：封面现在能像普通字段一样「保存到数据库」。
+    ///
+    /// 覆盖「存 → 读 → 清空」整条路，而且用的是**文件里没有封面**的样本 ——
+    /// 这样 GET 能拿到的唯一来源就是 song_covers 这张表。
+    #[tokio::test]
+    async fn db_cover_survives_a_save_and_disappears_on_clear() {
+        use base64::Engine as _;
+        let root = temp_root("s20-db-cover");
+        let (state, _temp) = test_state("s20-db-cover", &root);
+        let token = issue_token(&state);
+        let path = copy_fixture(&root, WITHOUT_COVER, "db-cover.mp3");
+        let album_id = seed_album(&state, None);
+        let id = seed_song(&state, &path, Some(album_id), false);
+
+        // 存之前：文件没有、专辑也没有 → 404
+        let (status, _, _) = call(&state, &format!("/api/songs/{id}/cover"), Some(&token)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "没有封面时应当是 404");
+
+        // 存一张（base64）
+        let (status, body) = patch_json(
+            &state,
+            &format!("/api/songs/{id}"),
+            &token,
+            serde_json::json!({ "cover": { "data": ONE_PIXEL_PNG_B64 } }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "PATCH 应成功：{}", String::from_utf8_lossy(&body));
+
+        // 读回来：字节与 MIME 都必须对
+        let (status, headers, body) =
+            call(&state, &format!("/api/songs/{id}/cover"), Some(&token)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(header_str(&headers, header::CONTENT_TYPE).as_deref(), Some("image/png"));
+        let expected = base64::engine::general_purpose::STANDARD
+            .decode(ONE_PIXEL_PNG_B64)
+            .expect("解 base64");
+        assert_same_bytes(&body, &expected);
+
+        // 清空 → 回到「没有任何封面」
+        let (status, _) = patch_json(
+            &state,
+            &format!("/api/songs/{id}"),
+            &token,
+            serde_json::json!({ "cover": null }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _, _) = call(&state, &format!("/api/songs/{id}/cover"), Some(&token)).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "清空后不该再有封面");
     }
 
     /// 断言两个 body 一致，但失败时不打印几十万字节。
