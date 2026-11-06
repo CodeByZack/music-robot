@@ -39,9 +39,6 @@ const NAV: { to: string; label: string; d: string }[] = [
   { to: '/playlists', label: '歌单', d: 'M2 4h12M2 8h12M2 12h7' },
 ];
 
-/** 侧边栏收起与否的持久化键。**UI 偏好，不进 core**（core 不碰 localStorage）。 */
-const RAIL_KEY = 'music-robot.sidebar.rail';
-
 /**
  * 视口低于这个宽度就**强制把侧边栏收成图标导轨**。
  *
@@ -65,15 +62,6 @@ function useNeedRail(): boolean {
     return () => mq.removeEventListener('change', sync);
   }, []);
   return need;
-}
-
-function readRail(): boolean {
-  try {
-    return localStorage.getItem(RAIL_KEY) === 'rail';
-  } catch {
-    // 隐私模式 / 禁用存储 —— 读不到就按展开态，不影响使用
-    return false;
-  }
 }
 
 /** 导航图标。尺寸走 `.ico-*`（值来自 `--icon-*`），不写死像素。 */
@@ -164,7 +152,9 @@ function UserMenu({ rail = false }: { rail?: boolean }) {
       triggerClass={
         rail
           ? 'flex w-full justify-center rounded-md py-2 text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink'
-          : 'flex w-full items-center gap-2.5 rounded-lg bg-surface px-2.5 py-2 text-left transition-colors hover:bg-surface-hover'
+          : // 2026-11-06：不再是一张独立的卡片 —— 底部只留**一排**：左边头像+名字、右边设置。
+            // 悬停**不给底色块**（用户：hover 的卡片样式也都去掉），只让文字亮一档。
+            'group flex w-full min-w-0 items-center gap-2.5 px-2 py-1.5 text-left'
       }
       header={
         <div className="flex items-center gap-3">
@@ -206,21 +196,9 @@ function UserMenu({ rail = false }: { rail?: boolean }) {
           <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-surface text-micro font-medium text-ink-2">
             {initial}
           </span>
-          <span className="min-w-0 flex-1 truncate text-nav text-ink-2">
+          <span className="min-w-0 flex-1 truncate text-sm text-ink-2 transition-colors group-hover:text-ink">
             {user?.username ?? '未登录'}
           </span>
-          <svg
-            className="ico-xs shrink-0 text-ink-4"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.6}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden
-          >
-            <path d="M4.5 10 8 6.5 11.5 10" />
-          </svg>
         </>
       )}
     </MenuButton>
@@ -468,15 +446,8 @@ function useGlobalKeys() {
  * 收起在导航末尾）。用户要求「全部收到侧边栏的底部」—— 现在它们是一条竖向的、
  * 与导航之间有细线隔开的工具区；窄屏抽屉里复用同一份（去掉收起，改成点击即关抽屉）。
  */
-function SideFooter({
-  rail,
-  showToggle,
-  onToggle,
-  onNavigate,
-}: {
+function SideFooter({ rail, onNavigate }: {
   rail: boolean;
-  showToggle: boolean;
-  onToggle: () => void;
   /** 抽屉里用：点任何一项都顺手把抽屉关掉。 */
   onNavigate?: () => void;
 }) {
@@ -497,7 +468,7 @@ function SideFooter({
   );
 
   /**
-   * 折叠态只用图标，竖着排 —— 图标之间再怎么挤也不会像「三行文字叠在一起」。
+   * 折叠态只用图标（竖着排）：活动状态 / 设置 / 账号。
    */
   if (rail) {
     return (
@@ -512,56 +483,37 @@ function SideFooter({
           {gear}
         </Link>
         <UserMenu rail />
-        {showToggle && (
-          <button
-            type="button"
-            onClick={onToggle}
-            title="展开侧边栏"
-            aria-label="展开侧边栏"
-            className="flex size-9 items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink"
-          >
-            <Icon d="M6 3.5 11 8l-5 4.5" size="sm" />
-          </button>
-        )}
       </div>
     );
   }
 
   return (
-    <div className="mt-2 border-t border-line-weak pt-3">
+    <div className="mt-2 border-t border-line-weak pt-2">
       <ScrapeIndicator rail={false} />
 
       {/*
-       * 展开态只有**两行**：
-       *   ① 设置 + 收起（收起缩成右侧一颗 32px 图标钮 —— 它是窗口控件，不配占一整行）
-       *   ② 账号块（独立底色的一块，跟上面的行拉开）
-       * 之前是三行等重的文字竖着叠，用户说「挤成这样好看嘛」—— 问题不是间距小，
-       * 是三样不同性质的东西被排成了一模一样的三行。
+       * 展开态是**一排**：左边「头像 + 名字」（点开账号菜单），右边「⚙ 设置」。
+       *
+       * 2026-11-06 用户：「去掉那个收缩的按钮，只保留头像 / 名字 / 设置，放在一排，
+       * 左右结构，去掉卡片的样式」。原来这里是两行 —— 上面一行「设置 + 收起」，
+       * 下面一张独立底色的账号卡；三样东西等重地叠着，还在侧栏最底部多出一个卡片。
+       * 现在没有卡片、没有收起钮（侧栏在 <1180 会自动收成图标栏），一行左右对齐。
        */}
       <div className="flex items-center gap-1">
+        <div className="min-w-0 flex-1">
+          <UserMenu />
+        </div>
+        {/* 只留齿轮（用户 2026-11-06：「设置文字也不需要，就留个图标就行」），
+            悬停同样不给底色，只提亮。 */}
         <Link
           to="/settings"
           onClick={onNavigate}
-          className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md px-3 py-2 text-nav text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink"
+          title="设置"
+          aria-label="设置"
+          className="flex shrink-0 items-center justify-center px-2 py-1.5 text-ink-3 transition-colors hover:text-ink"
         >
           {gear}
-          <span>设置</span>
         </Link>
-        {showToggle && (
-          <button
-            type="button"
-            onClick={onToggle}
-            title="收起侧边栏"
-            aria-label="收起侧边栏"
-            className="flex size-8 shrink-0 items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink"
-          >
-            <Icon d="M10 3.5 5 8l5 4.5" size="sm" />
-          </button>
-        )}
-      </div>
-
-      <div className="mt-2.5">
-        <UserMenu />
       </div>
     </div>
   );
@@ -571,19 +523,12 @@ export function Shell({ children }: { children: ReactNode }) {
   // 窄屏抽屉。桌面侧边栏是常驻的，这个状态只在 <900px 有意义。
   useGlobalKeys();
   const [drawer, setDrawer] = useState(false);
-  // 用户自己选的收起状态（持久化，见 RAIL_KEY）
-  const [userRail, setUserRail] = useState(readRail);
-  // 视口太窄就自动收起 —— 这是**强制**的，所以那种情况下不显示切换按钮
-  const autoRail = useNeedRail();
-  const rail = autoRail || userRail;
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(RAIL_KEY, userRail ? 'rail' : 'full');
-    } catch {
-      /* 存不了就存不了，下次回来按展开态 */
-    }
-  }, [userRail]);
+  /**
+   * 侧栏收不收起**只由视口决定**（用户 2026-11-06 让去掉底部那颗手动收起钮）：
+   * < 1180 自动变成图标导轨，宽了就展开。手动那套状态连同 localStorage 偏好一起删了 ——
+   * 按钮都没了，留一个改不动的状态只会误导下一个接手的人。
+   */
+  const rail = useNeedRail();
 
   // 抽屉开着时按 Esc 关掉
   useEffect(() => {
@@ -607,15 +552,9 @@ export function Shell({ children }: { children: ReactNode }) {
         <SideNav rail={rail} />
         <span className="flex-1" />
 
-        {/* 底部工具区：**与导航之间用一条细线隔开**。
-            以前「收起」紧跟在一串导航项后面，看起来像第 7 个导航项 —— 但它不是导航，
-            是窗口控件（用户 2026-11-05 反馈「这个地方很难受」）。
-            现在：细线以上是导航，以下是工具（活动状态 + 收起），且收起贴在最底部。 */}
-        <SideFooter
-          rail={rail}
-          showToggle={!autoRail}
-          onToggle={() => setUserRail((v) => !v)}
-        />
+        {/* 底部工具区：**与导航之间用一条细线隔开** —— 细线以上是导航，以下是工具
+            （刮削活动状态 + 设置 + 账号）。 */}
+        <SideFooter rail={rail} />
       </aside>
 
       {/* 窄屏抽屉：盖在内容上，点遮罩 / 点导航 / 按 Esc 都关 */}
@@ -625,7 +564,7 @@ export function Shell({ children }: { children: ReactNode }) {
           <aside className="absolute inset-y-0 left-0 flex w-[240px] flex-col border-r border-line bg-canvas p-[14px_10px_10px] shadow-[0_0_40px_#000a]">
             <SideNav rail={false} onNavigate={() => setDrawer(false)} />
             <span className="flex-1" />
-            <SideFooter rail={false} showToggle={false} onToggle={() => {}} onNavigate={() => setDrawer(false)} />
+            <SideFooter rail={false} onNavigate={() => setDrawer(false)} />
           </aside>
         </div>
       )}
