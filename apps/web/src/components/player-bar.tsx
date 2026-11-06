@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import type { PlayMode } from '@music-robot/core';
+import { useEffect, useRef, useState } from 'react';
+import type { PlayMode, Song } from '@music-robot/core';
 import { Link } from 'react-router';
 import Cover from '@/components/cover.tsx';
 import { usePlayer } from '@/lib/player.tsx';
@@ -8,7 +8,7 @@ import { usePlayer } from '@/lib/player.tsx';
 function clock(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '0:00';
   const total = Math.floor(ms / 1000);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+  return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
 }
 
 const MODE_LABEL: Record<PlayMode, string> = {
@@ -50,9 +50,79 @@ function ModeIcon({ mode }: { mode: PlayMode }) {
   );
 }
 
+/** 拖到的位置（相对 `main` 的左上角）。null = 没拖过，停在默认的底部居中。 */
+const POS_KEY = 'music-robot.player.pos.v1';
+/** 收成小条（只剩封面 + 播放 + 展开）。 */
+const SMALL_KEY = 'music-robot.player.small.v1';
+/** 离边缘至少留 6px：贴边之后鼠标就抓不住它了。 */
+const EDGE = 6;
+/** 松手时离默认位置多近就吸附回默认 —— 拖歪了也能一下还原。 */
+const SNAP = 64;
+/** 默认位置离底边多远（与 class 里的 `bottom-[18px]` 对应）。 */
+const DOCK_BOTTOM = 18;
+
+interface Pos {
+  x: number;
+  y: number;
+}
+
+interface DragState {
+  pointerX: number;
+  pointerY: number;
+  startX: number;
+  startY: number;
+  width: number;
+  height: number;
+  boxWidth: number;
+  boxHeight: number;
+  moved: boolean;
+  lastX: number;
+  lastY: number;
+}
+
+function readPos(): Pos | null {
+  try {
+    const raw = localStorage.getItem(POS_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<Pos>;
+    if (typeof p.x !== 'number' || typeof p.y !== 'number') return null;
+    return { x: p.x, y: p.y };
+  } catch {
+    return null;
+  }
+}
+
+function readSmall(): boolean {
+  try {
+    return localStorage.getItem(SMALL_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function save(key: string, value: string | null) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    /* 隐私模式 / 配额满：记不住位置不影响听歌 */
+  }
+}
+
 /**
  * 底部**悬浮**播放条（不是贴底固定）—— 见 docs/design.md §7.4。
- * 代价是会盖住内容最后两行，所以各页面底部都要留 ~130px。
+ *
+ * 2026-11-06 加了两件事（用户：「可以拖动、也可以收起来变很小那种」）：
+ *
+ * 1. **可拖动**：整条能拖到任何地方，位置记在 localStorage。从封面 / 歌名上拖也算
+ *    （它们是通往「正在播放」的链接 —— 按住不动是点击，拖起来是拖）。按钮和进度条
+ *    不参与拖动（它们自己有动作）。松手时如果离默认位置很近，**吸附回默认**，
+ *    省得拖歪了几个像素就再也摆不正。
+ * 2. **可收成小条**：只剩封面 + 播放/暂停 + 展开，40×48 的一颗胶囊。
+ *    小条也能拖、也能吸回默认。
+ *
+ * 尺寸沿用：展开 72px 高 / 最宽 720px，收起来 48px 高。⚠️ 各页面底部留白按 130px 算的
+ * （见 page.tsx），改成更矮的条也别把留白收掉，否则最后一行会被盖住。
  */
 export default function PlayerBar() {
   const {
@@ -71,28 +141,233 @@ export default function PlayerBar() {
   } = usePlayer();
   // 播放队列抽屉。挂在这一条里而不是全局：它属于播放器，不属于页面。
   const [queueOpen, setQueueOpen] = useState(false);
+  const [pos, setPos] = useState<Pos | null>(readPos);
+  const [small, setSmall] = useState(readSmall);
+  const [dragging, setDragging] = useState(false);
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<DragState | null>(null);
+  /** 刚拖过：下一次 click 要吞掉（否则从封面上拖完会顺带跳到 /now）。 */
+  const draggedRef = useRef(false);
+
+  // 位置与「小条」状态都记住，下次打开还是你摆的那个样子
+  useEffect(() => {
+    save(POS_KEY, pos ? JSON.stringify(pos) : null);
+  }, [pos]);
+  useEffect(() => {
+    save(SMALL_KEY, small ? '1' : null);
+  }, [small]);
+
+  // 视口变小 / 大条收成小条之后，把位置夹回可视区（否则会有一半在屏幕外）
+  useEffect(() => {
+    if (!pos) return;
+    const clamp = () => {
+      const el = boxRef.current;
+      const parent = el?.offsetParent as HTMLElement | null;
+      if (!el || !parent) return;
+      const r = el.getBoundingClientRect();
+      const pr = parent.getBoundingClientRect();
+      const x = Math.min(Math.max(r.left - pr.left, EDGE), Math.max(EDGE, pr.width - r.width - EDGE));
+      const y = Math.min(Math.max(r.top - pr.top, EDGE), Math.max(EDGE, pr.height - r.height - EDGE));
+      if (Math.abs(x - pos.x) > 0.5 || Math.abs(y - pos.y) > 0.5) setPos({ x, y });
+    };
+    clamp();
+    window.addEventListener('resize', clamp);
+    return () => window.removeEventListener('resize', clamp);
+  }, [pos, small]);
 
   if (!song) return null;
 
   const pct = durationMs > 0 ? Math.min(100, (positionMs / durationMs) * 100) : 0;
 
+  function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    const target = e.target as HTMLElement;
+    // 按钮自己有动作；进度条要能点着跳转（`data-no-drag`）。链接**允许**拖。
+    if (target.closest('button, [data-no-drag]')) return;
+    const el = boxRef.current;
+    const parent = el?.offsetParent as HTMLElement | null;
+    if (!el || !parent) return;
+    const r = el.getBoundingClientRect();
+    const pr = parent.getBoundingClientRect();
+    dragRef.current = {
+      pointerX: e.clientX,
+      pointerY: e.clientY,
+      startX: r.left - pr.left,
+      startY: r.top - pr.top,
+      width: r.width,
+      height: r.height,
+      boxWidth: pr.width,
+      boxHeight: pr.height,
+      moved: false,
+      lastX: r.left - pr.left,
+      lastY: r.top - pr.top,
+    };
+    draggedRef.current = false;
+    // ⚠️ **先不抓指针**：pointerdown 就 capture 的话，pointerup 的目标会变成这一条，
+    // 浏览器随之把 click 派给共同祖先 —— 封面 / 歌名上的链接就再也点不动了。
+    // 等真的移动超过 4px 再抓（见 onPointerMove）。
+    setDragging(true);
+  }
+
+  function onPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const d = dragRef.current;
+    if (!d) return;
+    const dx = e.clientX - d.pointerX;
+    const dy = e.clientY - d.pointerY;
+    // 4px 以内不算拖 —— 否则「点封面进正在播放」会变成一次 1px 的位移
+    if (!d.moved) {
+      if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+      d.moved = true;
+      // 真的开始拖了才抓指针：这样鼠标移出条子也能继续拖，而单击仍然是单击
+      boxRef.current?.setPointerCapture(e.pointerId);
+    }
+    const x = Math.min(Math.max(d.startX + dx, EDGE), Math.max(EDGE, d.boxWidth - d.width - EDGE));
+    const y = Math.min(Math.max(d.startY + dy, EDGE), Math.max(EDGE, d.boxHeight - d.height - EDGE));
+    d.lastX = x;
+    d.lastY = y;
+    setPos({ x, y });
+  }
+
+  function endDrag() {
+    const d = dragRef.current;
+    dragRef.current = null;
+    setDragging(false);
+    if (!d || !d.moved) return;
+    draggedRef.current = true;
+    // 离默认位置很近 → 吸附回去（默认 = 水平居中 + 距底 18px）
+    const dockX = (d.boxWidth - d.width) / 2;
+    const dockY = d.boxHeight - DOCK_BOTTOM - d.height;
+    if (Math.abs(d.lastX - dockX) < SNAP && Math.abs(d.lastY - dockY) < SNAP) setPos(null);
+  }
+
+  const boxClass = [
+    'absolute flex items-center border border-line bg-glass',
+    'shadow-[0_8px_32px_rgba(0,0,0,.42)] backdrop-blur-[18px] backdrop-saturate-150',
+    'touch-none select-none',
+    dragging ? 'cursor-grabbing' : 'cursor-grab',
+    // 整条是拖拽区，但里面的按钮/链接仍然是「可点」—— 不然鼠标停在播放键上
+    // 也会显示抓手，看着像不该点。
+    '[&_button]:cursor-pointer [&_a]:cursor-pointer',
+    pos ? '' : 'left-1/2 -translate-x-1/2',
+    small
+      ? 'bottom-[18px] h-12 gap-1 rounded-full px-1.5'
+      : [
+          'bottom-[18px] w-[min(720px,calc(100%-56px))] gap-4 rounded-2xl px-4',
+          'h-[72px]',
+          'max-[900px]:bottom-3 max-[900px]:h-14 max-[900px]:w-[calc(100%-24px)] max-[900px]:gap-2.5 max-[900px]:px-3',
+        ].join(' '),
+  ].join(' ');
+
   return (
-    /* 宽度 720px（飞牛是 768）。以前 880px —— 太长了，两侧留白显得很空。
-       进「正在播放」的入口只有一个：左边那块封面 + 歌名（通行手势，够用了）。 */
     <div
-      className={[
-        'absolute bottom-[18px] left-1/2 flex h-[72px] -translate-x-1/2 items-center gap-4',
-        'w-[min(720px,calc(100%-56px))] rounded-2xl border border-line px-4',
-        'bg-glass shadow-[0_8px_32px_rgba(0,0,0,.42)] backdrop-blur-[18px] backdrop-saturate-150',
-        'max-[900px]:bottom-3 max-[900px]:h-14 max-[900px]:w-[calc(100%-24px)] max-[900px]:gap-2.5 max-[900px]:px-3',
-      ].join(' ')}
+      ref={boxRef}
+      title={small ? song.title ?? '正在播放' : undefined}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      // 链接和图片默认是 HTML5 可拖的：从封面上按下去会开始「拖链接」，
+      // 指针事件随即被 cancel —— 表现就是「拖不动，一松手还跳到了正在播放」
+      onDragStart={(e) => e.preventDefault()}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onClickCapture={(e) => {
+        // 拖完那一下的 click 不能当点击用
+        if (draggedRef.current) {
+          draggedRef.current = false;
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      style={pos ? { left: pos.x, top: pos.y, bottom: 'auto' } : undefined}
+      className={boxClass}
     >
+      {small ? (
+        <SmallBar song={song} playing={playing} toggle={toggle} onExpand={() => setSmall(false)} />
+      ) : (
+        <FullBar
+          song={song}
+          playing={playing}
+          pct={pct}
+          positionMs={positionMs}
+          durationMs={durationMs}
+          toggle={toggle}
+          next={next}
+          prev={prev}
+          seek={seek}
+          cycleMode={cycleMode}
+          mode={queue.mode}
+          queueOpen={queueOpen}
+          setQueueOpen={setQueueOpen}
+          queueSongs={queueSongs}
+          currentId={song.id}
+          onPick={(i) => {
+            playList(queueSongs, i);
+            setQueueOpen(false);
+          }}
+          onMinimize={() => setSmall(true)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** 展开态的整条：封面 / 歌名 → 上一首 → 播放 → 下一首 → 进度 → 模式 → 队列 → 收起。 */
+function FullBar({
+  song,
+  playing,
+  pct,
+  positionMs,
+  durationMs,
+  toggle,
+  next,
+  prev,
+  seek,
+  cycleMode,
+  mode,
+  queueOpen,
+  setQueueOpen,
+  queueSongs,
+  currentId,
+  onPick,
+  onMinimize,
+}: {
+  song: Song;
+  playing: boolean;
+  pct: number;
+  positionMs: number;
+  durationMs: number;
+  toggle: () => void;
+  next: () => void;
+  prev: () => void;
+  seek: (ms: number) => void;
+  cycleMode: () => void;
+  mode: PlayMode;
+  queueOpen: boolean;
+  setQueueOpen: (updater: (v: boolean) => boolean) => void;
+  queueSongs: Song[];
+  currentId: number;
+  onPick: (index: number) => void;
+  onMinimize: () => void;
+}) {
+  // 进度条拖动中（按下 → 移动 → 松开）。用 ref：它不参与渲染。
+  const seekingRef = useRef(false);
+
+  /** 把指针横坐标换算成进度。轨道 12px 高、视觉 3px，两者共用同一个 rect。 */
+  function seekAt(el: HTMLElement, clientX: number) {
+    if (durationMs <= 0) return;
+    const r = el.getBoundingClientRect();
+    const ratio = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+    seek(ratio * durationMs);
+  }
+
+  return (
+    <>
       {/* 点封面 / 歌名进「正在播放」详情页。这是各家播放器的通行手势。
           以前这里**一个入口都没有**，/now 只能手敲地址栏（用户 2026-10-02 反馈）。
           外面那层的 gap 是 14px，所以这里也补一份同样的 gap，视觉上跟原来一样。 */}
       <Link
         to="/now"
         title="正在播放"
+        draggable={false}
         className="group flex shrink-0 cursor-pointer items-center gap-4 max-[900px]:min-w-0 max-[900px]:flex-1 max-[900px]:gap-2.5"
       >
         {/* 真封面。没内嵌封面的歌由 Cover 自己退回 ♪ 占位。 */}
@@ -154,16 +429,37 @@ export default function PlayerBar() {
         <span className="shrink-0 text-cap text-ink-3 tabular-nums max-[900px]:hidden">
           {clock(positionMs)}
         </span>
+        {/* data-no-drag：进度条上按下是「跳到这儿 / 拖着走」，不是「拖播放条」。
+            轨道做成 12px 的透明命中区，视觉上仍然是 3px —— 3px 太细，按不准。 */}
         <div
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            seek(((e.clientX - r.left) / r.width) * durationMs);
+          data-no-drag
+          className="group relative flex h-3 min-w-0 flex-1 cursor-pointer items-center"
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            seekingRef.current = true;
+            seekAt(e.currentTarget, e.clientX);
           }}
-          className="relative h-[3px] min-w-0 flex-1 cursor-pointer rounded-full bg-white/15"
+          onPointerMove={(e) => {
+            if (seekingRef.current) seekAt(e.currentTarget, e.clientX);
+          }}
+          onPointerUp={(e) => {
+            seekingRef.current = false;
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }}
+          onPointerCancel={() => {
+            seekingRef.current = false;
+          }}
         >
-          <i
-            className="absolute inset-y-0 left-0 rounded-full bg-accent"
-            style={{ width: `${pct}%` }}
+          <div className="h-[3px] w-full rounded-full bg-white/15">
+            <i
+              className="block h-full rounded-full bg-accent"
+              style={{ width: pct + '%' }}
+            />
+          </div>
+          {/* 悬停时才露出的小圆点：不做成常驻 —— 一根安静的三像素线更耐看 */}
+          <span
+            className="pointer-events-none absolute size-2 -translate-x-1/2 rounded-full bg-ink opacity-0 transition-opacity group-hover:opacity-100"
+            style={{ left: pct + '%' }}
           />
         </div>
         <span className="shrink-0 text-cap text-ink-3 tabular-nums max-[900px]:hidden">
@@ -173,13 +469,13 @@ export default function PlayerBar() {
 
       <button
         onClick={cycleMode}
-        title={MODE_LABEL[queue.mode]}
+        title={MODE_LABEL[mode]}
         className={[
           'hidden size-8 shrink-0 items-center justify-center rounded-full transition-colors hover:bg-surface-hover min-[901px]:flex',
-          queue.mode === 'order' ? 'text-ink-2' : 'text-accent',
+          mode === 'order' ? 'text-ink-2' : 'text-accent',
         ].join(' ')}
       >
-        <ModeIcon mode={queue.mode} />
+        <ModeIcon mode={mode} />
       </button>
 
       {/* 队列抽屉的开关。窄屏隐藏（空间不够，展开的是全屏播放页）。 */}
@@ -202,6 +498,19 @@ export default function PlayerBar() {
         </svg>
       </button>
 
+      {/* 收成小条。它和上面两个按钮不是一类：那两个改的是播放，这个改的是**这条东西本身**。 */}
+      <button
+        type="button"
+        onClick={onMinimize}
+        title="收起成小条"
+        aria-label="收起成小条"
+        className="hidden size-8 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink min-[901px]:flex"
+      >
+        <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M3.5 6 8 10.5 12.5 6" />
+        </svg>
+      </button>
+
       {queueOpen && (
         <div className="absolute right-2 bottom-[calc(100%+10px)] z-20 w-[320px] rounded-xl border border-line bg-float p-2 shadow-[0_16px_48px_#000a]">
           <div className="flex items-baseline gap-2 px-2 pt-1 pb-2 text-cap text-ink-4">
@@ -211,15 +520,12 @@ export default function PlayerBar() {
           </div>
           <ul className="max-h-[46vh] overflow-auto">
             {queueSongs.map((s, i) => {
-              const current = s.id === song.id;
+              const current = s.id === currentId;
               return (
-                <li key={`${s.id}-${i}`}>
+                <li key={s.id + '-' + i}>
                   <button
                     type="button"
-                    onClick={() => {
-                      playList(queueSongs, i);
-                      setQueueOpen(false);
-                    }}
+                    onClick={() => onPick(i)}
                     className={[
                       'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-surface-hover',
                       current ? 'text-accent' : 'text-ink-2',
@@ -239,6 +545,58 @@ export default function PlayerBar() {
           </ul>
         </div>
       )}
-    </div>
+    </>
+  );
+}
+
+/**
+ * 收起后的小条：封面 + 播放/暂停 + 展开。
+ *
+ * 为什么要它：播放条一直占着底部 720×72 的地方，而听歌的时候人可能正在看别的列表 ——
+ * 收起来之后它就只是一颗胶囊，能拖到角落去。
+ */
+function SmallBar({
+  song,
+  playing,
+  toggle,
+  onExpand,
+}: {
+  song: Song;
+  playing: boolean;
+  toggle: () => void;
+  onExpand: () => void;
+}) {
+  return (
+    <>
+      <Link to="/now" title="正在播放" className="shrink-0">
+        <Cover id={song.id} className="size-9" rounded="rounded-md" glyphClass="text-xs" />
+      </Link>
+      <button
+        onClick={toggle}
+        title={playing ? '暂停' : '播放'}
+        className="flex size-8 shrink-0 items-center justify-center rounded-full bg-ink text-[#14121b] transition-transform hover:scale-105"
+      >
+        {playing ? (
+          <svg className="ico-xs" viewBox="0 0 16 16" fill="currentColor">
+            <path d="M5 3.5h2.4v9H5zM8.6 3.5H11v9H8.6z" />
+          </svg>
+        ) : (
+          <svg className="ico-xs translate-x-[1px]" viewBox="0 0 16 16" fill="currentColor">
+            <path d="M5 3.5v9L13 8z" />
+          </svg>
+        )}
+      </button>
+      <button
+        type="button"
+        onClick={onExpand}
+        title="展开播放条"
+        aria-label="展开播放条"
+        className="flex size-8 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+      >
+        <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+          <path d="M3.5 10 8 5.5 12.5 10" />
+        </svg>
+      </button>
+    </>
   );
 }

@@ -9,6 +9,7 @@ import {
 } from 'react';
 import { ApiError, type User } from '@music-robot/core';
 import { api, setUnauthorizedHandler, tokens } from '@/lib/client.ts';
+import { clearPlayerSave } from '@/lib/player.tsx';
 
 interface SessionValue {
   user: User | null;
@@ -26,6 +27,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     tokens.clear();
+    // 队列 / 当前曲目是「上一个人的东西」，别让下一个人登录后还接着看到
+    clearPlayerSave();
     setUser(null);
   }, []);
 
@@ -33,6 +36,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     setUnauthorizedHandler(() => {
       tokens.clear();
+      clearPlayerSave();
       setUser(null);
     });
     return () => setUnauthorizedHandler(null);

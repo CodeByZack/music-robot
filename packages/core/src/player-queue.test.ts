@@ -6,6 +6,7 @@ import {
   isFinished,
   jumpTo,
   next,
+  playNext,
   prev,
   setMode,
 } from './player-queue.ts';
@@ -127,4 +128,62 @@ test('随机源真的被用了（换种子结果不同）', () => {
   const a = createQueue(IDS, 'shuffle', 10, seeded(1)).order;
   const b = createQueue(IDS, 'shuffle', 10, seeded(2)).order;
   assert.notDeepEqual(a, b, '两个种子给出同样的顺序，说明 rand 没接上');
+});
+
+test('下一首播放：队列里没有它 → 插到光标后一格，当前曲目不变', () => {
+  const q = createQueue(IDS, 'order', 20); // cursor 1，正在放 20
+  const r = playNext(q, 99);
+  assert.equal(currentId(r), 20, '插入不能换掉正在放的这首');
+  assert.deepEqual(r.trackIds, [10, 20, 30, 40, 50, 99]);
+  assert.equal(currentId(next(r)), 99, '按下一首就到它');
+  // 再下一首回到原来排第二的那首（30），队列其余顺序没乱
+  assert.equal(currentId(next(next(r))), 30);
+});
+
+test('下一首播放：已在队列里、排在后面 → 挪到光标后一格', () => {
+  const q = createQueue(IDS, 'order', 10); // cursor 0
+  const r = playNext(q, 30);
+  assert.equal(currentId(r), 10);
+  assert.equal(currentId(next(r)), 30);
+  assert.deepEqual(r.trackIds, IDS, 'trackIds 保持加入顺序，不动');
+  assert.equal(r.order.length, IDS.length, '没有重复插入');
+});
+
+test('下一首播放：已在队列里、排在光标前面 → 光标要跟着减一格', () => {
+  const q = createQueue(IDS, 'order', 50); // cursor 4，正在放 50
+  const r = playNext(q, 10);
+  assert.equal(currentId(r), 50, '移除前面的元素后不能跳到别的歌上');
+  assert.equal(currentId(next(r)), 10);
+});
+
+test('下一首播放：当前这首 / 本来就在下一格 → 返回同一个对象', () => {
+  const q = createQueue(IDS, 'order', 20); // cursor 1，下一格是 30
+  assert.equal(playNext(q, 20), q, '正在放的这首不该被"插到下一首"');
+  assert.equal(playNext(q, 30), q, '它已经是下一首了');
+});
+
+test('下一首播放：空队列 / 已放完 → 直接拿它开一个新队列', () => {
+  const empty = playNext(createQueue([]), 10);
+  assert.equal(currentId(empty), 10);
+  assert.deepEqual(empty.trackIds, [10]);
+
+  let done = createQueue(IDS);
+  for (let i = 0; i < IDS.length; i++) done = next(done);
+  assert.equal(currentId(done), null);
+  const again = playNext(done, 30);
+  assert.equal(currentId(again), 30);
+});
+
+test('下一首播放：随机模式不重洗，只在当前格后面插一格', () => {
+  const q = createQueue(IDS, 'shuffle', 20, seeded(7));
+  const r = playNext(q, 10); // 10 在队列里（下标 0）
+  assert.equal(currentId(r), 20, '随机序里的当前曲目不能被换掉');
+  assert.equal(currentId(next(r)), 10);
+  // 其余元素的相对顺序保持不变
+  const without = r.order.filter((i) => i !== 0);
+  assert.deepEqual(
+    without,
+    q.order.filter((i) => i !== 0),
+    '除了被挪的那一首，随机序不该被打乱',
+  );
 });

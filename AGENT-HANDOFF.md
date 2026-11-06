@@ -71,7 +71,7 @@ curl -X POST localhost:8080/api/auth/register -H 'content-type: application/json
 | Rust 合计 | **688 passed / 1 ignored**（另有 3 条 doc test 是 ignored） | 同上 |
 | 编译警告 | **0** | `cargo check --lib --bins` |
 | 端到端 API 脚本 | **267 通过 / 0 失败** | `node scripts/api_test.mjs` |
-| core 单测（零依赖，node:test） | **23 通过 / 0 失败**（删断点续播时少了 11 个） | `cd packages/core && node --test src/*.test.ts` |
+| core 单测（零依赖，node:test） | **29 通过 / 0 失败**（2026-11-06 给「下一首播放」加了 6 条） | `cd packages/core && node --test src/*.test.ts` |
 | Web 构建 | **151 modules**，JS 435 kB（gzip 127）· CSS 57 kB（gzip 10.8） | `pnpm --filter @music-robot/web build` |
 | HTTP 接口 | **47 条路径**（2026-11 加了刮削批次 / 只改库的 PATCH；曲库加了 scrape_status / format 两个筛选参数） | `grep -ohE '"/api[^"]*"' src/server/routes/mod.rs \| sort -u \| wc -l` |
 | 前端页面 | **16 条路由 = 15 个页面文件**（含 `/settings/:section`；3 个全屏浮层页：`/settings` `/now` `/songs/:id/edit`）· 界面改版见 `docs/ui-plan-2026-11.md` | `ls apps/web/src/pages/` |
@@ -111,6 +111,25 @@ curl -X POST localhost:8080/api/auth/register -H 'content-type: application/json
   说明、用户管理的说明删掉「改密码」（后端**没有**这个接口）。
 * 刮削页三块插件面板并成一块；「刮削」面板改叫「运行方式」，批次单独成节。
 * 对照表在 `docs/design.md` §15；下一个页面要摆设置类版面，先看这几块积木。
+
+### 2026-11-06：播放条能拖、能收小，现场存本地
+
+用户：「播放器可以拖动，也可以收起来变很小那种；播放进度和正在播放的列表同步到
+localStorage，下次打开有记录就默认显示出来；歌曲列表上加一个『下一首播放』。」
+
+* **拖动 + 小条**：都是 `components/player-bar.tsx`（同一组件的两个形态）。位置和小条状态
+  写 `localStorage`（`music-robot.player.pos.v1` / `…player.small.v1`）；松手离默认位置
+  64px 内**吸回默认**；视口变化会把位置夹回可视区。
+  ⚠️ 踩到的坑：`<a>` 和 `<img>` 默认是 HTML5 可拖的 —— 从封面上按下会变成「拖链接」，
+  指针事件被 cancel，表现为「拖不动，一松手还跳到了 /now」。已用 `draggable={false}` +
+  `onDragStart` 拦掉。
+* **现场存本地**（`lib/player.tsx`，键 `music-robot.player.v1`）：队列 + 曲目对象 + 位置 +
+  音量 + 模式。**不落服务端**，恢复时**不自动播**（点播放才从原位置继续）。
+  1 秒节流写，`pagehide` / `visibilitychange` 各补一次。
+  ⚠️ StrictMode 会把 effect 跑两遍：续播点**不能在 effect 开头清空**，要等真正 seek 成功再清，
+  否则开发环境里刷新后进度归零（第一次被 cleanup 取消，第二次读到空）。
+* **下一首播放**：`packages/core/src/player-queue.ts` 的 `playNext`（纯函数，6 条单测），
+  曲目行菜单第一项。已在队列里的歌会**挪**到下一格（移除排在光标前的元素时要注意光标减一）。
 
 ### ⚠️ 待定（2026-10-16 没做，等拍板）
 

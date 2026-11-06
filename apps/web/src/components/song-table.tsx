@@ -6,6 +6,7 @@ import { FormatBadge } from '@/components/format-badge.tsx';
 import { api } from '@/lib/client.ts';
 import { usePlayer } from '@/lib/player.tsx';
 import { MenuButton, type MenuItem } from '@/components/menu.tsx';
+import { useToast } from '@/components/toast.tsx';
 import { ReportDialog } from '@/components/report-dialog.tsx';
 import { useSession } from '@/lib/session.tsx';
 
@@ -95,6 +96,8 @@ function RowMenu({ song, onRemove, onMoveUp, onMoveDown }: {
   onMoveDown?: () => void;
 }) {
   const { user } = useSession();
+  const player = usePlayer();
+  const toast = useToast();
   /**
    * 「编辑歌曲信息」只有管理员能做：改库（`PATCH /api/songs/{id}`）与写文件
    * （`…/tags`）都挂 `AdminUser`。
@@ -149,6 +152,19 @@ function RowMenu({ song, onRemove, onMoveUp, onMoveDown }: {
       <MenuButton
       title="更多操作"
       items={[
+        // 「下一首播放」放第一个：它是这张菜单里最常用的一项，而且和角色无关。
+        // 队列行为在 core 的 playNext 里（插到当前这首后面，不打断播放）。
+        {
+          label: '下一首播放',
+          onClick: () => {
+            if (player.song?.id === song.id) {
+              toast('这首正在播');
+              return;
+            }
+            player.playNext(song);
+            toast('已插到下一首');
+          },
+        },
         ...(isAdmin
           ? ([{ label: '编辑歌曲信息', to: `/songs/${song.id}/edit` }] satisfies MenuItem[])
           : []),

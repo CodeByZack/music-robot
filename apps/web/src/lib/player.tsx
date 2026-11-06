@@ -12,6 +12,7 @@ import {
   createQueue,
   currentId,
   next,
+  playNext as queuePlayNext,
   prev,
   replaceQueue,
   setMode as setQueueMode,
@@ -35,18 +36,90 @@ interface PlayerValue {
   prev: () => void;
   seek: (ms: number) => void;
   cycleMode: () => void;
-  /** 0~1。**本地**偏好（后端没有 volume 键），不落盘。 */
+  /** 0~1。**本地**偏好（后端没有 volume 键），随播放现场一起存 localStorage。 */
   volume: number;
   setVolume: (v: number) => void;
   /** 队列里的曲目（按播放顺序），给「正在播放」页的队列标签用。 */
   queueSongs: Song[];
   /** 跳到队列里的第 i 个（按播放顺序）。 */
   jumpToQueueIndex: (index: number) => void;
+  /**
+   * 「下一首播放」：插到当前这首后面，不打断正在放的。
+   * 队列空 / 已放完时等价于「就放它」。
+   */
+  playNext: (song: Song) => void;
 }
 
 const PlayerContext = createContext<PlayerValue | null>(null);
 
 const MODE_ORDER: PlayMode[] = ['order', 'shuffle', 'repeat-all', 'repeat-one'];
+
+/**
+ * 播放现场的持久化键。
+ *
+ * **只存本地**：画布区块 ⑨ 定的是「队列由前端维护，后端不持久化」，2026-10-16 删掉的
+ * 断点续播是**服务端**那一版（`user_settings`）。「关掉标签页再回来接着听」用
+ * localStorage 就够，不欠后端一列数据 —— 用户 2026-11-06 要的也是这个。
+ */
+const SAVE_KEY = 'music-robot.player.v1';
+
+/** 存下来的现场：队列 + 队列里的曲目（整对象，省一次请求）+ 播到哪 + 音量。 */
+interface SavedPlayer {
+  v: 1;
+  /** 只存队列里用到的曲目，不是整个曲库的缓存。 */
+  songs: Song[];
+  trackIds: number[];
+  order: number[];
+  cursor: number;
+  mode: PlayMode;
+  positionMs: number;
+  volume: number;
+}
+
+/**
+ * 写盘节流：`timeupdate` 约 4Hz，每帧都写等于把 localStorage 当同步 IO 热点。
+ * 1 秒一次，外加关页面时补一次（pagehide）—— 最多丢 1 秒进度。
+ */
+const SAVE_EVERY_MS = 1000;
+
+/** 读上次的现场。**任何一处不合法就当没有** —— 别用坏数据把播放器搞崩。 */
+function readSaved(): SavedPlayer | null {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as Partial<SavedPlayer>;
+    if (p.v !== 1) return null;
+    if (!Array.isArray(p.songs) || !Array.isArray(p.trackIds) || !Array.isArray(p.order)) {
+      return null;
+    }
+    if (p.trackIds.length === 0 || p.order.length === 0) return null;
+    if (typeof p.cursor !== 'number' || p.cursor < 0 || p.cursor >= p.order.length) return null;
+    if (typeof p.mode !== 'string' || !MODE_ORDER.includes(p.mode as PlayMode)) return null;
+    return {
+      v: 1,
+      songs: p.songs as Song[],
+      trackIds: p.trackIds as number[],
+      order: p.order as number[],
+      cursor: p.cursor,
+      mode: p.mode as PlayMode,
+      positionMs: typeof p.positionMs === 'number' && p.positionMs > 0 ? p.positionMs : 0,
+      volume: typeof p.volume === 'number' ? Math.max(0, Math.min(1, p.volume)) : 1,
+    };
+  } catch {
+    // 隐私模式 / 存储被禁用 / JSON 坏了 —— 都按「没有现场」处理
+    return null;
+  }
+}
+
+
+/** 恢复现场的续播点（`{ 哪首, 多少毫秒 }`）。没有现成现场、或位置是 0 就返回 null。 */
+function resumePointOf(saved: SavedPlayer | null): { id: number; ms: number } | null {
+  if (!saved || saved.positionMs <= 0) return null;
+  const at = saved.order[saved.cursor];
+  const id = at === undefined ? undefined : saved.trackIds[at];
+  if (id === undefined) return null;
+  return { id, ms: saved.positionMs };
+}
 
 /**
  * 单次 `timeupdate` 的间隔超过它就算「跳变」，不计入收听时长。
@@ -62,13 +135,37 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   if (!audioRef.current) audioRef.current = createAudioAdapter({ resolveSrc: resolveMediaUrl });
   const audio = audioRef.current;
 
-  const [queue, setQueue] = useState<QueueState>(() => createQueue([]));
-  const [songs, setSongs] = useState<Map<number, Song>>(() => new Map());
+  /**
+   * 上次关页面时的现场。**只读一次**（首个渲染之前），之后一切以内存状态为准 ——
+   * 每次渲染都去读 localStorage 会让「存」和「读」互相打架。
+   */
+  const [restored] = useState(readSaved);
+
+  const [queue, setQueue] = useState<QueueState>(() =>
+    restored
+      ? {
+          trackIds: restored.trackIds,
+          order: restored.order,
+          cursor: restored.cursor,
+          mode: restored.mode,
+        }
+      : createQueue([]),
+  );
+  const [songs, setSongs] = useState<Map<number, Song>>(
+    () => new Map((restored?.songs ?? []).map((s) => [s.id, s])),
+  );
   const [playing, setPlaying] = useState(false);
-  const [positionMs, setPositionMs] = useState(0);
+  const [positionMs, setPositionMs] = useState(() => restored?.positionMs ?? 0);
   const [durationMs, setDurationMs] = useState(0);
   // 音量是**本地**偏好（后端 settings 里没有 volume 键），元素不重建所以换歌保留。
-  const [volume, setVolumeState] = useState(1);
+  const [volume, setVolumeState] = useState(() => restored?.volume ?? 1);
+
+  /**
+   * 恢复现场时那次 load 要**定位到上次的位置**，但**不自动播**：浏览器会拦自动播放，
+   * 而且没人希望一打开页面就出声。只用一次 —— 换歌之后正常从头播。
+   */
+  const [resumeOnce] = useState(() => resumePointOf(restored));
+  const resumeRef = useRef(resumeOnce);
 
   // 想在「由 ended 推进队列」时读到最新 queue，但 effect 依赖 queue 又会重复触发。
   // 用一个 ref 拿最新值，避免把 next() 塞进 effect 依赖里造成循环。
@@ -132,6 +229,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
   }, [audio]);
 
+  // 恢复出来的音量要真的落到元素上（新元素默认 1.0）
+  useEffect(() => {
+    audio.setVolume(volume);
+  }, [audio, volume]);
+
   const currentTrackId = currentId(queue);
 
   // 队列里的曲目，按**播放顺序**排（随机会打乱 order）
@@ -145,13 +247,30 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (currentTrackId == null) return;
     let alive = true;
-    setPositionMs(0);
+    /**
+     * 续播点：只有「恢复现场」那一次有（见 resumeRef）。
+     *
+     * ⚠️ **不在这里清空**：`simplified` 的 StrictMode 会把 effect 跑两遍
+     * （挂载 → 立刻卸载 → 再挂载），第一次被 cleanup 取消之后如果已经清空，
+     * 第二次就退化成「从头自动播」——开发环境里表现为「刷新后进度归零」
+     * 且试图自动出声。真正定位成功的那一刻再清（见下面）。
+     */
+    const resume = resumeRef.current;
+    setPositionMs(resume && resume.id === currentTrackId ? resume.ms : 0);
     // 必须**先 await load 再 play**：src 是异步才设上的，
     // 提前 play() 会静默无效（踩过一次，现象是 readyState=4 但 paused=true）。
     void (async () => {
       try {
         await audio.load(`/api/stream/${currentTrackId}`);
         if (!alive) return;
+        // 暂停态的时长要自己填 —— 没有 timeupdate 事件，进度条会一直是 0:00 / 0%
+        setDurationMs(audio.durationMs());
+        if (resume && resume.id === currentTrackId) {
+          resumeRef.current = null; // 定位成功，这条续播点用掉了（换歌之后从头播）
+          audio.seekMs(resume.ms);
+          setPositionMs(audio.currentMs());
+          return;
+        }
         await audio.play();
       } catch {
         if (alive) setPlaying(false);
@@ -179,6 +298,86 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
   }, [audio, currentTrackId]);
 
+
+  /**
+   * 把现场写回 localStorage。
+   *
+   * 依赖里带 `positionMs` 是为了「暂停之后关页面，位置也是对的」——
+   * 播放中它 4Hz 变，靠 SAVE_EVERY_MS 节流成 1 秒一次；暂停后它就停在那儿了。
+   */
+  const buildSaved = useCallback((): SavedPlayer | null => {
+    if (queue.trackIds.length === 0) return null;
+    const ids = new Set(queue.trackIds);
+    return {
+      v: 1,
+      songs: [...songs.values()].filter((s) => ids.has(s.id)),
+      trackIds: [...queue.trackIds],
+      order: [...queue.order],
+      cursor: queue.cursor,
+      mode: queue.mode,
+      positionMs,
+      volume,
+    };
+  }, [queue, songs, positionMs, volume]);
+
+  const buildSavedRef = useRef(buildSaved);
+  buildSavedRef.current = buildSaved;
+
+  const lastSaveRef = useRef(0);
+  useEffect(() => {
+    const data = buildSaved();
+    if (!data) {
+      // 队列空了就把旧现场删掉 —— 否则下次启动会恢复出一首「已经不存在的」歌
+      try {
+        localStorage.removeItem(SAVE_KEY);
+      } catch {
+        /* 存不了就存不了 */
+      }
+      return;
+    }
+    const wait = Math.max(0, SAVE_EVERY_MS - (Date.now() - lastSaveRef.current));
+    const timer = window.setTimeout(() => {
+      lastSaveRef.current = Date.now();
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+      } catch {
+        /* 隐私模式 / 配额满：播放本身不该因此受影响 */
+      }
+    }, wait);
+    return () => window.clearTimeout(timer);
+  }, [buildSaved]);
+
+  // 关标签页 / 切到后台时立刻补一次，别让最后不到 1 秒的进度白丢
+  useEffect(() => {
+    const flush = () => {
+      const data = buildSavedRef.current();
+      if (!data) return;
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+      } catch {
+        /* 同上 */
+      }
+    };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', flush);
+    };
+  }, []);
+
+  /**
+   * 「下一首播放」。曲目对象要一起塞进 `songs` —— 队列只存 id，
+   * 不然轮到它的时候播放条上拿不到歌名（`queueSongs` 是从 map 里查的）。
+   */
+  const playNext = useCallback((song: Song) => {
+    setSongs((m) => {
+      const copy = new Map(m);
+      copy.set(song.id, song);
+      return copy;
+    });
+    setQueue((q) => queuePlayNext(q, song.id));
+  }, []);
   const playList = useCallback((list: Song[], index: number) => {
     const map = new Map(list.map((s) => [s.id, s]));
     setSongs(map);
@@ -246,6 +445,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setVolume,
       queueSongs,
       jumpToQueueIndex: (index: number) => setQueue((q) => ({ ...q, cursor: index })),
+      playNext,
     }),
     [
       queue,
@@ -261,10 +461,25 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       volume,
       setVolume,
       queueSongs,
+      playNext,
     ],
   );
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
+}
+
+/**
+ * 退出登录 / 令牌失效时把「播放现场」清掉。
+ *
+ * 不清的话，换个人登录会先看到上一个人的队列和歌名 —— 不算越权（媒体接口本来就按
+ * 登录态隔离），但很怪。播放条的**位置**和「小条」状态是布局偏好，不跟着清。
+ */
+export function clearPlayerSave() {
+  try {
+    localStorage.removeItem(SAVE_KEY);
+  } catch {
+    /* 存储读不到就算了，本来也没有东西可清 */
+  }
 }
 
 export function usePlayer(): PlayerValue {

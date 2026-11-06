@@ -18,6 +18,7 @@ export {
   isFinished,
   jumpTo,
   next,
+  playNext,
   prev,
   replaceQueue,
   setMode,

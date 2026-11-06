@@ -2,7 +2,9 @@
  * 播放队列状态机 —— **纯函数、无副作用、不碰任何宿主 API**。
  *
  * 画布区块 ⑨ 定的规则：**播放队列由前端维护，后端不持久化**。
- * 队列与播放位置**都不落服务端**（2026-10-16 断点续播整体移除后没有例外）。
+ * 队列与播放位置**都不落服务端**（2026-10-16 断点续播整体移除后没有例外；
+ * 2026-11-06 起 Web 端把它们存进 localStorage 做「下次打开接着看」，见
+ * `apps/web/src/lib/player.tsx` —— 那是宿主侧的事，这个文件仍然不碰任何宿主 API）。
  *
  * 四种模式：`order`（顺序）/ `shuffle`（随机）/ `repeat-one`（单曲循环）/ `repeat-all`（列表循环）。
  *
@@ -100,6 +102,41 @@ export function next(state: QueueState): QueueState {
 export function prev(state: QueueState): QueueState {
   if (state.order.length === 0) return state;
   return { ...state, cursor: Math.max(0, state.cursor - 1) };
+}
+
+/**
+ * 「下一首播放」：把这一首插到**当前这首之后**，不打断正在放的。
+ *
+ * 三种情况：
+ * 1. 队列空、或者已经放完（光标走到末尾）—— 拿它开一个新队列，效果等同于点这一首；
+ * 2. 队列里还没有它 —— 追加进 `trackIds`（保持加入顺序），把它的下标插进 `order` 光标后一格；
+ * 3. 队列里已经有它 —— 把它在**播放顺序**里的位置挪到光标后一格，`trackIds` 不动。
+ *    如果它排在光标前面，移除后光标要减一格，否则会跳到别的歌上（写的时候踩过）。
+ *
+ * 已经是当前这首、或者它本来就在下一格时返回**同一个对象**（免得白触发重渲染）。
+ */
+export function playNext(state: QueueState, trackId: number): QueueState {
+  if (state.order.length === 0 || state.cursor >= state.order.length) {
+    return createQueue([trackId], state.mode);
+  }
+
+  const existing = state.trackIds.indexOf(trackId);
+  if (existing < 0) {
+    const trackIds = [...state.trackIds, trackId];
+    const order = [...state.order];
+    order.splice(state.cursor + 1, 0, trackIds.length - 1);
+    return { ...state, trackIds, order };
+  }
+
+  const pos = state.order.indexOf(existing);
+  if (pos < 0 || pos === state.cursor || pos === state.cursor + 1) return state;
+
+  const order = [...state.order];
+  order.splice(pos, 1);
+  let cursor = state.cursor;
+  if (pos < cursor) cursor -= 1;
+  order.splice(cursor + 1, 0, existing);
+  return { ...state, order, cursor };
 }
 
 /**
