@@ -37,12 +37,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      {/* 底部居中、浮在播放条上方。pointer-events-none：不挡住任何点击。 */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-[104px] z-[60] flex flex-col items-center gap-2">
+      {/* 顶部居中。2026-11-06：用户说「太小了，显眼一点，放 top center」——
+          底部那条紧贴着播放条，正好落在视线之外；顶部一行大字想不看见都难。
+          pointer-events-none：不挡住任何点击。 */}
+      <div className="pointer-events-none fixed inset-x-0 top-5 z-[70] flex flex-col items-center gap-2 px-4">
         {items.map((t) => (
           <div
             key={t.id}
-            className="anim-toast rounded-full bg-float px-4 py-2 text-nav text-ink shadow-[0_8px_28px_#000a] ring-1 ring-white/10"
+            className="anim-toast rounded-lg bg-float px-5 py-2.5 text-lead text-ink shadow-[0_12px_36px_#000c] ring-1 ring-white/12"
           >
             {t.text}
           </div>

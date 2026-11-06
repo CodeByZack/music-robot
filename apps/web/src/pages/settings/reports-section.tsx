@@ -11,7 +11,8 @@
  */
 import { useCallback, useState } from 'react';
 import type { ReportRow } from '@music-robot/core';
-import { Panel, PanelAlert, PanelState } from '@/components/panel.tsx';
+import { Panel, PanelAlert, PanelButton, PanelState, TableHead, TableRow } from '@/components/panel.tsx';
+import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf } from '@/lib/session.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
@@ -19,13 +20,19 @@ import { useAsync } from '@/lib/use-async.tsx';
 export function ReportsSection() {
   const [busy, setBusy] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
-  const list = useAsync(useCallback(() => api.reports.list({ status: 'open' }), []));
+  // 后端 limit 上限就是 200；不显式要的话默认只给 50 条，积压超过 50 条时列表会「少一截」。
+  const list = useAsync(
+    useCallback(() => api.reports.list({ status: 'open', limit: 200 }), []),
+    [],
+  );
+  const toast = useToast();
 
   async function done(id: number) {
     setBusy(id);
     setErr(null);
     try {
       await api.reports.markDone(id);
+      toast('已标记完成');
       list.reload();
     } catch (e) {
       setErr(messageOf(e));
@@ -45,35 +52,42 @@ export function ReportsSection() {
         ) : items.length === 0 ? (
           <PanelState>没有待处理的标记</PanelState>
         ) : (
-          items.map((row: ReportRow) => (
-            <div
-              key={row.report.id}
-              className="flex items-start gap-3 border-b border-line-weak py-3.5 last:border-b-0"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-baseline gap-2">
-                  <b className="text-lead font-normal text-ink">
+          <>
+            <TableHead>
+              <span className="min-w-0 flex-1">歌曲</span>
+              <span className="min-w-0 flex-1 max-[900px]:hidden">说明</span>
+              <span className="w-[170px] shrink-0 max-[1100px]:hidden">上报</span>
+              <span className="w-[64px] shrink-0 text-right">操作</span>
+            </TableHead>
+            {items.map((row: ReportRow) => (
+              <TableRow key={row.report.id}>
+                <div className="min-w-0 flex-1">
+                  <span className="block truncate text-lead text-ink">
                     {row.song?.title ?? '（歌曲已删除）'}
-                  </b>
-                  <span className="text-note text-ink-3">{row.song?.artists ?? ''}</span>
+                  </span>
+                  <span className="block truncate text-cap text-ink-4">
+                    {row.song?.artists ?? ''}
+                  </span>
                 </div>
-                <p className="mt-0.5 text-note leading-5 text-ink-2">
+                <span className="min-w-0 flex-1 truncate text-note text-ink-2 max-[900px]:hidden">
                   {row.report.note ?? '（没写说明）'}
-                </p>
-                <p className="mt-0.5 text-cap text-ink-4">
+                </span>
+                <span className="w-[170px] shrink-0 truncate text-cap text-ink-4 max-[1100px]:hidden">
                   {row.user?.username ?? '未知用户'} ·{' '}
                   {new Date(row.report.created_at).toLocaleString('zh-CN')}
-                </p>
-              </div>
-              <button
-                onClick={() => done(row.report.id)}
-                disabled={busy === row.report.id}
-                className="h-8 shrink-0 rounded-full bg-surface px-3 text-note text-ink-2 transition-colors hover:bg-surface-hover disabled:opacity-40"
-              >
-                {busy === row.report.id ? '处理中…' : '完成'}
-              </button>
-            </div>
-          ))
+                </span>
+                <span className="flex w-[64px] shrink-0 justify-end">
+                  <PanelButton
+                    onClick={() => done(row.report.id)}
+                    disabled={busy === row.report.id}
+                    className="h-8 px-3"
+                  >
+                    {busy === row.report.id ? '处理中…' : '完成'}
+                  </PanelButton>
+                </span>
+              </TableRow>
+            ))}
+          </>
         )}
       </Panel>
     </>

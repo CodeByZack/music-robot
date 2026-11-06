@@ -42,6 +42,8 @@ interface SettingsSection {
   title?: string;
   /** 内容区一行说明：这一节能做什么。**一句话，不写实现细节。** */
   desc: string;
+  /** 左栏与内容区标题旁边的图标（16×16 描边路径，和主侧栏同一套画法）。 */
+  icon: string;
   /** 仅管理员可见（普通用户点进去只会看到 403 文案，干脆不给这一项）。 */
   adminOnly?: boolean;
   /** 左栏角标：从 `GET /api/library/stats` 取哪个数字。 */
@@ -51,36 +53,48 @@ interface SettingsSection {
 const SECTIONS: SettingsSection[] = [
   {
     id: 'library',
+    icon: 'M8 2.4 14.2 5.8 8 9.2 1.8 5.8z M2.6 9.6 8 12.5l5.4-2.9',
     label: '音乐库',
     desc: '曲库在哪、什么时候扫。',
     adminOnly: true,
   },
   {
     id: 'scrape',
-    label: '刮削',
+    icon: 'M3 13 9.5 6.5 M9.5 6.5 12 4l2 2-2.5 2.5 M5 3l.7 1.6L7.3 5.3 5.7 6 5 7.6 4.3 6 2.7 5.3 4.3 4.6z',
+    label: '刮削管理',
     desc: '插件怎么抓，结果落到哪。',
     adminOnly: true,
     badge: 'pending',
   },
   {
     id: 'requests',
-    label: '点歌请求',
+    // 一张带折角的纸 + 两行字（原来那个光板矩形在 16px 下看不出来是纸）
+    icon: 'M4 2.5h5.2L12 5.3v8.2H4z M9.2 2.5v2.8H12 M6 8h4 M6 10.4h4',
+    // 2026-11-06：从「点歌请求」改成「歌曲请求」。
+    // 原来那个「点歌」在音乐 App 里更常指「现在放这首」（我们自己也有「下一首播放」），
+    // 而这一节是「库里没有、用户想要」的登记簿。用户比较后选了「歌曲请求」——
+    // 比「缺歌请求」温和，也比「点歌」不歧义。
+    label: '歌曲请求',
     desc: '搜不到的歌，用户可以在这里提。',
   },
   {
     id: 'reports',
+    // 旗子：旗杆 + 旗面（原来的旗面在 16px 下糊成一根竖线）
+    icon: 'M4 2.6v10.9 M4 3.4h7.3l-1.8 2.4 1.8 2.4H4',
     label: '问题标记',
     desc: '用户报上来的信息问题。改好回这里点完成。',
     adminOnly: true,
   },
   {
     id: 'users',
+    icon: 'M6 8.2a2.3 2.3 0 1 0 0-4.6 2.3 2.3 0 0 0 0 4.6z M1.8 13.2a4.2 4.2 0 0 1 8.4 0 M11.4 4.2a2 2 0 0 1 0 3.9 M12 13.2c0-1.6-.5-2.9-1.4-3.8',
     label: '用户管理',
     desc: '账号与角色。',
     adminOnly: true,
   },
   {
     id: 'stats',
+    icon: 'M2.5 13.5V9 M6.2 13.5V4.5 M9.8 13.5V7 M13.5 13.5V2.8',
     label: '统计',
     title: '播放统计',
     desc: '只算你自己的播放记录。',
@@ -127,17 +141,20 @@ export default function SettingsPage() {
   return (
     <div
       data-overlay
-      className="app-bg fixed inset-0 z-50 flex flex-col overflow-hidden"
+      // 底色用**平涂**的 canvas 而不是 app-bg 竖向渐变：渐变底上叠半透明/中灰的卡片，
+      // 同一张卡的上半截和下半截对比度不一样，看着「脏」。设置页整页平涂，卡片就一致了。
+      className="bg-canvas fixed inset-0 z-50 flex flex-col overflow-hidden"
     >
       {/* 标题栏通栏（`设置 / 分节` 靠左、关闭靠右）：它是「窗口」的一部分，
           不跟着下面那块 1040 的工作区一起居中。 */}
       <header className="shrink-0 border-b border-line-weak">
-        <div className="flex h-[56px] w-full items-center gap-2.5 px-6">
-          <h2 className="text-lead font-medium">设置</h2>
+        <div className="flex h-[68px] w-full items-center gap-3 px-6">
+          {/* 2026-11-06：标题栏第二次调大（18 → 22、14 → 16，栏高 60 → 68） */}
+          <h2 className="text-xl font-medium">设置</h2>
           {activeSection && (
             <>
-              <span className="text-cap text-ink-4">/</span>
-              <span className="text-cap text-ink-3">{activeSection.label}</span>
+              <span className="text-lead text-ink-4">/</span>
+              <span className="text-lead text-ink-3">{activeSection.label}</span>
             </>
           )}
           <span className="flex-1" />
@@ -155,14 +172,15 @@ export default function SettingsPage() {
         </div>
       </header>
 
-      {/* 左栏 + 内容**作为一个整体**居中。以前左栏贴屏幕左边、内容在剩余空间里
-          撑满，两者之间没有共同的对齐线，看哪都散。 */}
-      <div className="flex min-h-0 flex-1 justify-center">
+      {/* 左栏贴左边、内容铺满剩余宽度（用户 2026-11-06：「整体靠左，不要居中对齐」）。
+          之前为了控行宽把整块 1040 居中；现在是一张张卡，卡自己会收住行宽，再居中
+          只会两边都空。 */}
+      <div className="flex min-h-0 flex-1">
         {/* 窄屏：导航变成内容**上方**的一条横向 tab。以前是同一个 flex 行里的兄弟，
             而 tab 又 `shrink-0` —— 520px 下导航占走 600px，正文被挤成一字一行。 */}
-        <div className="flex min-h-0 w-full max-w-[1040px] flex-col px-6 max-[640px]:px-0 min-[701px]:flex-row">
+        <div className="flex min-h-0 w-full flex-col px-6 max-[640px]:px-0 min-[701px]:flex-row">
           {/* 分节导航：窄屏横向 tab，桌面左栏。 */}
-          <nav className="flex shrink-0 items-center gap-1 overflow-x-auto px-0 py-2 max-[700px]:w-full max-[700px]:px-4 min-[701px]:w-[184px] min-[701px]:flex-col min-[701px]:items-stretch min-[701px]:gap-0.5 min-[701px]:overflow-visible min-[701px]:pt-5 min-[701px]:pr-5">
+          <nav className="flex shrink-0 items-center gap-1 overflow-x-auto px-0 py-2 max-[700px]:w-full max-[700px]:px-4 min-[701px]:w-[196px] min-[701px]:flex-col min-[701px]:items-stretch min-[701px]:gap-0.5 min-[701px]:overflow-visible min-[701px]:pt-5 min-[701px]:pr-5">
             {visibleSections.map((s) => {
               const badge = badgeOf(s);
               const on = active === s.id;
@@ -173,10 +191,26 @@ export default function SettingsPage() {
                   onClick={() => setSection(s.id)}
                   aria-current={on ? 'page' : undefined}
                   className={[
-                    'flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-nav whitespace-nowrap transition-colors min-[701px]:w-full',
-                    on ? 'bg-surface font-medium text-ink' : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+                    'flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-lead whitespace-nowrap transition-colors min-[701px]:w-full',
+                    // 选中态给一点强调色（参考图就是这么标的）：15% 橙底 + 橙字。
+                    // 比「8% 白底」更能一眼看出在哪一节。
+                    on
+                      ? 'bg-accent-soft font-medium text-accent'
+                      : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
                   ].join(' ')}
                 >
+                  <svg
+                    className="ico-md shrink-0"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.5}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <path d={s.icon} />
+                  </svg>
                   <span className="min-w-0 flex-1 truncate">{s.label}</span>
                   {badge != null && badge > 0 && (
                     <span className="shrink-0 rounded-full bg-accent-soft px-1.5 text-micro text-accent tabular-nums">
@@ -191,11 +225,26 @@ export default function SettingsPage() {
           <div className="min-h-0 flex-1 overflow-auto py-6 pr-0 pl-8 max-[1024px]:pl-6 max-[700px]:pl-4 max-[640px]:pr-4 min-[701px]:border-l min-[701px]:border-line-weak">
             <div className="w-full pb-12">
               {activeSection && (
-                <div className="mb-7">
-                  <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px]">
-                    {activeSection.title ?? activeSection.label}
-                  </h1>
-                  <p className="mt-1 text-nav text-ink-4">{activeSection.desc}</p>
+                <div className="mb-6 flex items-start gap-3.5">
+                  {/* 参考图里每一节标题左边都有一颗大图标，颜色是强调色 */}
+                  <svg
+                    className="mt-2 size-8 shrink-0 text-accent"
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={1.4}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden
+                  >
+                    <path d={activeSection.icon} />
+                  </svg>
+                  <div className="min-w-0">
+                    <h1 className="text-[34px] leading-[42px] font-semibold tracking-[-.6px]">
+                      {activeSection.title ?? activeSection.label}
+                    </h1>
+                    <p className="mt-1 text-base text-ink-3">{activeSection.desc}</p>
+                  </div>
                 </div>
               )}
 

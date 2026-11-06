@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { Song } from '@music-robot/core';
+import { useToast } from '@/components/toast.tsx';
 import { usePlayer } from '@/lib/player.tsx';
 
 /**
@@ -9,9 +10,16 @@ import { usePlayer } from '@/lib/player.tsx';
  * 「这里从头播、那里从第 0 首开始」这种差别。所以只有这一份。
  *
  * 随机用 Fisher-Yates 洗牌后整队替换：不 shuffle 的话「随机」其实就是「从头播」。
+ *
+ * **随机只取前 50 首**（用户 2026-11-06：「这个随机功能改成随机 50 首就行了」）：
+ * 收藏夹 / 曲库动辄几百上千首，整库塞进队列既没意义（你根本听不完），
+ * 又让「下一首播放」「队列」那些操作变得难用。集合本身不足 50 首时全放。
  */
+const SHUFFLE_LIMIT = 50;
+
 export function PlayAllBar({ songs, children }: { songs: Song[]; children?: ReactNode }) {
   const player = usePlayer();
+  const toast = useToast();
   const disabled = songs.length === 0;
 
   function shuffle() {
@@ -22,7 +30,9 @@ export function PlayAllBar({ songs, children }: { songs: Song[]; children?: Reac
       list[i] = list[j] as Song;
       list[j] = tmp as Song;
     }
-    player.playList(list, 0);
+    const picked = list.slice(0, SHUFFLE_LIMIT);
+    player.playList(picked, 0);
+    toast(`随机播放 ${picked.length} 首`);
   }
 
   return (

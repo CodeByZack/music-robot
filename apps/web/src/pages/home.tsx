@@ -2,7 +2,6 @@ import { useCallback, useMemo } from 'react';
 import { Link } from 'react-router';
 import type { HistoryPage, Page as PageOf, Song } from '@music-robot/core';
 import Cover from '@/components/cover.tsx';
-import { FormatBadge } from '@/components/format-badge.tsx';
 import { Page } from '@/components/page.tsx';
 import { SectionHeader } from '@/components/page-header.tsx';
 import { GridSkeleton } from '@/components/skeleton.tsx';
@@ -11,19 +10,35 @@ import { api } from '@/lib/client.ts';
 import { usePlayer } from '@/lib/player.tsx';
 import { useSession } from '@/lib/session.tsx';
 import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
+import { fmtDuration } from '@/pages/stats.tsx';
 
 /**
- * 首页。三段，照参考图：
+ * 首页。三段：
  *
- * 1. **继续收听** —— 横向大卡：封面 + 标题/格式 + 歌手—专辑 + 时间行 + 「继续播放」
- * 2. **最近添加** —— 6 列网格（不是横滚）
- * 3. **最近播放** —— 紧凑表格（带小封面）
- *
- * ⚠️ **服务端没有断点续播**（2026-10-16 整体移除；2026-11-06 只在浏览器里存了
- * 「当前这一场」，见 lib/player.tsx）。历史行里没有进度，所以卡片那行时间是
- * 「上次播放的时间 + 时长」，**不是进度条** —— 参考图里 01:35 / 04:12 的进度条
- * 我们画不出来，画了就是假的。
+ * 1. **数据统计** —— 最近 30 天的四个数字（播放次数 / 累计收听 / 听过的歌 / 有播放的天数）。
+ *    2026-11-06 之前的「继续收听」大卡换成了它：那张卡只能说「上次听了哪首」，
+ *    而老数据本来就在，一行数字信息量更大。（断点续播服务端没有，2026-10-16 移除；
+ *    2026-11-06 起只在浏览器里存「当前这一场」，见 lib/player.tsx —— 所以这里没有
+ *    「听了一半」的进度可画，也就干脆不画。）
+ * 2. **最近添加** —— 网格（auto-fill，和专辑 / 歌手 / 歌单页同一个模板）
+ * 3. **最近播放** —— 紧凑表格（带小封面），同一首歌只留最近一次
  */
+
+/** 统计里的一个数字。标签在上、数字在下，和「播放统计」那四格同一套口径。 */
+function Stat({ label, value, unit }: { label: string; value: string; unit?: string }) {
+  return (
+    <div className="min-w-0">
+      <div className="flex items-baseline gap-1">
+        <b className="truncate text-2xl leading-8 font-semibold tabular-nums max-[640px]:text-xl">
+          {value}
+        </b>
+        {unit && <span className="shrink-0 text-cap text-ink-3">{unit}</span>}
+      </div>
+      <div className="mt-0.5 truncate text-cap text-ink-4">{label}</div>
+    </div>
+  );
+}
+
 export default function HomePage() {
   const { user } = useSession();
   const player = usePlayer();
@@ -52,9 +67,22 @@ export default function HomePage() {
     }
     return out;
   }, [hist.data]);
-  const last = played[0];
-  const lastPlayedAt = hist.data?.items[0]?.played_at ?? null;
   const added = rec.data?.items ?? [];
+
+  /**
+   * 首页顶部的**数据统计**（最近 30 天的四项）。
+   *
+   * 2026-11-06：原来的「继续收听」大卡换成了这块 —— 那张卡只能告诉你「上次听了哪首」，
+   * 而我们本来就有完整的播放记录；一行四个数字比一张 96px 封面更有信息量，
+   * 也不用再为「没有进度条」编一句假的时间。详细榜单去「播放统计」。
+   */
+  const tz = -new Date().getTimezoneOffset();
+  const stat = useAsync(
+    () => api.history.stats({ days: 30, top: 1, tz_offset_minutes: tz }),
+    [tz],
+  );
+  const totals = stat.data?.totals;
+  const activeDays = stat.data?.daily?.length ?? 0;
 
   return (
     <Page>
@@ -70,46 +98,31 @@ export default function HomePage() {
 
       {rec.error && <ErrorNote message={rec.error} />}
 
-      {/* ① 继续收听 */}
-      {last && (
-        <section className="mb-9">
-          <SectionHeader title="继续收听" />
-          <div className="flex flex-wrap items-center gap-5 rounded-xl bg-surface p-4">
-            <Cover
-              id={last.id}
-              className="size-[96px] shrink-0 max-[640px]:size-[72px]"
-              rounded="rounded-lg"
-              glyphClass="text-2xl"
-              label={last.album ?? last.title ?? ''}
-            />
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="truncate text-lead font-medium">{last.title ?? '（无标题）'}</span>
-                <FormatBadge format={last.format} bitrate={last.bitrate_bps} />
-              </div>
-              <div className="mt-1 truncate text-nav text-ink-3">
-                {last.artists ?? '（未知歌手）'}
-                {last.album ? <span className="text-ink-4"> — {last.album}</span> : null}
-              </div>
-              <div className="mt-2 flex items-center gap-3 text-cap text-ink-4 tabular-nums">
-                {lastPlayedAt !== null && <span>上次播放 {fmtClock(lastPlayedAt)}</span>}
-                <span className="h-3 w-px bg-line" />
-                <span>{mmss(last.duration_ms)}</span>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => player.playList([last], 0)}
-              className="flex h-9 shrink-0 items-center gap-2 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:bg-accent-hover"
-            >
-              <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
-                <path d="M5 3.5v9L13 8z" />
-              </svg>
-              继续播放
-            </button>
-          </div>
-        </section>
-      )}
+      {/* ① 数据统计（最近 30 天，四项一行） */}
+      <section className="mb-9">
+        <SectionHeader
+          title="数据统计"
+          // 口径只写一次，挂在标题右边 —— 每格下面各挂一句（「只含已上报时长的播放」
+          // 「最近 30 天内」）太啰嗦，用户 2026-11-06 说「文字描述不用太多」。
+          action={
+            <span className="flex items-center gap-3 text-cap text-ink-4">
+              <span>最近 30 天</span>
+              <Link
+                to="/settings/stats"
+                className="text-ink-3 transition-colors hover:text-ink"
+              >
+                详细统计
+              </Link>
+            </span>
+          }
+        />
+        <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl border border-line-weak bg-panel px-5 py-4 min-[900px]:grid-cols-4">
+          <Stat label="播放次数" value={totals ? String(totals.plays) : '—'} unit="次" />
+          <Stat label="累计收听" value={totals ? fmtDuration(totals.listened_ms) : '—'} />
+          <Stat label="听过的歌" value={totals ? String(totals.songs) : '—'} unit="首" />
+          <Stat label="听歌天数" value={stat.data ? String(activeDays) : '—'} unit="天" />
+        </div>
+      </section>
 
       {/* ② 最近添加 */}
       <section className="mb-9">
@@ -176,18 +189,4 @@ export default function HomePage() {
       </section>
     </Page>
   );
-}
-
-/** 毫秒 → `11-05 20:24`（本地时间）。「上次播放」只需要到分钟。 */
-function fmtClock(ms: number): string {
-  const d = new Date(ms);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-}
-
-/** 毫秒 → `4:12`。 */
-function mmss(ms: number | null | undefined): string {
-  if (!ms || ms <= 0) return '—';
-  const t = Math.round(ms / 1000);
-  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
 }

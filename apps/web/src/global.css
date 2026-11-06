@@ -71,12 +71,14 @@
      `rounded-[3px]` 这种硬编码；`rounded-full` 留给胶囊 / 圆形
      （头像、开关、图标按钮）。
      ─────────────────────────────────────────────────────────────── */
-  --radius-xs: 4px; /* 极小元素、徽标 */
-  --radius-sm: 6px; /* 小控件、封面缩略图 */
-  --radius-md: 8px; /* 按钮、图标按钮 */
-  --radius-lg: 10px; /* 卡片 */
-  --radius-xl: 12px; /* 面板 */
-  --radius-2xl: 16px; /* 悬浮条、大卡片 */
+  /* 2026-11-06 整体收小一档（用户：「把所有圆角调整小一点」）：xs 4→3、sm 6→5、
+     md 8→6、lg 10→8、xl 12→10、2xl 16→12。胶囊 / 圆形走 rounded-full，不受影响。 */
+  --radius-xs: 3px; /* 极小元素、徽标 */
+  --radius-sm: 5px; /* 小控件、封面缩略图 */
+  --radius-md: 6px; /* 按钮、图标按钮 */
+  --radius-lg: 8px; /* 卡片 */
+  --radius-xl: 10px; /* 面板 */
+  --radius-2xl: 12px; /* 悬浮条、大卡片 */
 
   /* ── 间距 ─────────────────────────────────────────────────────────
      **基底就这一个变量（4px）**。Tailwind 的间距工具类全部由它派生：
@@ -284,7 +286,7 @@
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(8px);
+    transform: translateY(-10px);
   }
 }
 /* 页面切换：内容淡入。120ms 足够让人感觉「换了」，又不至于每次都等。 */
@@ -309,6 +311,7 @@
   .anim-overlay-out {
     animation: overlay-out 0.18s cubic-bezier(0.4, 0, 0.2, 1) both;
   }
+  /* 提示条从上方落下来（它现在挂在顶部）。 */
   .anim-toast {
     animation: toast-in 0.18s cubic-bezier(0.4, 0, 0.2, 1) both;
   }

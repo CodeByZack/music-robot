@@ -1,13 +1,13 @@
-import { useCallback } from 'react';
 import { Link } from 'react-router';
-import type { AlbumSummary, Page as PageOf } from '@music-robot/core';
+import type { AlbumSummary } from '@music-robot/core';
 import { EmptyState } from '@/components/empty-state.tsx';
 import { Page } from '@/components/page.tsx';
 import { PageHeader } from '@/components/page-header.tsx';
 import { GridSkeleton } from '@/components/skeleton.tsx';
 import Cover from '@/components/cover.tsx';
 import { api } from '@/lib/client.ts';
-import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
+import { ErrorNote } from '@/lib/use-async.tsx';
+import { LoadMore, usePagedList } from '@/lib/use-paged.tsx';
 
 /**
  * 专辑索引（网格模板）。
@@ -16,22 +16,28 @@ import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
  * 1440 宽的屏幕上又小又稀，看起来像缩略图加载错了。缺封面时用渐变块而不是灰块，
  * 颜色由专辑名派生，所以同一张专辑每次都是同一个色。
  */
+const PAGE_SIZE = 60;
+
 export default function AlbumsPage() {
-  const load = useCallback(() => api.albums.list({ page_size: 200 }), []);
-  const { data, error, loading } = useAsync<PageOf<AlbumSummary>>(load);
+  // 分页 + 滚动到底继续加载（2026-11-06）。以前一次要 200 张，第 201 张就永远看不见。
+  const list = usePagedList<AlbumSummary>(
+    (page) => api.albums.list({ page_size: PAGE_SIZE, page }),
+    [],
+  );
+  const { items, total, loading, loadingMore, error, hasMore, loadMore } = list;
 
   return (
     <Page>
       <PageHeader
         title="专辑"
-        subtitle={error ? '读取失败' : loading ? '读取中…' : `共 ${data?.total ?? 0} 张`}
+        subtitle={error ? '读取失败' : loading ? '读取中…' : `共 ${total} 张`}
       />
 
       {error ? (
         <ErrorNote message={error} />
       ) : loading ? (
         <GridSkeleton count={12} />
-      ) : (data?.items ?? []).length === 0 ? (
+      ) : items.length === 0 ? (
         <EmptyState
           icon={<span className="text-3xl">♪</span>}
           title="还没有专辑"
@@ -39,8 +45,9 @@ export default function AlbumsPage() {
           action={{ label: '去设置', to: '/settings' }}
         />
       ) : (
+        <>
         <div className="grid gap-x-4 gap-y-6 [grid-template-columns:repeat(auto-fill,minmax(144px,1fr))]">
-          {(data?.items ?? []).map((a) => (
+          {items.map((a) => (
             <Link key={a.id} to={`/albums/${a.id}`} className="group min-w-0 rounded-lg">
               <Cover
                 // 没有封面行时给一个假 id：Cover 会 404 后走占位，颜色由 id 派生，
@@ -61,6 +68,13 @@ export default function AlbumsPage() {
             </Link>
           ))}
         </div>
+        <LoadMore
+          hasMore={hasMore}
+          loading={loadingMore}
+          remaining={total - items.length}
+          onLoad={loadMore}
+        />
+        </>
       )}
     </Page>
   );

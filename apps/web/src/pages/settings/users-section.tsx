@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
 import type { User } from '@music-robot/core';
 import { Dialog } from '@/components/dialog.tsx';
-import { Panel, PanelRow, PanelState, Tag } from '@/components/panel.tsx';
+import { Panel, PanelState, TableHead, TableRow, Tag } from '@/components/panel.tsx';
+import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf, useSession } from '@/lib/session.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
@@ -51,7 +52,16 @@ export function UsersSection() {
         ) : items.length === 0 ? (
           <PanelState>还没有用户。</PanelState>
         ) : (
-          items.map((u) => <UserRow key={u.id} user={u} isMe={u.id === me?.id} />)
+          <>
+            <TableHead>
+              <span className="min-w-0 flex-1">用户名</span>
+              <span className="w-[150px] shrink-0 max-[900px]:hidden">上次登录</span>
+              <span className="w-[76px] shrink-0 text-right">角色</span>
+            </TableHead>
+            {items.map((u) => (
+              <UserRow key={u.id} user={u} isMe={u.id === me?.id} />
+            ))}
+          </>
         )}
       </Panel>
 
@@ -69,26 +79,27 @@ export function UsersSection() {
 }
 
 /**
- * 一个用户 = 设置页的一行（**左边用户名 + 上次登录，右边角色**）。
+ * 一个用户 = 表格的一行（用户名 / 上次登录 / 角色，三列对齐）。
  *
  * 刻意**不做头像**：设置页「账号」那一块就是「用户名 + 角色 + 右侧按钮」，
  * 加了头像反而不像同一套界面。
  */
 function UserRow({ user, isMe }: { user: User; isMe: boolean }) {
   return (
-    <PanelRow
-      label={
-        <>
-          {user.username}
-          {isMe && <span className="ml-2 text-cap text-ink-4">你</span>}
-        </>
-      }
-      hint={user.last_login ? `上次登录 ${fmtTime(user.last_login)}` : '从未登录'}
-    >
-      <Tag tone={user.role === 'admin' ? 'accent' : 'mute'}>
-        {user.role === 'admin' ? '管理员' : '普通用户'}
-      </Tag>
-    </PanelRow>
+    <TableRow>
+      <span className="min-w-0 flex-1 truncate text-lead text-ink">
+        {user.username}
+        {isMe && <span className="ml-2 text-cap text-ink-4">你</span>}
+      </span>
+      <span className="w-[150px] shrink-0 truncate text-cap text-ink-4 tabular-nums max-[900px]:hidden">
+        {user.last_login ? fmtTime(user.last_login) : '从未登录'}
+      </span>
+      <span className="flex w-[76px] shrink-0 justify-end">
+        <Tag tone={user.role === 'admin' ? 'accent' : 'mute'}>
+          {user.role === 'admin' ? '管理员' : '普通用户'}
+        </Tag>
+      </span>
+    </TableRow>
   );
 }
 
@@ -106,6 +117,7 @@ function CreateUserDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
   const [role, setRole] = useState<'user' | 'admin'>('user');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const toast = useToast();
 
   const canSubmit = name.trim().length > 0 && pw.length >= 8;
 
@@ -116,6 +128,7 @@ function CreateUserDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
     setErr(null);
     try {
       await api.users.create(name.trim(), pw, role);
+      toast(`已创建用户 ${name.trim()}`);
       onDone();
     } catch (e2) {
       setErr(messageOf(e2));

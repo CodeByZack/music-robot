@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
-import { Panel, PanelRow as Row, PanelAlert, PanelState, Tag } from '@/components/panel.tsx';
-import { Toggle } from '@/components/toggle.tsx';
+import { Panel, PanelButton, PanelRow as Row, PanelAlert, PanelState, Tag } from '@/components/panel.tsx';
+import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf } from '@/lib/session.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
@@ -34,12 +34,14 @@ export function PluginsSection() {
   const { data, error, loading, reload } = useAsync(load, []);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const toast = useToast();
 
   async function toggle(file: string, enabled: boolean) {
     setBusy(file);
     setErr(null);
     try {
       await api.plugins.setEnabled(file, enabled);
+      toast(enabled ? `已启用 ${file}` : `已停用 ${file}`);
       reload();
     } catch (e) {
       setErr(messageOf(e));
@@ -52,7 +54,8 @@ export function PluginsSection() {
     setBusy('__reload__');
     setErr(null);
     try {
-      await api.plugins.reload();
+      const res = await api.plugins.reload();
+      toast(`插件已重新加载（${res.plugins.length} 个）`);
       reload();
     } catch (e) {
       setErr(messageOf(e));
@@ -84,17 +87,15 @@ export function PluginsSection() {
       {err && <PanelAlert>{err}</PanelAlert>}
       <Panel
         title="插件"
-        hint="刮削时按文件名升序依次尝试、命中即停 —— 列表顺序就是实际顺序。"
+        hint="按文件名升序依次尝试、命中即停 —— 标签的顺序就是实际顺序。"
         actions={
-          <button
-            type="button"
+          <PanelButton
             onClick={reloadPlugins}
             disabled={reloading}
             title="重新扫描插件目录（新丢进去的插件不用重启服务就能生效）"
-            className="h-8 shrink-0 rounded-full bg-surface px-3.5 text-note text-ink-2 transition-colors hover:bg-surface-hover disabled:opacity-40"
           >
             {reloading ? '重新加载中…' : '重新加载'}
-          </button>
+          </PanelButton>
         }
       >
         {/* 目录这一行就是这一节的前提条件：路径不存在时，下面「没有插件」不是空列表，是错的。 */}
@@ -112,36 +113,44 @@ export function PluginsSection() {
           </span>
         </div>
 
+        {/*
+          插件是**一排标签按钮**，不是五行开关（用户 2026-11-06：「换成那种 tag button，
+          选中就高亮，现在这个太占位置了」）。五个插件原来要吃掉五行、每行 70px；
+          现在两行标签就装完，顺序仍然从左到右 = 实际尝试顺序。
+
+          每个标签仍然保留 role="switch" + aria-checked：语义就是「开 / 关」，
+          读屏会读成「netease，开关，开」，e2e（flow-04）也是按这个定位的。
+          文件 / 能力 / 超时塞进 title —— 需要时悬停看，不需要时不占版面。
+        */}
         {total === 0 ? (
           <PanelState>还没有加载到任何插件。</PanelState>
         ) : (
-          data.plugins.map((plugin, index) => (
-            <Row
-              key={plugin.file}
-              label={
-                <>
-                  <span className="mr-2 font-mono text-cap text-ink-4">#{index + 1}</span>
-                  {plugin.name}
-                </>
-              }
-              hint={
-                <>
-                  <span className="font-mono">{plugin.file}</span>
-                  {' · '}
-                  {plugin.capabilities.length > 0 ? plugin.capabilities.join(' · ') : '未声明能力'}
-                  {` · 超时 ${Math.round(plugin.timeout_ms / 1000)}s`}
-                </>
-              }
-            >
-              <Toggle
-                checked={plugin.enabled}
+          <div className="flex flex-wrap gap-2 py-3.5">
+            {data.plugins.map((plugin) => (
+              <button
+                key={plugin.file}
+                type="button"
+                role="switch"
+                aria-checked={plugin.enabled}
+                aria-label={`${plugin.enabled ? '停用' : '启用'}插件 ${plugin.file}`}
                 disabled={busy === plugin.file}
-                onChange={(next) => toggle(plugin.file, next)}
-                label={`${plugin.enabled ? '停用' : '启用'}插件 ${plugin.file}`}
-                title={plugin.enabled ? '停用：不再参与刮削' : '启用：参与刮削'}
-              />
-            </Row>
-          ))
+                onClick={() => toggle(plugin.file, !plugin.enabled)}
+                title={`${plugin.file} · ${
+                  plugin.capabilities.length > 0 ? plugin.capabilities.join(' · ') : '未声明能力'
+                } · 超时 ${Math.round(plugin.timeout_ms / 1000)}s${
+                  plugin.enabled ? '' : '（已停用）'
+                }`}
+                className={[
+                  'rounded-full border px-3.5 py-1.5 text-note transition-colors disabled:opacity-40',
+                  plugin.enabled
+                    ? 'border-accent/40 bg-accent-soft font-medium text-accent'
+                    : 'border-line text-ink-4 hover:border-ink-4 hover:text-ink-2',
+                ].join(' ')}
+              >
+                {plugin.name}
+              </button>
+            ))}
+          </div>
         )}
 
         {/* 三种「一个都没有」要说清是哪一种：目录不在 / 目录是空的 / 全被跳过了。 */}

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { Job } from '@music-robot/core';
 import { Progress, useJobPoll } from '@/components/job-progress.tsx';
-import { Panel, PanelRow as Row, PanelAlert } from '@/components/panel.tsx';
+import { Panel, PanelButton, PanelRow as Row, PanelAlert } from '@/components/panel.tsx';
+import { useToast } from '@/components/toast.tsx';
 import { Toggle } from '@/components/toggle.tsx';
 import { api } from '@/lib/client.ts';
 import { ScrapeBatches } from './scrape-batches.tsx';
@@ -37,6 +38,7 @@ export function ScrapeSection() {
   const { data: stats } = useAsync(() => api.library.stats(), [tick]);
   const { data: auto } = useAsync(() => api.jobs.autoScan(), [tick]);
   const [afterScan, setAfterScan] = useState<boolean | null>(null);
+  const toast = useToast();
   useEffect(() => {
     if (auto) setAfterScan(auto.after_scan);
   }, [auto]);
@@ -45,6 +47,7 @@ export function ScrapeSection() {
   function setWrite(next: boolean) {
     setWriteFilesPref(next);
     setAck(false);
+    toast(next ? '之后的刮削会写入音乐文件' : '之后的刮削只改数据库');
   }
 
   async function toggleAfterScan() {
@@ -53,6 +56,7 @@ export function ScrapeSection() {
     setAfterScan(next); // 先切，失败再回滚
     try {
       await api.jobs.setAutoScan(auto.interval_minutes, next);
+      toast(next ? '扫描结束后会自动刮削' : '扫描结束后不再自动刮削');
     } catch (e) {
       setAfterScan(!next);
       setErr(messageOf(e));
@@ -90,6 +94,13 @@ export function ScrapeSection() {
       };
       const first = kind === 'pending' ? await api.jobs.scrape(acc.batch_id) : null;
       setScrapeJob(first ? { ...job, ...first } : job);
+      toast(
+        kind === 'pending'
+          ? '已开始刮削'
+          : kind === 'all'
+            ? '已开始重刮全部（只入库）'
+            : '已开始重刮失败项',
+      );
     } catch (e) {
       setErr(messageOf(e));
     }
@@ -99,7 +110,25 @@ export function ScrapeSection() {
     <>
       {err && <PanelAlert>{err}</PanelAlert>}
 
-      <Panel title="运行方式">
+      <Panel
+        title="刮削"
+        hint="把插件抓到的结果落到库里 —— 先跑一次「只入库」，确认没问题再考虑写文件。"
+        actions={
+          <PanelButton
+            onClick={() => start('pending')}
+            disabled={(writeFiles && !ack) || scrapeJob?.status === 'running' || pending === 0}
+          >
+            <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
+              <path d="M5 3.5v9L13 8z" />
+            </svg>
+            {scrapeJob?.status === 'running'
+              ? '刮削中…'
+              : writeFiles
+                ? '刮削并写入文件'
+                : '开始刮削'}
+          </PanelButton>
+        }
+      >
         {/* 这个开关**真的有用** —— 后端 POST /api/scrape 支持 write_files。
             以前只能在界面上拦一道，拦不住写入本身。 */}
         <Row
@@ -146,8 +175,9 @@ export function ScrapeSection() {
           />
         </Row>
 
-        {/* 计数与三个动作同一行：左边是「还有多少要做」，右边是「去做」。 */}
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 py-4">
+        {/* 计数在左、两个「重来一遍」的次操作在右。主操作已经上到卡头了 ——
+            一屏里只留一颗实心按钮，和「音乐库」那节同一个规矩。 */}
+        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 py-3">
           <span className="min-w-0 flex-1 text-note text-ink-3">
             {pending === null
               ? '读取中…'
@@ -156,36 +186,20 @@ export function ScrapeSection() {
                 : `待刮削 ${pending} 首 · 已刮 ${done} · 失败 ${failed}`}
           </span>
           <div className="flex flex-wrap justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => start('pending')}
-              disabled={(writeFiles && !ack) || scrapeJob?.status === 'running' || pending === 0}
-              className="h-9 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {scrapeJob?.status === 'running'
-                ? '刮削中…'
-                : writeFiles
-                  ? '刮削并写入文件'
-                  : '开始刮削'}
-            </button>
-            <button
-              type="button"
+            <PanelButton
               onClick={() => start('all')}
               disabled={scrapeJob?.status === 'running'}
               title="不看状态，把全部歌曲重刮一遍（只入库，不动文件）"
-              className="h-9 rounded-full bg-surface px-3.5 text-note text-ink-2 transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
               强制重刮全部
-            </button>
-            <button
-              type="button"
+            </PanelButton>
+            <PanelButton
               onClick={() => start('failed')}
               disabled={scrapeJob?.status === 'running' || failed === 0}
               title="只重刮上次失败的歌，不动已经刮好的"
-              className="h-9 rounded-full bg-surface px-3.5 text-note text-ink-2 transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
             >
               只重刮失败项{failed > 0 ? `（${failed}）` : ''}
-            </button>
+            </PanelButton>
           </div>
         </div>
 

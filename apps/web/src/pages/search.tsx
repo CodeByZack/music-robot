@@ -1,6 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import type { Page as PageOf, Song } from '@music-robot/core';
+import type { Song } from '@music-robot/core';
+
+const PAGE_SIZE = 50;
+/** 没关键词时不发请求，但也得给 hook 一个「空的一页」。 */
+const EMPTY = { items: [], page: 1, page_size: PAGE_SIZE, total: 0, total_pages: 0 };
 import { EmptyState } from '@/components/empty-state.tsx';
 import { Page } from '@/components/page.tsx';
 import { PageHeader } from '@/components/page-header.tsx';
@@ -9,7 +13,8 @@ import { RequestSongDialog } from '@/components/request-dialog.tsx';
 import SongTable from '@/components/song-table.tsx';
 import { api } from '@/lib/client.ts';
 import { useDensity } from '@/lib/density.ts';
-import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
+import { ErrorNote } from '@/lib/use-async.tsx';
+import { LoadMore, usePagedList } from '@/lib/use-paged.tsx';
 
 /**
  * 全局搜索页。入口是**顶栏那个搜索胶囊**（回车跳这里）。
@@ -21,11 +26,12 @@ export default function SearchPage() {
   const [params] = useSearchParams();
   const q = (params.get('q') ?? '').trim();
   const [density] = useDensity();
-  const load = useCallback(
-    () => (q ? api.search(q, { page_size: 200 }) : Promise.resolve(null)),
+  // 分页 + 滚到底继续加载：搜索结果动辄几百条，一次 200 条会把「共 N 首」变成谎话
+  const list = usePagedList<Song>(
+    (page) => (q ? api.search(q, { page_size: PAGE_SIZE, page }) : Promise.resolve(EMPTY)),
     [q],
   );
-  const { data, error, loading } = useAsync<PageOf<Song> | null>(load, [q]);
+  const { items, total, loading, loadingMore, error, hasMore, loadMore } = list;
 
   return (
     <Page>
@@ -38,7 +44,7 @@ export default function SearchPage() {
               ? '搜索中…'
               : error
                 ? '搜索失败'
-                : `“${q}” · ${data?.total ?? 0} 首`
+                : `“${q}” · ${total} 首`
         }
       />
 
@@ -51,10 +57,18 @@ export default function SearchPage() {
           title="搜点什么"
           hint="歌名、歌手、专辑名都能搜。也可以直接按 ⌘K（Ctrl+K）跳到顶栏搜索框。"
         />
-      ) : (data?.items.length ?? 0) === 0 ? (
+      ) : items.length === 0 ? (
         <NoMatch keyword={q} />
       ) : (
-        <SongTable songs={data?.items ?? []} density={density} />
+        <>
+          <SongTable songs={items} density={density} />
+          <LoadMore
+            hasMore={hasMore}
+            loading={loadingMore}
+            remaining={total - items.length}
+            onLoad={loadMore}
+          />
+        </>
       )}
     </Page>
   );

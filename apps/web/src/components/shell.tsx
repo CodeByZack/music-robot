@@ -97,13 +97,14 @@ function SideNav({ rail, onNavigate }: { rail: boolean; onNavigate?: () => void 
           rail ? 'justify-center' : 'gap-2 px-2',
         ].join(' ')}
       >
-        <span className="flex size-[26px] shrink-0 items-center justify-center rounded-md bg-accent text-white">
+        <span className="flex size-[30px] shrink-0 items-center justify-center rounded-md bg-accent text-white">
           <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor">
             <path d="M6 12.5a2 2 0 1 1-1.5-1.94V4.2l7-1.6v7.4a2 2 0 1 1-1.5-1.94V5.1L6 6.1z" />
           </svg>
         </span>
-        {/* 品牌字 2026-11-06 从 15 提到 18：侧栏里它是最上面一行，15 号看着像导航项 */}
-        {!rail && <b className="text-section font-semibold tracking-[-.2px]">music-robot</b>}
+        {/* 品牌字 2026-11-06：15 → 18 → 22（用户两次说「再调大一点」）。
+            21 字符宽的字放在 196 的栏宽里刚好不折行。 */}
+        {!rail && <b className="text-xl font-semibold tracking-[-.3px]">music-robot</b>}
       </Link>
 
       <nav className="flex flex-col gap-px">
@@ -556,7 +557,10 @@ export function Shell({ children }: { children: ReactNode }) {
       <aside
         className={[
           'hidden shrink-0 flex-col border-r border-line-weak bg-black/15 p-[14px_10px_10px] transition-[width] duration-200 min-[901px]:flex',
-          rail ? 'w-[64px]' : 'w-[216px]',
+          // 展开态**跟着屏宽走**（用户 2026-11-06：「宽度不要固定，随屏幕整体宽度变长」）：
+          // 15vw 在 1440 上就是 216（和原来一样），宽屏到 300 封顶，窄屏低到 200 兜底。
+          // 用 clamp 而不是百分比，是因为百分比的基数还包含内边距，窄屏会挤成一条缝。
+          rail ? 'w-[64px]' : 'w-[clamp(200px,15vw,300px)]',
         ].join(' ')}
       >
         <SideNav rail={rail} />

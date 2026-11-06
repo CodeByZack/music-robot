@@ -27,7 +27,7 @@ test.describe('流程 6 · 点歌', () => {
 
     // ③ 管理员在设置里看到它。
     await page.goto('/settings');
-    await page.getByRole('button', { name: '点歌请求', exact: true }).click();
+    await page.getByRole('button', { name: '歌曲请求', exact: true }).click();
     await expect(page.getByText('E2E 想听的歌')).toBeVisible();
   });
 });

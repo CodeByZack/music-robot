@@ -15,10 +15,18 @@ interface LyricLine {
   text: string;
 }
 
-/** `[mm:ss]` / `[mm:ss.xx]` / `[m:ss.xxx]` 行解析成带时间轴的歌词。没有时间轴的行丢掉。 */
+/**
+ * `[mm:ss]` / `[mm:ss.xx]` / `[m:ss.xxx]` 行解析成带时间轴的歌词。没有时间轴的行丢掉。
+ *
+ * ⚠️ **必须先收拾换行符**：库里的 LRC 大量是 CRLF（Windows 下载器写的），
+ * 只 `split('\n')` 的话每行末尾都挂着一个 `\r` —— 而 JS 正则里的 `.` **不匹配 `\r`**
+ * （它是行终止符），于是 `(.*)$` 永远匹配不上、整首歌词退回「裸文本」，
+ * 页面上就是每行前面挂着一串 `[00:25.89]`（用户 2026-11-06 截图问「歌词咋回事」）。
+ * 用 `split(/\r?\n/)` 一步解决，顺带吃掉行首 BOM。
+ */
 function parseLrc(raw: string): LyricLine[] {
   const out: LyricLine[] = [];
-  for (const line of raw.split('\n')) {
+  for (const line of raw.replace(/^\uFEFF/, '').split(/\r?\n/)) {
     const m = /^\s*\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/.exec(line);
     const text = m?.[3]?.trim();
     if (m && text) out.push({ ms: Number(m[1]) * 60_000 + Math.round(Number(m[2]) * 1000), text });
@@ -152,7 +160,9 @@ export default function NowPage() {
   const { data } = useAsync<{ song: SongWithLyrics } | null>(load, [songId]);
 
   // 收起飞出：优先回上一页，带动画（见 lib/use-overlay-close.ts）
-  const { closing, close: back } = useOverlayClose('/');
+  // 2026-11-06：去掉进场 / 退场动画（用户：「进入歌曲播放详情页面那个过渡动画也先去掉」）。
+  // 和设置页同一个处理：连那 180ms 的退场等待一起去掉，点了就换页。
+  const { close: back } = useOverlayClose('/', 0);
 
   // Esc 关闭。用共用 hook，别自己写监听 —— 理由见 use-overlay-close.ts
   // （自写监听会让「页内开着弹窗时按 Esc」把整页也关掉）。
@@ -226,14 +236,8 @@ export default function NowPage() {
 
   return (
     /* 全屏浮层（对齐飞牛）：盖住侧边栏与顶栏，不换路由。
-       进场 / 退场动画见 global.css 的 .anim-overlay-*。 */
-    <div
-      data-overlay
-      className={[
-        'app-bg fixed inset-0 z-50 flex flex-col overflow-hidden',
-        closing ? 'anim-overlay-out' : 'anim-overlay-in',
-      ].join(' ')}
-    >
+       没有进场 / 退场动画 —— 2026-11-06 用户让去掉，和设置页一致。 */
+    <div data-overlay className="app-bg fixed inset-0 z-50 flex flex-col overflow-hidden">
       {/* 氛围背景：真封面的模糊取色。没有封面时用**强调色**的暖光兜底 ——
           以前这里是紫 + 洋红 + 橙三团，那是 2026-11 换配色之前的紫色底时代留下的，
           整个应用现在都是中性石墨，只剩这一页还是紫的。 */}

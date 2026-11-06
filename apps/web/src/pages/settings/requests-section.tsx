@@ -1,8 +1,8 @@
 import { useCallback, useState } from 'react';
 import type { RequestStatus, Song, SongRequest } from '@music-robot/core';
-import { Panel, PanelRow as Row, PanelState, Tag } from '@/components/panel.tsx';
-import { Toggle } from '@/components/toggle.tsx';
+import { Panel, PanelState, TableHead, TableRow, Tag } from '@/components/panel.tsx';
 import { RequestSongDialog } from '@/components/request-dialog.tsx';
+import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf, useSession } from '@/lib/session.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
@@ -54,13 +54,15 @@ export function RequestsSection() {
   const [action, setAction] = useState<{ id: number; kind: 'reject' | 'link' } | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const toast = useToast();
 
-  /** 所有动作走这里：报错就地显示，成功后重拉（状态与票数都会变）。 */
-  async function run(fn: () => Promise<unknown>) {
+  /** 所有动作走这里：报错就地显示，成功 toast 一句，然后重拉（状态与票数都会变）。 */
+  async function run(fn: () => Promise<unknown>, done: string) {
     setBusy(true);
     setErr(null);
     try {
       await fn();
+      toast(done);
       setAction(null);
       reload();
     } catch (e) {
@@ -97,6 +99,26 @@ export function RequestsSection() {
               ))}
             </div>
           )}
+          {/* 「只看我的」是**范围**不是状态，所以不做成状态筛选之一，而是独立一颗开关标签，
+              放同一行 —— 以前它单独占一整行（PanelRow），白吃 60px 高度。 */}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setMineOnly((v) => !v)}
+              aria-pressed={mineOnly}
+              title={
+                mineOnly ? '只显示你自己提交的请求' : '显示所有人提交的请求，按想要的人数排序'
+              }
+              className={[
+                'rounded-full border px-3 py-1.5 text-cap transition-colors',
+                mineOnly
+                  ? 'border-line bg-surface text-ink'
+                  : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
+              ].join(' ')}
+            >
+              只看我的
+            </button>
+          )}
           <span className="flex-1" />
           <button
             type="button"
@@ -106,26 +128,6 @@ export function RequestsSection() {
             点一首
           </button>
         </div>
-
-        {/* 「只看我的」是**范围**而不是状态，所以不做成筛选按钮，而是这里的一行开关 ——
-            与「刮削」那两块同一个写法。只对 admin 显示。 */}
-        {isAdmin && (
-          <Row
-            label="只看我的"
-            hint={
-              mineOnly
-                ? '只显示你自己提交的请求。'
-                : '显示所有人提交的请求，按想要的人数排序。'
-            }
-            onClick={() => setMineOnly((v) => !v)}
-          >
-            <Toggle
-              checked={mineOnly}
-              onChange={(next) => setMineOnly(next)}
-              label="只看我的"
-            />
-          </Row>
-        )}
 
         {err && <p className="py-3 text-note text-accent">{err}</p>}
 
@@ -146,7 +148,14 @@ export function RequestsSection() {
                 : '这一档里没有请求。'}
           </PanelState>
         ) : (
-          items.map((r) => (
+          <>
+            <TableHead>
+              <span className="min-w-0 flex-1">歌曲</span>
+              <span className="w-[76px] shrink-0">状态</span>
+              <span className="w-[64px] shrink-0 text-right">想要</span>
+              <span className="w-[240px] shrink-0 text-right">操作</span>
+            </TableHead>
+            {items.map((r) => (
             <RequestRow
               key={r.id}
               req={r}
@@ -155,13 +164,19 @@ export function RequestsSection() {
               action={action?.id === r.id ? action.kind : null}
               onAction={(kind) => setAction({ id: r.id, kind })}
               onCancel={() => setAction(null)}
-              onProcess={() => run(() => api.requests.update(r.id, { status: 'processing' }))}
-              onReject={(reason) =>
-                run(() => api.requests.update(r.id, { status: 'rejected', reject_reason: reason }))
+              onProcess={() =>
+                run(() => api.requests.update(r.id, { status: 'processing' }), '已标为处理中')
               }
-              onLink={(songId) => run(() => api.requests.link(r.id, songId))}
+              onReject={(reason) =>
+                run(
+                  () => api.requests.update(r.id, { status: 'rejected', reject_reason: reason }),
+                  '已拒绝这条请求',
+                )
+              }
+              onLink={(songId) => run(() => api.requests.link(r.id, songId), '已关联到曲库里的歌')}
             />
-          ))
+            ))}
+          </>
         )}
       </Panel>
 
@@ -221,31 +236,33 @@ function RequestRow({
   const settled = req.status === 'done' || req.status === 'rejected';
 
   return (
-    <div className="border-b border-line-weak py-3.5 last:border-b-0">
-      <div className="flex items-start gap-3.5">
+    <div className="border-b border-line-weak last:border-b-0">
+      <TableRow className="border-b-0">
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <b className="min-w-0 truncate text-lead font-normal text-ink">{req.title}</b>
-            <StatusChip status={req.status} />
-          </div>
-          <span className="mt-0.5 block text-note text-ink-3">
+          <span className="block truncate text-lead text-ink">{req.title}</span>
+          <span className="block truncate text-cap text-ink-4">
             {req.artist || '（没填歌手）'}
             {req.album ? ` · ${req.album}` : ''}
+            {req.note ? ` · 备注：${req.note}` : ''}
+            {req.status === 'rejected' && req.reject_reason
+              ? ` · 拒绝理由：${req.reject_reason}`
+              : ''}
+            {req.song_id != null && req.status === 'done' ? ` · 已关联 #${req.song_id}` : ''}
           </span>
-          {req.note && <span className="block text-note text-ink-3">备注：{req.note}</span>}
-          {req.status === 'rejected' && req.reject_reason && (
-            <span className="block text-cap text-ink-4">拒绝理由：{req.reject_reason}</span>
-          )}
-          {req.song_id != null && req.status === 'done' && (
-            <span className="block text-cap text-ink-4">已关联到曲库里的歌曲 #{req.song_id}</span>
-          )}
         </div>
 
-        <div className="flex shrink-0 flex-col items-end gap-2">
-          {/* 票数 = 有多少人想要。新建时就是 1，所以「1 人」是正常状态，不是异常。 */}
-          <span className="text-cap text-ink-4 tabular-nums">{req.vote_count} 人想要</span>
+        <span className="w-[76px] shrink-0">
+          <StatusChip status={req.status} />
+        </span>
+
+        {/* 票数 = 有多少人想要。新建时就是 1，所以「1 人」是正常状态，不是异常。 */}
+        <span className="w-[64px] shrink-0 text-right text-cap text-ink-4 tabular-nums">
+          {req.vote_count} 人
+        </span>
+
+        <span className="flex w-[240px] shrink-0 justify-end gap-1.5">
           {isAdmin && !settled && action === null && (
-            <div className="flex flex-wrap justify-end gap-1.5">
+            <>
               {req.status === 'pending' && (
                 <Act onClick={onProcess} disabled={busy}>
                   开始处理
@@ -257,13 +274,13 @@ function RequestRow({
               <Act onClick={() => onAction('reject')} disabled={busy}>
                 拒绝
               </Act>
-            </div>
+            </>
           )}
-        </div>
-      </div>
+        </span>
+      </TableRow>
 
       {action === 'reject' && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 pb-3">
           <input
             value={reason}
             onChange={(e) => setReason(e.target.value)}
@@ -278,7 +295,7 @@ function RequestRow({
       )}
 
       {action === 'link' && (
-        <div className="mt-3">
+        <div className="pb-3">
           <p className="mb-2 text-cap text-ink-3">
             搜一首已经在库里的歌 —— 关联后这条请求会直接标成「已添加」
           </p>

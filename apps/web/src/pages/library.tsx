@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { Page as PageOf, Song } from '@music-robot/core';
+import { useState } from 'react';
+import type { Song } from '@music-robot/core';
 import { EmptyState } from '@/components/empty-state.tsx';
 import { Page } from '@/components/page.tsx';
 import { PageHeader } from '@/components/page-header.tsx';
@@ -8,7 +8,8 @@ import { ListSkeleton } from '@/components/skeleton.tsx';
 import SongTable from '@/components/song-table.tsx';
 import { api } from '@/lib/client.ts';
 import { useDensity } from '@/lib/density.ts';
-import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
+import { ErrorNote } from '@/lib/use-async.tsx';
+import { LoadMore, usePagedList } from '@/lib/use-paged.tsx';
 
 const PAGE_SIZE = 100;
 
@@ -38,37 +39,12 @@ export default function LibraryPage() {
   type Sort = (typeof SORTS)[number]['value'];
   const [sort, setSort] = useState<Sort>('-added_at');
   const [density, toggleDensity] = useDensity();
-  const [pages, setPages] = useState(1);
-  const [more, setMore] = useState<Song[]>([]);
-  const [moreBusy, setMoreBusy] = useState(false);
-  const [moreErr, setMoreErr] = useState<string | null>(null);
-
-  const load = useCallback(() => api.library.list({ page_size: PAGE_SIZE, sort }), [sort]);
-  const { data, error, loading } = useAsync<PageOf<Song>>(load, [sort]);
-
-  useEffect(() => {
-    setPages(1);
-    setMore([]);
-    setMoreErr(null);
-  }, [data]);
-
-  const songs = [...(data?.items ?? []), ...more];
-  const total = data?.total ?? 0;
-  const hasMore = songs.length < total;
-
-  async function loadMore() {
-    setMoreBusy(true);
-    setMoreErr(null);
-    try {
-      const next = await api.library.list({ page_size: PAGE_SIZE, sort, page: pages + 1 });
-      setMore((prev) => [...prev, ...next.items]);
-      setPages((p) => p + 1);
-    } catch (e) {
-      setMoreErr(e instanceof Error ? e.message : String(e));
-    } finally {
-      setMoreBusy(false);
-    }
-  }
+  // 分页 + 滚到底自动加载（2026-11-06 换成和专辑 / 歌手 / 搜索同一套）
+  const list = usePagedList<Song>(
+    (page) => api.library.list({ page_size: PAGE_SIZE, sort, page }),
+    [sort],
+  );
+  const { items: songs, total, loading, loadingMore, error, hasMore, loadMore } = list;
 
   return (
     <Page>
@@ -124,19 +100,12 @@ export default function LibraryPage() {
 
             <SongTable songs={songs} density={density} showCover={false} />
 
-            {moreErr && <p className="mt-3 text-cap text-accent">加载失败：{moreErr}</p>}
-            {hasMore && (
-              <div className="mt-6 flex justify-center">
-                <button
-                  type="button"
-                  onClick={() => void loadMore()}
-                  disabled={moreBusy}
-                  className="h-9 rounded-full bg-surface px-5 text-nav text-ink-2 transition-colors hover:bg-surface-hover disabled:opacity-40"
-                >
-                  {moreBusy ? '加载中…' : `加载更多（还有 ${total - songs.length} 首）`}
-                </button>
-              </div>
-            )}
+            <LoadMore
+              hasMore={hasMore}
+              loading={loadingMore}
+              remaining={total - songs.length}
+              onLoad={loadMore}
+            />
           </>
         )}
       </div>

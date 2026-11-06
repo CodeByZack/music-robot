@@ -54,6 +54,27 @@ function ModeIcon({ mode }: { mode: PlayMode }) {
 const POS_KEY = 'music-robot.player.pos.v1';
 /** 收起（只剩一颗唱片 + 展开箭头）。 */
 const SMALL_KEY = 'music-robot.player.small.v1';
+
+/**
+ * 手机档判定（<900，和全站的 `min-[901px]` 断点同一个数）。
+ *
+ * 这一档播放条**固定贴底**：不能拖（拖了也没地方放）、不能收成一圈（64px 的圆
+ * 在手机上比整条更难按）。用 matchMedia 而不是 innerWidth 一次性读 —— 横竖屏
+ * 转过来要立刻回到「展开 + 贴底」。
+ */
+function useIsMobile(): boolean {
+  const [mobile, setMobile] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 900px)').matches,
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 900px)');
+    const onChange = () => setMobile(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  return mobile;
+}
 /** 离边缘至少留 6px：贴边之后鼠标就抓不住它了。 */
 const EDGE = 6;
 /** 松手时离默认位置多近就吸附回默认 —— 拖歪了也能一下还原。 */
@@ -142,7 +163,14 @@ export default function PlayerBar() {
   // 播放队列抽屉。挂在这一条里而不是全局：它属于播放器，不属于页面。
   const [queueOpen, setQueueOpen] = useState(false);
   const [pos, setPos] = useState<Pos | null>(readPos);
-  const [small, setSmall] = useState(readSmall);
+  const [smallRaw, setSmall] = useState(readSmall);
+  /**
+   * 手机档（<900）**固定贴在底部**：不能拖、不能收成一圈（用户 2026-11-06）。
+   * 所以这里用派生值而不是再存一份 state —— 横竖屏切换时它自己就回到「展开 + 贴底」。
+   */
+  const mobile = useIsMobile();
+  const small = smallRaw && !mobile;
+  const pos2 = mobile ? null : pos;
   const [dragging, setDragging] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<DragState | null>(null);
@@ -180,6 +208,7 @@ export default function PlayerBar() {
   const pct = durationMs > 0 ? Math.min(100, (positionMs / durationMs) * 100) : 0;
 
   function onPointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (mobile) return;
     if (e.button !== 0) return;
     const target = e.target as HTMLElement;
     // 按钮自己有动作；进度条要能点着跳转（`data-no-drag`）。链接**允许**拖；
@@ -243,15 +272,15 @@ export default function PlayerBar() {
 
   const boxClass = [
     'group absolute flex items-center touch-none select-none',
-    dragging ? 'cursor-grabbing' : 'cursor-grab',
+    mobile ? 'cursor-default' : dragging ? 'cursor-grabbing' : 'cursor-grab',
     // 整条是拖拽区，但里面的按钮/链接仍然是「可点」—— 不然鼠标停在播放键上
     // 也会显示抓手，看着像不该点。
     '[&_button]:cursor-pointer [&_a]:cursor-pointer',
-    pos ? '' : 'left-1/2 -translate-x-1/2',
+    pos2 ? '' : 'left-1/2 -translate-x-1/2',
     // 悬停长出来的 40px 是往**右**长的：条子居中，所以补回一半位移，左边缘不动
     // ⚠️ 用 `hover:` 而不是 `group-hover:` —— 这一条**自己就是那个 group**，
     // `group-hover` 的规则是「.group:hover 的**后代**」，挂在自己身上永远不匹配。
-    pos ? '' : 'min-[901px]:hover:translate-x-[calc(-50%+20px)]',
+    pos2 ? '' : 'min-[901px]:hover:translate-x-[calc(-50%+20px)]',
     // 展开 ⇄ 收起要**动**起来（用户 2026-11-06）。⚠️ 只过渡几何属性：
     // 加 `transition-all` 会把拖动时的 left/top 也一起过渡，变成拖不动的水滴。
     // transform 也要过渡：悬停长宽时用 translate 把左边缘钉住，不一起过渡就会跳一下
@@ -295,7 +324,7 @@ export default function PlayerBar() {
           e.stopPropagation();
         }
       }}
-      style={pos ? { left: pos.x, top: pos.y, bottom: 'auto' } : undefined}
+      style={pos2 ? { left: pos2.x, top: pos2.y, bottom: 'auto' } : undefined}
       className={boxClass}
     >
       {/* key 一换就重放淡入：外壳的宽高在过渡，内容硬切会闪一下 */}

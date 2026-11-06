@@ -1,12 +1,12 @@
-import { useCallback } from 'react';
 import { Link } from 'react-router';
-import type { ArtistRow, Page as PageOf } from '@music-robot/core';
+import type { ArtistRow } from '@music-robot/core';
 import { EmptyState } from '@/components/empty-state.tsx';
 import { Page } from '@/components/page.tsx';
 import { PageHeader } from '@/components/page-header.tsx';
 import { ListSkeleton } from '@/components/skeleton.tsx';
 import { api } from '@/lib/client.ts';
-import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
+import { ErrorNote } from '@/lib/use-async.tsx';
+import { LoadMore, usePagedList } from '@/lib/use-paged.tsx';
 import { isDirtyArtist } from '@/components/song-table.tsx';
 
 /**
@@ -18,22 +18,27 @@ import { isDirtyArtist } from '@/components/song-table.tsx';
  * 「脏标签」徽标保留 —— 它是给管理员看的（这个歌手名里有下载站水印），
  * 点进去能改。
  */
+const PAGE_SIZE = 60;
+
 export default function ArtistsPage() {
-  const load = useCallback(() => api.artists.list({ page_size: 200 }), []);
-  const { data, error, loading } = useAsync<PageOf<ArtistRow>>(load);
+  const list = usePagedList<ArtistRow>(
+    (page) => api.artists.list({ page_size: PAGE_SIZE, page }),
+    [],
+  );
+  const { items, total, loading, loadingMore, error, hasMore, loadMore } = list;
 
   return (
     <Page>
       <PageHeader
         title="歌手"
-        subtitle={error ? '读取失败' : loading ? '读取中…' : `共 ${data?.total ?? 0} 位`}
+        subtitle={error ? '读取失败' : loading ? '读取中…' : `共 ${total} 位`}
       />
 
       {error ? (
         <ErrorNote message={error} />
       ) : loading ? (
         <ListSkeleton rows={10} />
-      ) : (data?.items ?? []).length === 0 ? (
+      ) : items.length === 0 ? (
         <EmptyState
           icon={<span className="text-3xl">♪</span>}
           title="还没有歌手"
@@ -41,8 +46,9 @@ export default function ArtistsPage() {
           action={{ label: '去设置', to: '/settings' }}
         />
       ) : (
+        <>
         <ul className="mt-1">
-          {(data?.items ?? []).map((a) => (
+          {items.map((a) => (
             <li key={a.name}>
               <Link
                 to={`/artists/${encodeURIComponent(a.name)}`}
@@ -68,6 +74,13 @@ export default function ArtistsPage() {
             </li>
           ))}
         </ul>
+        <LoadMore
+          hasMore={hasMore}
+          loading={loadingMore}
+          remaining={total - items.length}
+          onLoad={loadMore}
+        />
+        </>
       )}
     </Page>
   );

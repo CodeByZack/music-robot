@@ -50,6 +50,8 @@ function useFavorites() {
     };
   }, []);
 
+  const toast = useToast();
+
   async function toggle(song: Song, e: React.MouseEvent) {
     // 别让点击冒泡到行上 —— 那是「播放」
     e.stopPropagation();
@@ -62,6 +64,7 @@ function useFavorites() {
     try {
       if (on) await api.favorites.remove(song.id);
       else await api.favorites.add(song.id);
+      toast(on ? '已取消收藏' : '已收藏');
     } catch {
       // 回滚：服务端没成功，界面上就不该显示成功
       const back = new Set(favCache ?? next);
@@ -69,6 +72,7 @@ function useFavorites() {
       else back.delete(song.id);
       favCache = back;
       setIds(new Set(back));
+      toast('没改成，稍后再试');
     }
   }
   return { ids, toggle };
@@ -139,9 +143,12 @@ function RowMenu({ song, onRemove, onMoveUp, onMoveDown }: {
             .then(() => {
               // 后端对重复添加返回 200 {added:false}，不是错误，所以不用分支
               addedRef.current = pl.id;
+              // 菜单不关，所以除了那一项上的「已添加」，再补一条 toast
+              toast(`已加入「${pl.name}」`);
             })
             .catch(() => {
-              /* 失败就什么都不变，保持可再点一次 */
+              // 失败就什么都不变，保持可再点一次
+              toast('没加进去，稍后再试');
             }),
       };
     });
