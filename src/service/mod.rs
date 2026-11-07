@@ -5,6 +5,7 @@
 //! 以及手工编辑标签的 tag_edit。
 
 pub mod ad_text;
+pub mod fetch;
 pub mod library;
 pub mod scrape;
 pub mod tag_edit;

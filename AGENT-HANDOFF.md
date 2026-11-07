@@ -372,6 +372,30 @@ history / song_requests 一串 CASCADE —— 没有需求就别动。
 
 > 「下一步主要调试**歌曲自动请求**的功能，做**歌曲插件下载**的流程。」
 
+### 已实现（2026-11-07）
+
+| 部件 | 位置 | 状态 |
+|---|---|---|
+| 迁移 v11 + 候选仓库 | `db/migrations.rs`、`db/repos/fetch_candidates.rs` | ✅ |
+| provider 插件装载 | `plugin/registry.rs`（`providers()` 单独一张表） | ✅ |
+| 自动获取服务 | `service/fetch.rs` | ✅ 下载→staging→刮削→写标签→review |
+| 端点 | `server/routes/fetch.rs`：fetch / candidates / audio(Range) / approve / reject | ✅ 后端 |
+| mock provider 插件 | `plugins/examples/mock-provider.js`（现场生成 2s 静音 WAV） | ✅ 单测用它跑通全链 |
+| yt-dlp provider 插件 | `plugins/yt-dlp.js`（`bilisearch1:` → mp3） | ✅ 真机跑通 |
+| 前端 review 界面 | — | ❌ **还没做** |
+
+**真机实测**（2026-11-07 17:5x）：提交「七里香 / 周杰伦」→ 触发 fetch → 50s 后候选出现：
+`status=review, provider=yt-dlp, title=七里香, artist=周杰伦, duration=250440ms, format=mp3,`
+`size=7.7MB, score=0.94`；试听接口 `GET /api/candidates/1/audio` 返回 206 + audio/mpeg。
+
+⚠️ 两个必须知道的坑：
+1. **B 站会 412**（风控）。插件把 412 映射成 `RATE_LIMITED`；解法是给插件配 cookies：
+   `MR_YTDLP_COOKIES=/path/cookies.txt` 或 `MR_YTDLP_COOKIES_FROM_BROWSER=chrome`（实测后者可用）。
+2. **必须落成 mp3**：我们的标签引擎不认 m4a（MP4 容器），yt-dlp 下回来的 m4a 会
+   「读不出标签」导致入库失败。插件里已经加 `-x --audio-format mp3`（AAC→MP3 转一次）。
+
+另外：这次实测下来的候选是 4:10 的版本（原曲约 4:59）——**正是需要人工确认的理由**。
+
 ### 现状（已经有的）
 
 | 部件 | 位置 | 状态 |

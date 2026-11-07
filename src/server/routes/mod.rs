@@ -76,6 +76,7 @@ pub mod playback;
 /// 去重键归一化（大小写 / 空白 / 全半角）、合并投票幂等与状态机见 routes::requests
 /// 模块头注释 —— 归一化是本步骤的核心，规则与理由都写在那里。
 pub mod reports;
+pub mod fetch;
 pub mod requests;
 
 /// 刮削插件管理（/api/plugins 的 3 条）。
@@ -251,7 +252,12 @@ pub fn build_router(state: AppState) -> AppRouter {
             get(requests::list).post(requests::submit),
         )
         .route("/api/requests/{id}", patch(requests::update))
-        .route("/api/requests/{id}/fetch", post(requests::fetch))
+        // 自动获取：触发（后台跑）+ 候选列表 + 试听 + 接受/拒绝。见 routes::fetch。
+        .route("/api/requests/{id}/fetch", post(fetch::start_fetch))
+        .route("/api/requests/{id}/candidates", get(fetch::list_candidates))
+        .route("/api/candidates/{id}/audio", get(fetch::audio))
+        .route("/api/candidates/{id}/approve", post(fetch::approve))
+        .route("/api/candidates/{id}/reject", post(fetch::reject))
         .route("/api/requests/{id}/link", post(requests::link))
         .route_layer(middleware::from_fn_with_state(
             state.clone(),

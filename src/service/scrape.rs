@@ -435,14 +435,14 @@ enum AttemptOutcome {
 }
 
 /// 命中后要落库 / 落文件的全部素材。
-struct ScrapedHit {
-    plugin: String,
-    confidence: f64,
-    source: Option<String>,
-    tags: Tags,
-    lyrics: FieldUpdate<String>,
+pub struct ScrapedHit {
+    pub plugin: String,
+    pub confidence: f64,
+    pub source: Option<String>,
+    pub tags: Tags,
+    pub lyrics: FieldUpdate<String>,
     /// None = 不修改封面；Some(空) = 清除封面；Some(图) = 替换封面
-    cover_pictures: Option<Vec<Picture>>,
+    pub cover_pictures: Option<Vec<Picture>>,
 }
 
 /// 一条**只看不改**的刮削结果（标签编辑页的「刮削」用）。
@@ -701,6 +701,63 @@ impl ScrapeService {
     /// 用户点「刮削」就是想比较「各个源怎么说」，早停就把后面插件的结果静默藏了。
     /// 代价是慢（每个插件都是一次子进程 + 网络请求），所以这个接口只服务于
     /// 用户主动触发的低频动作，**不能**被列表页批量调用。
+    /// 按**外部线索**问所有插件，不读库、不写库。
+    ///
+    /// 用途：下载候选文件还没有 song 行（也没入库），但刮削预览必须能问「这首歌应该是什么」。
+    /// 线索来自请求里的歌名/歌手/专辑 + 下载文件的时长 —— 比按文件标签反推可靠
+    /// （yt-dlp 下来的文件本来就是空标签）。
+    pub fn query_ref(&self, sref: &SongRef) -> Result<ScrapeQuery, ScrapeError> {
+        let mut plugins: Vec<PluginAttempt> = Vec::with_capacity(self.plugins.len());
+        for slot in &self.plugins {
+            let now = self.clock.now();
+            let cooldown_until = *lock(&slot.cooldown_until);
+            if let Some(until) = cooldown_until {
+                if now < until {
+                    plugins.push(PluginAttempt {
+                        plugin: slot.name.clone(),
+                        candidates: Vec::new(),
+                        note: "限流冷却中，本次跳过".to_string(),
+                    });
+                    continue;
+                }
+                *lock(&slot.cooldown_until) = None;
+            }
+            plugins.push(match self.try_plugin_ref(slot, sref, "fetch", 0.0) {
+                AttemptOutcome::Hit(hits) => {
+                    self.note_success(slot);
+                    let best = hits.first().map(|h| h.confidence).unwrap_or(0.0);
+                    PluginAttempt {
+                        plugin: slot.name.clone(),
+                        note: format!("{} 条候选 · 最高 {:.0}%", hits.len(), best * 100.0),
+                        candidates: hits.into_iter().map(proposal_of).collect(),
+                    }
+                }
+                AttemptOutcome::Miss(reason) => PluginAttempt {
+                    plugin: slot.name.clone(),
+                    candidates: Vec::new(),
+                    note: reason,
+                },
+            });
+        }
+        Ok(ScrapeQuery { plugins })
+    }
+
+    /// 按线索取**第一条**命中（下载候选的刮削用）。
+    ///
+    /// 和 query_ref 的差别：那个要「每个源都问一遍、把候选都摊开给人挑」；
+    /// 这里只要一条能写进候选文件的结果，命中即停 —— 下载本来就是单条候选的流程。
+    pub fn best_hit(&self, sref: &SongRef) -> Option<ScrapedHit> {
+        for slot in &self.plugins {
+            if let AttemptOutcome::Hit(mut hits) = self.try_plugin_ref(slot, sref, "fetch", 0.0) {
+                if !hits.is_empty() {
+                    self.note_success(slot);
+                    return Some(hits.remove(0));
+                }
+            }
+        }
+        None
+    }
+
     pub fn query_song(&self, song_id: i64) -> Result<ScrapeQuery, ScrapeError> {
         // 只读一行；**不** claim。
         let song = {
@@ -778,15 +835,27 @@ impl ScrapeService {
         album_name: Option<&str>,
         min_confidence: f64,
     ) -> AttemptOutcome {
+        let sref = song_ref(song, album_name);
+        self.try_plugin_ref(slot, &sref, &format!("song{}", song.id), min_confidence)
+    }
+
+    /// 按**外部线索**问一个插件（不需要库里那一行）：下载候选的刮削预览走这条。
+    fn try_plugin_ref(
+        &self,
+        slot: &PluginSlot,
+        sref: &SongRef,
+        seed: &str,
+        min_confidence: f64,
+    ) -> AttemptOutcome {
         self.throttle(slot);
         let mut guard = match slot.pool.acquire(self.acquire_wait()) {
             Ok(guard) => guard,
             Err(e) => return AttemptOutcome::Miss(format!("借插件 worker 失败：{e}")),
         };
-        let request_id = format!("{}-{}", song.id, self.seq.fetch_add(1, Ordering::Relaxed));
+        let request_id = format!("{}-{}", seed, self.seq.fetch_add(1, Ordering::Relaxed));
         let request = PluginRequest::Scrape(ScrapeRequest {
             id: request_id.clone(),
-            song: song_ref(song, album_name),
+            song: sref.clone(),
             work_dir: guard.work_dir().to_string_lossy().into_owned(),
             want: WANT_FIELDS.iter().map(|name| (*name).to_string()).collect(),
             options: RequestOptions {

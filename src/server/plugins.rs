@@ -98,12 +98,13 @@ pub fn load(config: &Config) -> PluginRegistry {
     let dir = PathBuf::from(&config.plugins.dir);
     let work_root = std::env::temp_dir().join(super::state::PLUGIN_WORK_ROOT);
     let registry = PluginRegistry::load(&dir, config.plugins.sandbox_config(), work_root);
-    log_load_report(&dir, registry.report());
+    log_load_report(&dir, &registry);
     registry
 }
 
 /// 把加载报告写日志：加载了哪些（含顺序）、跳过了哪些及原因；一个都没加载到时给醒目警告。
-pub fn log_load_report(dir: &std::path::Path, report: &LoadReport) {
+pub fn log_load_report(dir: &std::path::Path, registry: &PluginRegistry) {
+    let report = registry.report();
     if report.loaded.is_empty() {
         if dir.is_dir() {
             crate::serverlog::warn(
@@ -125,12 +126,24 @@ pub fn log_load_report(dir: &std::path::Path, report: &LoadReport) {
             );
         }
     } else {
+        // 刮削 / 下载是两条线，日志里分开报 —— 否则「加载了 6 个」会让人以为
+        // yt-dlp（provider）也参与刮削。
+        let scrapers: Vec<&str> = registry.plugins().iter().map(|p| p.meta.name.as_str()).collect();
+        let providers: Vec<&str> = registry.providers().iter().map(|p| p.meta.name.as_str()).collect();
         crate::serverlog::info(
             "plugin",
             format!(
                 "已加载 {} 个刮削插件（按优先级尝试、命中即停）：{}",
-                report.loaded.len(),
-                report.loaded.join(" / ")
+                scrapers.len(),
+                if scrapers.is_empty() { "（无）".to_string() } else { scrapers.join(" / ") }
+            ),
+        );
+        crate::serverlog::info(
+            "plugin",
+            format!(
+                "已加载 {} 个下载（provider）插件：{}",
+                providers.len(),
+                if providers.is_empty() { "（无，歌曲请求无法自动获取）".to_string() } else { providers.join(" / ") }
             ),
         );
     }

@@ -680,6 +680,25 @@ mod tests {
         (AppState::new(Arc::new(pool), Arc::new(config)), temp)
     }
 
+    /// 同上，但插件目录指向一个**空目录**：用来测「一个 provider 都没装」那条路。
+    ///
+    /// 仓库里的 plugins/ 现在带着 yt-dlp（kind=provider），默认 test_state 已经不是
+    /// 「没有下载插件」的环境了。
+    fn test_state_without_plugins(tag: &str) -> (AppState, TempDb) {
+        let (pool, temp) = DbPool::open_temp(tag).expect("建临时文件库池");
+        {
+            let mut guard = pool.acquire().expect("借连接");
+            migrations::apply(&mut guard).expect("应用迁移");
+        }
+        let empty = std::env::temp_dir().join(format!("s23-empty-plugins-{}", std::process::id()));
+        std::fs::create_dir_all(&empty).expect("建空插件目录");
+        let mut config = Config::defaults();
+        config.server.jwt_secret = SECRET.to_string();
+        config.storage.library_roots = vec!["/tmp/server-s23-requests-music".to_string()];
+        config.plugins.dir = empty.to_string_lossy().into_owned();
+        (AppState::new(Arc::new(pool), Arc::new(config)), temp)
+    }
+
     /// 预置一个用户并签一个可用令牌（不走注册接口，省掉 argon2 开销）。
     /// 返回 (user_id, token)。
     fn issue_token(state: &AppState, username: &str, role: Role) -> (i64, String) {
@@ -1309,7 +1328,7 @@ mod tests {
     /// 请求不存在 → 404；非 admin → 403。
     #[tokio::test]
     async fn fetch_reports_missing_provider_plugin() {
-        let (state, _temp) = test_state("s23-fetch");
+        let (state, _temp) = test_state_without_plugins("s23-fetch");
         let (_admin_id, admin) = issue_token(&state, "root", Role::Admin);
         let (_user_id, alice) = issue_token(&state, "alice", Role::User);
         let (_, body) = post_request(&state, &alice, "想听的歌", None).await;

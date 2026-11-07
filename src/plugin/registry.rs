@@ -84,7 +84,10 @@ impl LoadReport {
 /// 各自用 [`PluginRegistry::plugins`] / [`PluginRegistry::report`] 取。
 #[derive(Debug, Clone)]
 pub struct PluginRegistry {
+    /// kind = scraper（刮削 / 标签抓取）
     plugins: Vec<ScrapePlugin>,
+    /// kind = provider（下载音源）。**与刮削是两条互不相干的线**，所以分开两张表。
+    providers: Vec<ScrapePlugin>,
     report: LoadReport,
 }
 
@@ -105,10 +108,11 @@ impl PluginRegistry {
     pub fn load(dir: &Path, sandbox: SandboxConfig, work_root: PathBuf) -> PluginRegistry {
         let mut report = LoadReport::default();
         let mut plugins: Vec<ScrapePlugin> = Vec::new();
+        let mut providers: Vec<ScrapePlugin> = Vec::new();
 
         // 目录不存在 / 不是目录：全新安装的常态，空报告返回，不报错。
         if !dir.is_dir() {
-            return PluginRegistry { plugins, report };
+            return PluginRegistry { plugins, providers, report };
         }
         let base = absolute_path(dir);
 
@@ -119,7 +123,7 @@ impl PluginRegistry {
                 report
                     .skipped
                     .push((base.display().to_string(), format!("读取插件目录失败：{e}")));
-                return PluginRegistry { plugins, report };
+                return PluginRegistry { plugins, providers, report };
             }
         };
 
@@ -181,12 +185,13 @@ impl PluginRegistry {
                 }
             };
 
-            // 画布还有 provider / mv_provider 等 kind，本步骤只接 scraper。
-            if meta.kind != PluginKind::Scraper {
+            // 目前接两种：scraper（刮削）与 provider（下载音源）。mv_provider 还没接。
+            let is_provider = meta.kind == PluginKind::Provider;
+            if meta.kind != PluginKind::Scraper && !is_provider {
                 report.skipped.push((
                     file,
                     format!(
-                        "插件类型是 {}，本步骤只加载 scraper（其余类型已跳过）",
+                        "插件类型是 {}，目前只加载 scraper 与 provider（已跳过）",
                         meta.kind.as_str()
                     ),
                 ));
@@ -204,17 +209,27 @@ impl PluginRegistry {
             }
 
             report.loaded.push(file);
-            plugins.push(ScrapePlugin {
+            let entry = ScrapePlugin {
                 meta,
                 sandbox: sandbox.clone(),
                 work_root: plugin_work_root,
-            });
+            };
+            if is_provider {
+                providers.push(entry);
+            } else {
+                plugins.push(entry);
+            }
         }
 
-        PluginRegistry { plugins, report }
+        PluginRegistry { plugins, providers, report }
     }
 
     /// 按尝试顺序排列的插件表（交给 `ScrapeService::new`）。
+    /// kind = provider 的插件表（下载音源）。空表 = 没装下载插件，调用方据此报错。
+    pub fn providers(&self) -> &[ScrapePlugin] {
+        &self.providers
+    }
+
     pub fn plugins(&self) -> &[ScrapePlugin] {
         &self.plugins
     }
@@ -346,8 +361,8 @@ mod tests {
         assert_eq!(reg.report().skipped_count(), 0);
     }
 
-    /// 验证：坏插件（清单缺失 / JSON 非法 / 协议不认 / 类型不是 scraper）只进 skipped，
-    /// 不影响同一目录里的好插件加载。
+    /// 验证：坏插件（清单缺失 / JSON 非法 / 协议不认）只进 skipped，不影响同一目录里的好插件加载；
+    /// provider 是**另一条线**：单独收进 providers 表，不搅进刮削顺序。
     #[test]
     fn bad_plugins_are_skipped_without_breaking_the_rest() {
         let tmp = TempDir::new("skips");
@@ -367,7 +382,7 @@ mod tests {
             "badproto.js",
             r#"{"name":"old","kind":"scraper","protocol":2}"#,
         );
-        // 类型是 provider（清单合法，但本步骤只收 scraper）。
+        // provider：合法插件，但属于下载那条线（2026-11 起会单独装载）。
         write_manifest(
             &dir,
             "mb.py",
@@ -375,8 +390,12 @@ mod tests {
         );
 
         let reg = load(&dir, &work_root(&tmp));
-        assert_eq!(reg.report().loaded, vec!["good.js"], "好插件必须照常加载");
-        assert_eq!(reg.plugins().len(), 1, "坏插件不能混进插件表");
+        let mut loaded = reg.report().loaded.clone();
+        loaded.sort_unstable();
+        assert_eq!(loaded, vec!["good.js", "mb.py"], "好插件与 provider 都要加载");
+        assert_eq!(reg.plugins().len(), 1, "providers 不能混进刮削插件表");
+        assert_eq!(reg.providers().len(), 1, "provider 单独一张表");
+        assert_eq!(reg.report().skipped.iter().filter(|(n, _)| n == "mb.py").count(), 0);
 
         let mut skipped: Vec<&str> = reg
             .report()
@@ -387,7 +406,7 @@ mod tests {
         skipped.sort_unstable();
         assert_eq!(
             skipped,
-            vec!["badjson.js", "badproto.js", "mb.py", "nomarker.js"]
+            vec!["badjson.js", "badproto.js", "nomarker.js"]
         );
 
         for file in &skipped {
@@ -407,8 +426,16 @@ mod tests {
             reason_of(reg.report(), "badproto.js").contains("协议"),
             "协议不认要说明协议"
         );
+        // provider 不再进 skipped —— 它有了自己的表（见上面的断言）。
+        // 但「类型不支持」这条分支仍要测：用 mv_provider 顶替。
+        write_manifest(
+            &dir,
+            "mv.py",
+            r#"{"name":"mv","kind":"mv_provider","protocol":1}"#,
+        );
+        let reg = load(&dir, &work_root(&tmp));
         assert!(
-            reason_of(reg.report(), "mb.py").contains("provider"),
+            reason_of(reg.report(), "mv.py").contains("mv_provider"),
             "类型不符要说明实际类型"
         );
     }
