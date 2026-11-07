@@ -68,7 +68,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -97,6 +97,15 @@ use crate::watcher::suppress::SelfWriteRegistry;
 /// 注意协议层的 [crate::plugin::DEFAULT_CONFIDENCE] = 0.50 是「插件没返回 confidence」
 /// 的兜底值，0.50 < 0.80，因此**插件不返回 confidence 就等于未命中**。
 pub const HIT_CONFIDENCE: f64 = 0.80;
+
+/// **熔断**：某插件连续报错这么多次，就整段冷却（借自 MusicScraper 的思路）。
+///
+/// 3 次是个保守值：单次偶发网络抖动不至于误伤，而整批挂掉的源一两首之后就会被跳过。
+const BREAKER_FAILURES: u32 = 3;
+
+/// 熔断后的冷却时长（10 分钟）。比限流冷却长 —— 它标记的是「这个源现在不能用」，
+/// 而不是「这个源让我们慢一点」。
+const BREAKER_COOLDOWN_SEC: u64 = 600;
 
 /// 查询接口最多带回几条候选。
 ///
@@ -386,6 +395,34 @@ struct PluginSlot {
     cooldown_until: Mutex<Option<Instant>>,
     /// 上一次真正发起调用的时刻（request_delay_ms 节流用）
     last_call: Mutex<Option<Instant>>,
+    /// 连续失败次数（**熔断**用）：连续 N 次报错就整段冷却，别让一个坏插件拖慢每一首。
+    consecutive_failures: AtomicU32,
+}
+
+/// 把插件返回的标签里**明显是推广**的片段洗掉（就地改），记录被改动的字段名。
+///
+/// 只碰文本字段（title / artist / album / genre）：数字字段没有广告词，
+/// 歌词和封面也不在这里处理（歌词清洗是另一码事，封面是二进制）。
+fn clean_scraped_tags(
+    mut tags: crate::plugin::protocol::Tags,
+    cleaned: &mut Vec<&'static str>,
+) -> crate::plugin::protocol::Tags {
+    use crate::plugin::protocol::TagValue;
+    for (label, slot) in [
+        ("标题", &mut tags.title),
+        ("歌手", &mut tags.artist),
+        ("专辑", &mut tags.album),
+        ("流派", &mut tags.genre),
+    ] {
+        if let TagValue::Text(raw) = slot {
+            let next = crate::service::ad_text::clean_tag_text(raw);
+            if &next != raw {
+                *slot = TagValue::Text(next);
+                cleaned.push(label);
+            }
+        }
+    }
+    tags
 }
 
 /// 一次插件尝试的结果（内部类型）。
@@ -529,6 +566,7 @@ impl ScrapeService {
                     pool: WorkerPool::new(entry.meta, entry.sandbox, entry.work_root, pool_cfg),
                     cooldown_until: Mutex::new(None),
                     last_call: Mutex::new(None),
+                    consecutive_failures: AtomicU32::new(0),
                 }
             })
             .collect();
@@ -696,6 +734,8 @@ impl ScrapeService {
             // 阈值给 0.0：插件回来的 Ok 全部收下（插件内部已经拦掉 < 0.5 的）。
             plugins.push(match self.try_plugin(slot, &song, album_name.as_deref(), 0.0) {
                 AttemptOutcome::Hit(hits) => {
+                    // 这个插件刚给了有效结果 → 连续失败清零（熔断只针对「一直坏」的源）。
+                    self.note_success(slot);
                     // 同一个插件的多条候选**全部**带给界面（这是「只查不写」的价值所在：
                     // 同一歌名对应多张专辑时，让人来挑比固定阈值准）。
                     //
@@ -819,12 +859,15 @@ impl ScrapeService {
             }
             PluginResponse::Error(err) => {
                 if err.error.code == ErrorCode::RateLimited {
+                    self.note_success(slot);
                     self.set_cooldown(slot);
                     return AttemptOutcome::Miss(format!(
                         "插件限流（{}），冷却 {} 秒",
                         err.error.message, self.cfg.rate_limit_cooldown_sec
                     ));
                 }
+                // 限流以外的错误都记一笔「连续失败」——攒够就熔断。
+                self.note_failure(slot);
                 AttemptOutcome::Miss(format!(
                     "插件报错（{}）：{}",
                     err.error.code.as_str(),
@@ -864,11 +907,40 @@ impl ScrapeService {
 
     /// 记下该插件的冷却截止时刻。时长溢出（配置给到 u64::MAX）时按不冷却处理，绝不 panic。
     fn set_cooldown(&self, slot: &PluginSlot) {
-        let until = self
-            .clock
-            .now()
-            .checked_add(Duration::from_secs(self.cfg.rate_limit_cooldown_sec));
+        self.set_cooldown_secs(slot, self.cfg.rate_limit_cooldown_sec);
+    }
+
+    fn set_cooldown_secs(&self, slot: &PluginSlot, secs: u64) {
+        let until = self.clock.now().checked_add(Duration::from_secs(secs));
         *lock(&slot.cooldown_until) = until;
+    }
+
+    /// 一次**成功**：清零连续失败计数。
+    fn note_success(&self, slot: &PluginSlot) {
+        slot.consecutive_failures.store(0, Ordering::Relaxed);
+    }
+
+    /// 一次**失败**（限流以外的错误）：累计到阈值就熔断。
+    ///
+    /// 为什么要有：netease 这类源会整批报 `INTERNAL`。没有熔断时，每首歌都要先白等
+    /// 一次超时才轮到下一个插件 —— 单个坏源能把整批刮削拖慢几倍。
+    ///
+    /// 熔断和限流冷却**共用** `cooldown_until`：对上层来说都是「这段时间跳过它」，
+    /// 区别只在时长与日志文案。
+    fn note_failure(&self, slot: &PluginSlot) {
+        let n = slot.consecutive_failures.fetch_add(1, Ordering::Relaxed) + 1;
+        if n < BREAKER_FAILURES {
+            return;
+        }
+        slot.consecutive_failures.store(0, Ordering::Relaxed);
+        self.set_cooldown_secs(slot, BREAKER_COOLDOWN_SEC);
+        crate::serverlog::warn(
+            "scrape",
+            format!(
+                "插件 {} 连续失败 {n} 次，熔断 {} 秒（期间跳过它，继续用其它插件）",
+                slot.name, BREAKER_COOLDOWN_SEC
+            ),
+        );
     }
 
     /// 命中后的落地：写文件标签 → 更新 DB → 置状态。
@@ -884,6 +956,10 @@ impl ScrapeService {
         // `source` 只有查询接口用得上（给界面看数据来源）；批量落库不需要它。
         let ScrapedHit { plugin, confidence, tags, lyrics, cover_pictures, source: _ } = hit;
         let path = PathBuf::from(&song.file_path);
+        // 落库前先洗掉推广词（「公众号：阿乐资源库」「[wusunk.com整理]」这种）。
+        // 规则在 service::ad_text 里，与前端打标共用同一套用例；被清洗的字段写进日志。
+        let mut cleaned_fields: Vec<&'static str> = Vec::new();
+        let tags = clean_scraped_tags(tags, &mut cleaned_fields);
         // 只入库模式下封面落库后置真，用来在「改动 N 处」里如实报告
         let mut cover_saved = false;
         // 待写进 song_covers 的封面（字节 + MIME）。和歌曲行同一个事务写，避免半截状态。
@@ -944,6 +1020,9 @@ impl ScrapeService {
         // 如果一律写进 `lyrics`，播放器的滚动逻辑就永远拿不到时间轴
         // （它优先读 `timed_lyrics`，见 types.ts 的注释）。
         let mut extra: Vec<String> = Vec::new();
+        if !cleaned_fields.is_empty() {
+            extra.push(format!("已清理广告词：{}", cleaned_fields.join("、")));
+        }
         // 封面不在 TagSnapshot 里，单独报一句 —— 否则「刮到了封面」在日志里完全不可见
         // （2026-11-03 用户：「为什么大部分都是同步歌词，封面没有嘛」）
         if cover_saved {
@@ -2164,6 +2243,68 @@ mod tests {
         assert_eq!(calls(&env, "garbage"), 1);
         assert_eq!(calls(&env, "notfound"), 1);
         assert_eq!(calls(&env, "third"), 1);
+    }
+
+    // ── 3.5 连续失败 → 熔断（借自 MusicScraper 的思路）──────────────────
+
+    /// 一个**总是报错**的插件只该被浪费 3 次，之后整段跳过。
+    ///
+    /// 没有熔断时的表现是：每首歌都要先等它超时/报错，才轮到下一个插件 ——
+    /// 单个坏源能把整批刮削拖慢几倍（netease 整批 INTERNAL 就是这种）。
+    #[test]
+    fn chronically_failing_plugin_is_tripped_after_three_failures() {
+        let env = Env::new("scrape-breaker");
+        // 样本只有 3 个：正好把熔断阈值（连续 3 次失败）喂满。
+        let songs = env.seed(3);
+        let service = env.service(vec![
+            plugin(&env, "broken", &body_error("INTERNAL")),
+            plugin(&env, "good", &body_hit("0.95", "{\"title\":\"Good\"}")),
+        ]);
+
+        for song in &songs {
+            match service.scrape_song(song.id).expect("刮削") {
+                ScrapeOutcome::Done { plugin, .. } => assert_eq!(plugin, "good"),
+                other => panic!("坏插件不该让整首歌失败，实际 {other:?}"),
+            }
+        }
+        assert_eq!(calls(&env, "broken"), BREAKER_FAILURES as usize, "三次失败后就该熔断");
+
+        // 第 4 次：把某一首重置回 pending 再刮 —— 坏插件必须被**跳过**，一次都不许再调。
+        {
+            let conn = env.conn();
+            conn.execute(
+                "UPDATE songs SET scrape_status = 'pending' WHERE id = ?1",
+                params![songs[0].id],
+            )
+            .expect("重置状态");
+        }
+        match service.scrape_song(songs[0].id).expect("刮削") {
+            ScrapeOutcome::Done { plugin, .. } => assert_eq!(plugin, "good"),
+            other => panic!("熔断期间应当直接跳过坏插件，实际 {other:?}"),
+        }
+        assert_eq!(calls(&env, "broken"), BREAKER_FAILURES as usize, "熔断后不该再调用");
+        assert_eq!(calls(&env, "good"), 4);
+    }
+
+    // ── 3.6 广告词清洗（落库前）─────────────────────────────────────────
+
+    /// 插件返回的标签里带推广词时，**写进数据库的必须是洗过的值**。
+    #[test]
+    fn ad_words_are_cleaned_before_hitting_the_database() {
+        let env = Env::new("scrape-ad-words");
+        let song = env.seed_one();
+        let body = body_hit(
+            "0.95",
+            "{\"title\":\"华夏传说\",\"artist\":\"凤凰传奇 公众号：阿乐资源库\",\"genre\":\"[wusunk.com整理]\"}",
+        );
+        let service = env.service(vec![plugin(&env, "dirty", &body)]);
+        assert!(service.scrape_song_with(song.id, false).expect("刮削").is_done());
+
+        let conn = env.conn();
+        let after = songs::get(&conn, song.id, false).expect("读库").expect("歌还在");
+        assert_eq!(after.artists.as_deref(), Some("凤凰传奇"), "歌手里的推广词要清掉");
+        assert_eq!(after.genres.as_deref(), Some("整理"), "流派里的站点水印要清掉");
+        assert_eq!(after.title.as_deref(), Some("华夏传说"), "没广告的字段保持原样");
     }
 
     // ── 4. 全失败 → failed，且不碰文件 ─────────────────────────────────────

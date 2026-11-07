@@ -203,6 +203,43 @@ bak 备份的就可以删了，不要留着。」
 * 顺手删掉用户曲库里遗留的一个 `毛不易-东北民谣.mp3.bak`（先确认当前 mp3 能正常读标签）。
 * `cargo test --lib`：562 passed / 0 failed。
 
+### 2026-11-06 深夜 · 失败熔断 + 广告词清洗
+
+两条都借自 MusicScraper 的刮削思路（用户点名要）。
+
+**① 失败熔断**（`src/service/scrape.rs`）：
+* `PluginSlot` 加 `consecutive_failures`；非限流错误累计到 **3 次** → 冷却 **600 秒**，
+  日志 `插件 X 连续失败 3 次，熔断 600 秒`；命中一次就清零。
+* 和限流冷却共用 `cooldown_until`（对上层都是「这段时间跳过它」）。
+* 测试 `chronically_failing_plugin_is_tripped_after_three_failures`：坏插件被调 3 次后
+  **不再被调用**（第 4 首直接跳过）。
+
+**② 广告词清洗**（前端 + 后端**同一套规则、同一份用例**）：
+* 规则：`packages/core/src/text.ts`（TS）与 `src/service/ad_text.rs`（Rust，不引 regex 依赖）。
+  两边各写一份实现，但用例逐条对齐：`公众号：xxx` / `[wusunk.com整理]` / `yym1234` /
+  `无损音乐下载` / 裸 URL；而 `Mr.Children` / `AC/DC` / `（Live）` 必须原样返回。
+* 前端 `isDirtyArtist` 改为调用 core 的 `isAdText`（不再自己写正则）。
+* 后端刮削**落库前**清洗 title / artist / album / genre，改动的字段写进批次日志：
+  `已清理广告词：歌手、流派`。
+* 规则：洗完为空就返回原文（清空字段是 `TagValue::Clear` 的语义，不能靠清洗顺手触发）。
+* 测试：`ad_text` 5 条单测 + `ad_words_are_cleaned_before_hitting_the_database`（端到端）。
+
+`cargo test` = **699 passed / 0 failed**；core 的 `text.test.ts` 6 条全绿。
+
+### 2026-11-06 深夜 · 前端不再做任何清洗/判断（用户定的规矩）
+
+> 「前端不用去管这件事，后端给什么数据就展示什么数据，不增加前端复杂度，
+> 所有清洗判断都在后端做。」
+
+* 后端 `song_json` 新增 `ad_tags: bool`（title / artists / album_artist / genres 任一命中就为真），
+  `artists_list` 也带 `ad_tags`；规则仍只在 `service::ad_text` 一处。
+* 前端删掉 `isDirtyArtist` 与那条正则，只剩一个 `<DirtyTag>`（见 `s.ad_tags` 就画徽标）。
+* **`packages/core/src/text.ts` 整个删掉**：前端既然不用，留着一份 TS 规则只会和后端漂移。
+  规则现在只有一份实现（Rust），也只有一条调用链（刮削落库 + 两个 JSON 字段）。
+
+实测：`/api/library` 75 首里 4 首 `ad_tags=true`（流派是 `[wusunk.com整理]`），
+歌手 60 位 0 位带标记；列表页正常画出「脏标签」徽标。
+
 ### ⚠️ 待定（2026-10-16 没做，等拍板）
 
 * ✅ **`/api/settings` + `user_settings` 已连根删除**（用户 2026-10-16 确认）：接口、repo、

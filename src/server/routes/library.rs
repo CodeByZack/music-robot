@@ -248,6 +248,17 @@ where
 ///
 /// S22 的歌单详情也用它（传 false）—— 曲目形状必须与曲库接口**同一个函数**产出，
 /// 否则两边各写一份 JSON 迟早漂移，还可能顺手把内部列漏出去。
+/// 这首歌的文本标签里是否还带推广词（公众号 / 站点水印 / 群号）。
+///
+/// 为什么要这个字段：清洗只作用于**新刮出来的**数据，库里存量的、手改的、从文件标签
+/// 带进来的值仍可能很脏。判断放后端，前端的列表只管「见标记画徽标」。
+fn has_ad_words(song: &Song) -> bool {
+    [song.title.as_deref(), song.artists.as_deref(), song.album_artist.as_deref(), song.genres.as_deref()]
+        .into_iter()
+        .flatten()
+        .any(crate::service::ad_text::is_ad_text)
+}
+
 pub(crate) fn song_json(song: &Song, with_lyrics: bool) -> Value {
     let mut value = json!({
         "id": song.id,
@@ -266,6 +277,9 @@ pub(crate) fn song_json(song: &Song, with_lyrics: bool) -> Value {
         "scrape_status": song.scrape_status.as_str(),
         "added_at": song.added_at,
         "updated_at": song.updated_at,
+        // 标签里还残留推广词？（判断在**后端**：清洗也只在这里做）
+        // 前端只负责「有这个标记就画个徽标」，一行规则都不写。
+        "ad_tags": has_ad_words(song),
     });
     if with_lyrics {
         if let Some(object) = value.as_object_mut() {
@@ -647,6 +661,8 @@ pub async fn artists_list(
             .into_iter()
             .map(|a| {
                 json!({
+                    // 歌手名里是否还带推广词（判断在后端；前端只画徽标）
+                    "ad_tags": crate::service::ad_text::is_ad_text(&a.name),
                     "name": a.name,
                     "song_count": a.song_count,
                     "album_count": a.album_count,

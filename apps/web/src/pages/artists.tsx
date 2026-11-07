@@ -7,7 +7,6 @@ import { ListSkeleton } from '@/components/skeleton.tsx';
 import { api } from '@/lib/client.ts';
 import { ErrorNote } from '@/lib/use-async.tsx';
 import { LoadMore, usePagedList } from '@/lib/use-paged.tsx';
-import { isDirtyArtist } from '@/components/song-table.tsx';
 
 /**
  * 歌手索引。
@@ -61,7 +60,7 @@ export default function ArtistsPage() {
                   <span className="block truncate text-nav font-medium group-hover:text-ink">
                     {a.name}
                   </span>
-                  {isDirtyArtist(a.name) && (
+                  {a.ad_tags && (
                     <span className="mt-0.5 inline-flex h-4 items-center rounded-xs bg-accent-soft px-1.5 text-micro tracking-[.04em] text-accent">
                       脏标签
                     </span>

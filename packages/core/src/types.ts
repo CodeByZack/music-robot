@@ -49,6 +49,8 @@ export interface Song {
   format: string | null;
   file_size: number | null;
   scrape_status: ScrapeStatus;
+  /** 标签里是否还残留推广词（后端判断；前端只用来画徽标）。 */
+  ad_tags?: boolean;
   /**
    * 歌词（**数据库里那份**）。只在单曲详情里有 —— 列表接口不吐歌词。
    *
@@ -123,6 +125,8 @@ export interface AlbumSummary {
  */
 export interface ArtistRow {
   name: string;
+  /** 名字里是否还残留推广词（后端判断；前端只用来画徽标）。 */
+  ad_tags?: boolean;
   song_count: number;
   /** 封面取这首歌的；没有封面可用时为 null。 */
   cover_song_id?: number | null;

@@ -4,6 +4,7 @@
 //! 并把**安全不变式**集中在这里看守。目前有曲库扫描编排 library、刮削编排 scrape，
 //! 以及手工编辑标签的 tag_edit。
 
+pub mod ad_text;
 pub mod library;
 pub mod scrape;
 pub mod tag_edit;

@@ -17,10 +17,18 @@ export function mmss(ms: number | null | undefined): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
-/** `公众号：阿乐资源库` 这种被上传者塞了广告的 artist —— 界面要能一眼看出来。 */
-export function isDirtyArtist(v: string | null | undefined): boolean {
-  if (!v) return false;
-  return /公众号|音乐下载|yym\d|加微信|QQ群|www\.|\.com/i.test(v);
+/**
+ * 「脏标签」徽标 —— **判断在后端**（`song_json` 里的 `ad_tags`），前端只负责画。
+ *
+ * 2026-11-06 用户定的规矩：前端不做清洗、不写规则，后端给什么就显示什么。
+ * 所以这里连正则都没有，只有一个布尔值。
+ */
+function DirtyTag() {
+  return (
+    <span className="ml-1.5 inline-flex h-4 items-center rounded-xs bg-accent-soft px-1.5 text-micro tracking-[.04em] text-accent">
+      脏标签
+    </span>
+  );
 }
 
 /**
@@ -395,11 +403,7 @@ export default function SongTable({
                     {/* 窄屏没有单独的「歌手」列，副行补上，信息不丢 */}
                     <span className="block overflow-hidden text-xs leading-5 text-ellipsis whitespace-nowrap text-ink-3 min-[901px]:hidden">
                       {s.artists ?? "（未知歌手）"}
-                      {isDirtyArtist(s.artists) && (
-                        <span className="ml-1.5 inline-flex h-4 items-center rounded-xs bg-accent-soft px-1.5 text-micro tracking-[.04em] text-accent">
-                          脏标签
-                        </span>
-                      )}
+                      {s.ad_tags && <DirtyTag />}
                     </span>
                   </span>
                 </div>
@@ -408,11 +412,7 @@ export default function SongTable({
               {showArtist && (
               <td className="overflow-hidden px-3 text-ellipsis whitespace-nowrap text-ink-2 max-[900px]:hidden">
                 {s.artists ?? "—"}
-                {isDirtyArtist(s.artists) && (
-                  <span className="ml-1.5 inline-flex h-4 items-center rounded-xs bg-accent-soft px-1.5 text-micro tracking-[.04em] text-accent">
-                    脏标签
-                  </span>
-                )}
+                {s.ad_tags && <DirtyTag />}
               </td>
               )}
 
