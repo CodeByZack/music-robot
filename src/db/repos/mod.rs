@@ -36,6 +36,7 @@ use crate::db::models::ModelError;
 
 pub mod albums;
 pub mod favorites;
+pub mod fetch_candidates;
 pub mod history;
 pub mod playlists;
 pub mod reports;

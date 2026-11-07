@@ -189,6 +189,35 @@ ALTER TABLE songs DROP COLUMN scrape_error;
 /// 之前封面只存在于「专辑表（按专辑共享）」和「音频文件内嵌」两处，改一首歌的封面
 /// 只能写文件 —— 于是「保存到数据库」这条路对封面不存在，界面上只能灰着保存按钮。
 /// 这张表补上那一格（见 `db::repos::song_covers` 的模块文档）。
+/// 第 11 版迁移：**歌曲请求的下载候选**（2026-11-07）。
+///
+/// 一条请求可以有多条候选（多次尝试、多个源、不同版本）；每条候选对应 staging 目录里
+/// 一个**已经刮好的文件**。人确认（approve）之前，曲库和 songs 表一个字节都不动 ——
+/// 拒绝就是把文件删掉、行标 rejected。
+const MIGRATION_11_FETCH_CANDIDATES: &str = r#"
+CREATE TABLE fetch_candidates (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    request_id   INTEGER NOT NULL REFERENCES song_requests(id) ON DELETE CASCADE,
+    provider     TEXT    NOT NULL,
+    source_url   TEXT,
+    title        TEXT,
+    artist       TEXT,
+    album        TEXT,
+    duration_ms  INTEGER,
+    bitrate_bps  INTEGER,
+    format       TEXT,
+    file_size    INTEGER,
+    file_path    TEXT    NOT NULL,
+    score        REAL    NOT NULL DEFAULT 0,
+    status       TEXT    NOT NULL DEFAULT 'review'
+                         CHECK (status IN ('review', 'approved', 'rejected', 'failed')),
+    error        TEXT,
+    created_at   INTEGER NOT NULL,
+    updated_at   INTEGER NOT NULL
+);
+CREATE INDEX idx_fetch_candidates_request ON fetch_candidates(request_id);
+"#;
+
 const MIGRATION_10_SONG_COVERS: &str = r#"
 CREATE TABLE song_covers (
     song_id    INTEGER PRIMARY KEY REFERENCES songs(id) ON DELETE CASCADE,
@@ -248,6 +277,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 10,
         name: "song_covers",
         sql: MIGRATION_10_SONG_COVERS,
+    },
+    Migration {
+        version: 11,
+        name: "fetch_candidates",
+        sql: MIGRATION_11_FETCH_CANDIDATES,
     },
 ];
 
