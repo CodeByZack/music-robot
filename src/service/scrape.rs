@@ -747,15 +747,27 @@ impl ScrapeService {
     /// 和 query_ref 的差别：那个要「每个源都问一遍、把候选都摊开给人挑」；
     /// 这里只要一条能写进候选文件的结果，命中即停 —— 下载本来就是单条候选的流程。
     pub fn best_hit(&self, sref: &SongRef) -> Option<ScrapedHit> {
+        let mut fallback: Option<ScrapedHit> = None;
         for slot in &self.plugins {
-            if let AttemptOutcome::Hit(mut hits) = self.try_plugin_ref(slot, sref, "fetch", 0.0) {
-                if !hits.is_empty() {
-                    self.note_success(slot);
-                    return Some(hits.remove(0));
+            if let AttemptOutcome::Hit(hits) = self.try_plugin_ref(slot, sref, "fetch", 0.0) {
+                if hits.is_empty() {
+                    continue;
+                }
+                self.note_success(slot);
+                // **优先挑「有标题」的那条**：有的源只回 confidence 不回字段，拿它去写标签
+                // 等于白写（实测：入库后标题变成文件名）。
+                for hit in hits {
+                    let has_title = matches!(&hit.tags.title, TagValue::Text(t) if !t.trim().is_empty());
+                    if has_title {
+                        return Some(hit);
+                    }
+                    if fallback.is_none() {
+                        fallback = Some(hit);
+                    }
                 }
             }
         }
-        None
+        fallback
     }
 
     pub fn query_song(&self, song_id: i64) -> Result<ScrapeQuery, ScrapeError> {
