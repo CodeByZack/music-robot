@@ -123,6 +123,28 @@ export interface AlbumSummary {
  * 详情接口的路径参数就是这个**名字**（`/api/artists/{name}`），要 encodeURIComponent。
  * 按曲目数降序。
  */
+/** 歌曲请求的下载候选（provider 下回来、已刮好、等人确认的那一条）。 */
+export interface FetchCandidate {
+  id: number;
+  request_id: number;
+  /** 哪个 provider 插件给的 */
+  provider: string;
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  duration_ms: number | null;
+  bitrate_bps: number | null;
+  format: string | null;
+  file_size: number | null;
+  /** 打分器给的 0~1（只用于展示） */
+  score: number;
+  /** review = 待确认；approved = 已入库；rejected / failed */
+  status: 'review' | 'approved' | 'rejected' | 'failed';
+  /** 写标签失败之类的提示（非空时界面要显示） */
+  error: string | null;
+  created_at: number;
+}
+
 export interface ArtistRow {
   name: string;
   /** 名字里是否还残留推广词（后端判断；前端只用来画徽标）。 */

@@ -255,7 +255,7 @@ pub fn build_router(state: AppState) -> AppRouter {
         // 自动获取：触发（后台跑）+ 候选列表 + 试听 + 接受/拒绝。见 routes::fetch。
         .route("/api/requests/{id}/fetch", post(fetch::start_fetch))
         .route("/api/requests/{id}/candidates", get(fetch::list_candidates))
-        .route("/api/candidates/{id}/audio", get(fetch::audio))
+        // 试听走媒体子路由（见下面 media）：<audio src> 带不了 Authorization 头。
         .route("/api/candidates/{id}/approve", post(fetch::approve))
         .route("/api/candidates/{id}/reject", post(fetch::reject))
         .route("/api/requests/{id}/link", post(requests::link))
@@ -284,6 +284,8 @@ pub fn build_router(state: AppState) -> AppRouter {
     // ⚠️ 别把这几条挪回 `protected`：那样媒体就只能在 JS fetch 里用，标签全失效。
     let media = Router::new()
         .route("/api/stream/{id}", get(stream::stream))
+        // 候选试听：同样要交给 <audio src>，所以走媒体鉴权（cookie 兜底）
+        .route("/api/candidates/{id}/audio", get(fetch::audio))
         .route("/api/songs/{id}/cover", get(cover::cover))
         // 标签编辑页专用：**只看文件内嵌封面**（上面的 cover 会优先给专辑表那张）。
         .route("/api/songs/{id}/tags/cover", get(tags::file_cover))

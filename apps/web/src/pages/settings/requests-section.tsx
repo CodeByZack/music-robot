@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import type { RequestStatus, Song, SongRequest } from '@music-robot/core';
+import { useCallback, useEffect, useState } from 'react';
+import type { FetchCandidate, RequestStatus, Song, SongRequest } from '@music-robot/core';
 import { Panel, PanelState, TableHead, TableRow, Tag } from '@/components/panel.tsx';
 import { RequestSongDialog } from '@/components/request-dialog.tsx';
 import { useToast } from '@/components/toast.tsx';
@@ -72,7 +72,95 @@ export function RequestsSection() {
     }
   }
 
+  // ── 自动获取（provider 下载 → 待确认）────────────────────────────────
+  //
+  // 触发是异步的：后端立刻返回 started，下载完才落一条候选。所以前端轮询，
+  // 最多 90 秒（B 站一条 ~50 秒，留足余量）。
+  const [fetching, setFetching] = useState<number | null>(null);
+  const [candidates, setCandidates] = useState<Record<number, FetchCandidate>>({});
+
+  async function startFetch(requestId: number) {
+    setFetching(requestId);
+    try {
+      await api.requests.fetch(requestId);
+      toast('已开始搜索下载，完成后会出现在这里');
+      for (let i = 0; i < 45; i += 1) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const res = await api.requests.candidates(requestId);
+        const review = res.items.find((c) => c.status === 'review');
+        if (review) {
+          setCandidates((prev) => ({ ...prev, [requestId]: review }));
+          toast('下载完成，等你确认');
+          return;
+        }
+        const failed = res.items.find((c) => c.status === 'failed');
+        if (failed) {
+          toast(failed.error ? `获取失败：${failed.error}` : '获取失败');
+          return;
+        }
+      }
+      toast('还没下完，稍后刷新看看');
+    } catch (e) {
+      toast(messageOf(e));
+    } finally {
+      setFetching(null);
+    }
+  }
+
+  async function approve(candidateId: number) {
+    setBusy(true);
+    try {
+      const res = await api.candidates.approve(candidateId);
+      toast(res.song_id ? `已入库（歌曲 #${res.song_id}）` : '已入库');
+      setCandidates({});
+      reload();
+    } catch (e) {
+      toast(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function rejectCandidate(candidateId: number) {
+    setBusy(true);
+    try {
+      await api.candidates.reject(candidateId);
+      toast('已丢弃这条候选');
+      setCandidates({});
+      reload();
+    } catch (e) {
+      toast(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const items = data?.items ?? [];
+
+  // 进页面 / 列表刷新时，把**已经存在的待确认候选**捞回来 —— 否则刷新一下
+  // 「等你确认」的那张卡就消失了，文件还躺在 staging 里没人认领。
+  const pendingIds = items
+    .filter((r) => r.status === 'pending' || r.status === 'processing')
+    .map((r) => r.id)
+    .join(',');
+  useEffect(() => {
+    if (!isAdmin || pendingIds === '') return;
+    let alive = true;
+    void (async () => {
+      for (const id of pendingIds.split(',').map(Number)) {
+        try {
+          const res = await api.requests.candidates(id);
+          const review = res.items.find((c) => c.status === 'review');
+          if (alive && review) setCandidates((prev) => ({ ...prev, [id]: review }));
+        } catch {
+          /* 读不到候选不影响列表 */
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [pendingIds, isAdmin]);
 
   return (
     <>
@@ -174,6 +262,11 @@ export function RequestsSection() {
                 )
               }
               onLink={(songId) => run(() => api.requests.link(r.id, songId), '已关联到曲库里的歌')}
+              onFetch={() => void startFetch(r.id)}
+              fetching={fetching === r.id}
+              candidate={candidates[r.id] ?? null}
+              onApprove={(candidateId) => void approve(candidateId)}
+              onRejectCandidate={(candidateId) => void rejectCandidate(candidateId)}
             />
             ))}
           </>
@@ -221,6 +314,11 @@ function RequestRow({
   onProcess,
   onReject,
   onLink,
+  onFetch,
+  fetching,
+  candidate,
+  onApprove,
+  onRejectCandidate,
 }: {
   req: SongRequest;
   isAdmin: boolean;
@@ -231,6 +329,13 @@ function RequestRow({
   onProcess: () => void;
   onReject: (reason: string) => void;
   onLink: (songId: number) => void;
+  /** 触发自动获取（provider 下载 → 待确认） */
+  onFetch: () => void;
+  fetching: boolean;
+  /** 这条请求最近一次「待确认」的候选（没有就不渲染） */
+  candidate: FetchCandidate | null;
+  onApprove: (candidateId: number) => void;
+  onRejectCandidate: (candidateId: number) => void;
 }) {
   const [reason, setReason] = useState('');
   const settled = req.status === 'done' || req.status === 'rejected';
@@ -263,6 +368,9 @@ function RequestRow({
         <span className="flex w-[240px] shrink-0 justify-end gap-1.5">
           {isAdmin && !settled && action === null && (
             <>
+              <Act onClick={onFetch} disabled={busy || fetching}>
+                {fetching ? '搜索中…' : '搜索下载'}
+              </Act>
               {req.status === 'pending' && (
                 <Act onClick={onProcess} disabled={busy}>
                   开始处理
@@ -291,6 +399,46 @@ function RequestRow({
             确认拒绝
           </Act>
           <Act onClick={onCancel}>取消</Act>
+        </div>
+      )}
+
+      {candidate && (
+        <div className="mb-3 rounded-lg border border-line-weak bg-black/25 p-3">
+          <div className="flex flex-wrap items-center gap-2 text-cap text-ink-4">
+            <span className="text-ink-2">已下载，等你确认</span>
+            <span>· {candidate.provider}</span>
+            {candidate.format && <span>· {candidate.format}</span>}
+            {candidate.bitrate_bps ? (
+              <span>· {Math.round(candidate.bitrate_bps / 1000)} kbps</span>
+            ) : null}
+            {candidate.duration_ms ? (
+              <span>· {mmss(candidate.duration_ms)}</span>
+            ) : null}
+            <span>· 匹配 {Math.round(candidate.score * 100)}%</span>
+          </div>
+          <div className="mt-1 text-cap text-ink-3">
+            {candidate.title ?? req.title}
+            {candidate.artist ? ` — ${candidate.artist}` : ''}
+            {candidate.album ? ` · ${candidate.album}` : ''}
+          </div>
+          {candidate.error && (
+            <div className="mt-1 text-cap text-accent">{candidate.error}</div>
+          )}
+          {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
+          <audio
+            className="mt-2 w-full"
+            controls
+            preload="none"
+            src={api.candidates.audioUrl(candidate.id)}
+          />
+          <div className="mt-2 flex gap-2">
+            <Act onClick={() => onApprove(candidate.id)} disabled={busy} danger={false}>
+              接受并入库
+            </Act>
+            <Act onClick={() => onRejectCandidate(candidate.id)} disabled={busy}>
+              不要这条
+            </Act>
+          </div>
         </div>
       )}
 
@@ -418,4 +566,10 @@ function SongPicker({
       </button>
     </>
   );
+}
+
+/** 毫秒 → 4:59（候选试听面板用）。 */
+function mmss(ms: number): string {
+  const total = Math.round(ms / 1000);
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }

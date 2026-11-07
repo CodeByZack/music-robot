@@ -382,7 +382,7 @@ history / song_requests 一串 CASCADE —— 没有需求就别动。
 | 端点 | `server/routes/fetch.rs`：fetch / candidates / audio(Range) / approve / reject | ✅ 后端 |
 | mock provider 插件 | `plugins/examples/mock-provider.js`（现场生成 2s 静音 WAV） | ✅ 单测用它跑通全链 |
 | yt-dlp provider 插件 | `plugins/yt-dlp.js`（`bilisearch1:` → mp3） | ✅ 真机跑通 |
-| 前端 review 界面 | — | ❌ **还没做** |
+| 前端 review 界面 | `settings/requests-section.tsx` | ✅ 搜索下载 / 试听 / 接受 / 不要 |
 
 **真机实测**（2026-11-07 17:5x）：提交「七里香 / 周杰伦」→ 触发 fetch → 50s 后候选出现：
 `status=review, provider=yt-dlp, title=七里香, artist=周杰伦, duration=250440ms, format=mp3,`
@@ -395,6 +395,13 @@ history / song_requests 一串 CASCADE —— 没有需求就别动。
    「读不出标签」导致入库失败。插件里已经加 `-x --audio-format mp3`（AAC→MP3 转一次）。
 
 另外：这次实测下来的候选是 4:10 的版本（原曲约 4:59）——**正是需要人工确认的理由**。
+
+前端（2026-11-07 晚）：请求行加了「搜索下载」→ 轮询候选 → 行内展开 review 卡（试听 / 来源 /
+码率 / 时长 / 匹配度 / 接受并入库 / 不要这条）；刷新页面会把已有的 review 候选捞回来
+（文件在 staging 里躺着，不能因为刷新就消失）。
+
+⚠️ **试听接口必须挂在媒体子路由**（`require_auth_media`）：`<audio src>` 发的是裸 GET，
+带不了 Authorization 头。挂在 protected 里会一直 401（踩过）。
 
 ### 现状（已经有的）
 

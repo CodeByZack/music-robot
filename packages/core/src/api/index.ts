@@ -7,6 +7,7 @@ import type {
   ScrapeLogEntry,
   ArtistName,
   ArtistRow,
+  FetchCandidate,
   HistoryEntry,
   HistoryPage,
   Job,
@@ -336,12 +337,27 @@ export function createApi(http: Http) {
       link: (id: number, songId: number) =>
         http.post<{ request: SongRequest }>(`/api/requests/${id}/link`, { song_id: songId }),
       /**
-       * 触发获取（**仅 admin**）—— 让 provider 插件去把音频下下来。
+       * 触发自动获取（**仅 admin**）：provider 插件下载 → staging → 刮削 → 待确认。
        *
-       * ⚠️ 当前**恒 503**：`provider` 插件 kind 尚未实现（注册表只加载 `scraper`），
-       * 后端**故意**不如实报错而不是假装成功。**别当 bug 修**。
+       * **异步**：立刻返回 {started:true}，结果用 candidates(id) 轮询。
+       * 没装 provider 插件时返回 503（文案点名 provider）。
        */
-      fetch: (id: number) => http.post<{ ok: boolean }>(`/api/requests/${id}/fetch`),
+      fetch: (id: number) =>
+        http.post<{ started: boolean; request_id: number }>(`/api/requests/${id}/fetch`),
+      /** 某条请求的下载候选（新的在前）。review = 等人确认。 */
+      candidates: (id: number) =>
+        http.get<{ items: FetchCandidate[] }>(`/api/requests/${id}/candidates`),
+    },
+    candidates: {
+      /** 接受：move 进曲库 → 扫描入库 → 关联请求 → done（唯一会动曲库的动作）。 */
+      approve: (id: number) =>
+        http.post<{ ok: boolean; song_id: number | null; added: number; updated: number }>(
+          `/api/candidates/${id}/approve`,
+        ),
+      /** 拒绝：删 staging 文件，请求回 pending（可再搜一次）。 */
+      reject: (id: number) => http.post<{ ok: boolean }>(`/api/candidates/${id}/reject`),
+      /** 试听地址（后端支持 Range，直接交给 audio 标签）。 */
+      audioUrl: (id: number) => `/api/candidates/${id}/audio`,
     },
 
     /**
