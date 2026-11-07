@@ -434,6 +434,12 @@ pub async fn submit(
     })
     .await?;
 
+    // 自动模式（默认关）：新建的请求直接丢给 provider 去搜 / 下，人只在最后确认。
+    // 只对**新建**触发 —— 合并到已有请求（同一个人再点一次）不该再下一份。
+    if created && super::fetch::auto_fetch_enabled(&state) {
+        super::fetch::spawn_fetch(state.clone(), row.id);
+    }
+
     let status = if created {
         StatusCode::CREATED
     } else {

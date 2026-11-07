@@ -37,7 +37,7 @@ fn staging_root(state: &AppState) -> PathBuf {
 ///
 /// 没存进 AppState 的原因：下载是低频动作（人点一下才跑），而 provider 池的冷却 / 熔断
 /// 对「一次请求」没有意义；真要长期复用再升级成槽位。
-fn build_service(state: &AppState) -> Result<FetchService, ApiError> {
+pub(crate) fn build_service(state: &AppState) -> Result<FetchService, ApiError> {
     let registry = match state.plugins.lock() {
         Ok(guard) => guard.clone(),
         Err(poisoned) => poisoned.into_inner().clone(),
@@ -276,7 +276,17 @@ pub async fn approve(
     .map_err(|e| ApiError::internal(format!("移动文件任务失败：{e}")))?
     .map_err(|e| ApiError::internal(format!("移动文件失败：{e}")))?;
 
-    let dest_str = dest.to_string_lossy().into_owned();
+    // ⚠️ 必须用 **canonicalize 之后**的路径去查歌：扫描入库存的是规范路径，
+    //    而 dest 可能是 /tmp/... 这种软链前缀（macOS 的 /tmp → /private/tmp），
+    //    直接拿它查会「入库成功但找不回 song_id」（实测踩到）。
+    // 文件搬走之后，staging 里这个请求的目录就空了 —— 顺手清掉（删不掉就留着，不影响功能）
+    if let Some(dir) = src.parent() {
+        let _ = std::fs::remove_dir(dir);
+    }
+
+    let dest_str = std::fs::canonicalize(&dest)
+        .map(|p| p.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| dest.to_string_lossy().into_owned());
 
     // 扫描入库（LibraryService 是同步阻塞的，搬进 spawn_blocking）
     let library = Arc::clone(&state.library);
@@ -294,9 +304,10 @@ pub async fn approve(
 
     let candidate_id = candidate.id;
     let request_id = candidate.request_id;
+    let path_for_db = dest_str.clone();
     run_db(Arc::clone(&state.db), move |conn| {
         if let Some(song) = song_id {
-            fetch_candidates::set_file_path(conn, candidate_id, &dest_str)?;
+            fetch_candidates::set_file_path(conn, candidate_id, &path_for_db)?;
             fetch_candidates::set_status(conn, candidate_id, CandidateStatus::Approved, None)?;
             requests::attach_song(conn, request_id, song)?;
             requests::update_status(conn, request_id, crate::db::models::RequestStatus::Done, None)?;
@@ -312,6 +323,15 @@ pub async fn approve(
     })
     .await?;
 
+    if song_id.is_none() {
+        let dest_str = dest_str.clone();
+        // 文件已经进库目录、扫描也跑了，但按路径没找回来 —— 明确报错，
+        // 别让前端弹「已入库」然后列表里没有。
+        return Err(ApiError::internal(format!(
+            "文件已复制进曲库但扫描后没找到这首歌（{}），请稍后刷新列表确认",
+            dest_str
+        )));
+    }
     Ok(Json(json!({
         "ok": true,
         "song_id": song_id,
@@ -329,12 +349,81 @@ pub async fn reject(
     let id = parse_id(&raw_id)?;
     let candidate = load(&state, id).await?;
     let path = PathBuf::from(&candidate.file_path);
-    let _ = tokio::task::spawn_blocking(move || std::fs::remove_file(&path))
-        .await;
+    let _ = tokio::task::spawn_blocking(move || {
+        let _ = std::fs::remove_file(&path);
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::remove_dir(dir);
+        }
+    })
+    .await;
     run_db(Arc::clone(&state.db), move |conn| {
         fetch_candidates::set_status(conn, id, CandidateStatus::Rejected, Some("人工拒绝"))?;
         Ok(())
     })
     .await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+/// 自动获取的总开关（存在 server_settings 里，**默认关**）。
+///
+/// 用户 2026-11-07 定的：默认关 —— 一开服就把每个请求都扔给 provider，容易把源打爆，
+/// 也容易在没人看着的时候下一堆错版本。管理员在「歌曲请求」页里打开。
+const AUTO_FETCH_KEY: &str = "requests.auto_fetch";
+
+/// 当前是否开着自动获取。
+pub(crate) fn auto_fetch_enabled(state: &AppState) -> bool {
+    let db = Arc::clone(&state.db);
+    let enabled = match db.acquire() {
+        Ok(conn) => crate::db::repos::server_settings::value(&conn, AUTO_FETCH_KEY)
+            .ok()
+            .flatten()
+            .as_deref()
+            == Some("1"),
+        Err(_) => false,
+    };
+    enabled
+}
+
+/// GET /api/requests/auto-fetch —— 读开关（**仅 admin**）。
+pub async fn get_auto_fetch(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+) -> ApiResult<Json<serde_json::Value>> {
+    Ok(Json(json!({ "enabled": auto_fetch_enabled(&state) })))
+}
+
+/// PUT /api/requests/auto-fetch —— 写开关，请求体 { "enabled": true|false }。
+pub async fn put_auto_fetch(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    Json(body): Json<serde_json::Value>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let enabled = body
+        .get("enabled")
+        .and_then(serde_json::Value::as_bool)
+        .ok_or_else(|| ApiError::bad_request("enabled 期望 true 或 false"))?;
+    let db = Arc::clone(&state.db);
+    let value = if enabled { "1" } else { "0" };
+    run_db(db, move |conn| {
+        Ok(crate::db::repos::server_settings::set(conn, AUTO_FETCH_KEY, value)?)
+    })
+    .await?;
+    Ok(Json(json!({ "enabled": enabled })))
+}
+
+/// 在后台跑一次自动获取（提交请求时如果开了自动模式就调它）。
+pub(crate) fn spawn_fetch(state: AppState, request_id: i64) {
+    let Ok(service) = build_service(&state) else {
+        return;
+    };
+    if !service.has_providers() {
+        return;
+    }
+    std::thread::spawn(move || match service.fetch(request_id) {
+        Ok(c) => crate::serverlog::info(
+            "fetch",
+            format!("请求 {request_id} 自动下载完成：候选 {}", c.id),
+        ),
+        Err(e) => crate::serverlog::warn("fetch", format!("请求 {request_id} 自动获取失败：{e}")),
+    });
 }

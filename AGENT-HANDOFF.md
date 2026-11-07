@@ -383,6 +383,7 @@ history / song_requests 一串 CASCADE —— 没有需求就别动。
 | mock provider 插件 | `plugins/examples/mock-provider.js`（现场生成 2s 静音 WAV） | ✅ 单测用它跑通全链 |
 | yt-dlp provider 插件 | `plugins/yt-dlp.js`（`bilisearch1:` → mp3） | ✅ 真机跑通 |
 | 前端 review 界面 | `settings/requests-section.tsx` | ✅ 搜索下载 / 试听 / 接受 / 不要 |
+| 自动模式（默认关） | `server_settings` 键 `requests.auto_fetch`；`GET/PUT /api/requests/auto-fetch` | ✅ 提交即后台下载 |
 
 **真机实测**（2026-11-07 17:5x）：提交「七里香 / 周杰伦」→ 触发 fetch → 50s 后候选出现：
 `status=review, provider=yt-dlp, title=七里香, artist=周杰伦, duration=250440ms, format=mp3,`
@@ -396,6 +397,19 @@ history / song_requests 一串 CASCADE —— 没有需求就别动。
 
 另外：这次实测下来的候选是 4:10 的版本（原曲约 4:59）——**正是需要人工确认的理由**。
 
+
+**收尾验证（2026-11-07 晚，临时库根 + 临时库的第二实例 :8099，不碰真实数据）**：
+
+```
+默认开关: {"enabled":false}   → 打开后 {"enabled":true}
+提交请求（不手动触发）→ 候选自动出现 {id:1, status:review, format:wav}
+approve → 200 {added:1, song_id:1}；请求 done song_id=1；曲库出现 1 首
+reject  → 200；请求保持 pending；staging 目录被清空
+```
+
+⚠️ 又踩一个：**approve 必须用 canonicalize 之后的路径查歌**。扫描入库存的是规范路径，
+而 staging 在 `/tmp/...` 下时（macOS 的 `/tmp` → `/private/tmp`）直接拿 dest 查会
+「入库成功但找不回 song_id」。已修，并且找不到 song 时**明确报错**而不是回 200。
 前端（2026-11-07 晚）：请求行加了「搜索下载」→ 轮询候选 → 行内展开 review 卡（试听 / 来源 /
 码率 / 时长 / 匹配度 / 接受并入库 / 不要这条）；刷新页面会把已有的 review 候选捞回来
 （文件在 staging 里躺着，不能因为刷新就消失）。

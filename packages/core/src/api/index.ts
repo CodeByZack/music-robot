@@ -347,6 +347,10 @@ export function createApi(http: Http) {
       /** 某条请求的下载候选（新的在前）。review = 等人确认。 */
       candidates: (id: number) =>
         http.get<{ items: FetchCandidate[] }>(`/api/requests/${id}/candidates`),
+      /** 自动获取总开关（默认关）。 */
+      autoFetch: () => http.get<{ enabled: boolean }>('/api/requests/auto-fetch'),
+      setAutoFetch: (enabled: boolean) =>
+        http.put<{ enabled: boolean }>('/api/requests/auto-fetch', { enabled }),
     },
     candidates: {
       /** 接受：move 进曲库 → 扫描入库 → 关联请求 → done（唯一会动曲库的动作）。 */

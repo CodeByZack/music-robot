@@ -77,6 +77,8 @@ export function RequestsSection() {
   // 触发是异步的：后端立刻返回 started，下载完才落一条候选。所以前端轮询，
   // 最多 90 秒（B 站一条 ~50 秒，留足余量）。
   const [fetching, setFetching] = useState<number | null>(null);
+  // 自动模式（默认关）：新请求一到就后台搜/下，人只在最后确认。
+  const [autoFetch, setAutoFetch] = useState<boolean | null>(null);
   const [candidates, setCandidates] = useState<Record<number, FetchCandidate>>({});
 
   async function startFetch(requestId: number) {
@@ -144,6 +146,14 @@ export function RequestsSection() {
     .map((r) => r.id)
     .join(',');
   useEffect(() => {
+    if (!isAdmin) return;
+    void api.requests
+      .autoFetch()
+      .then((r) => setAutoFetch(r.enabled))
+      .catch(() => setAutoFetch(false));
+  }, [isAdmin]);
+
+  useEffect(() => {
     if (!isAdmin || pendingIds === '') return;
     let alive = true;
     void (async () => {
@@ -205,6 +215,32 @@ export function RequestsSection() {
               ].join(' ')}
             >
               只看我的
+            </button>
+          )}
+          {isAdmin && autoFetch !== null && (
+            <button
+              type="button"
+              onClick={() => {
+                const next = !autoFetch;
+                setAutoFetch(next);
+                void api.requests
+                  .setAutoFetch(next)
+                  .then(() => toast(next ? '新请求会自动搜索下载' : '已关闭自动获取'))
+                  .catch((e) => {
+                    setAutoFetch(!next);
+                    toast(messageOf(e));
+                  });
+              }}
+              aria-pressed={autoFetch}
+              title="新请求一到就自动搜索下载，下完停在「待确认」等你点头"
+              className={[
+                'rounded-full border px-3 py-1.5 text-cap transition-colors',
+                autoFetch
+                  ? 'border-line bg-surface text-ink'
+                  : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
+              ].join(' ')}
+            >
+              自动获取
             </button>
           )}
           <span className="flex-1" />

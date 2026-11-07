@@ -255,6 +255,11 @@ pub fn build_router(state: AppState) -> AppRouter {
         // 自动获取：触发（后台跑）+ 候选列表 + 试听 + 接受/拒绝。见 routes::fetch。
         .route("/api/requests/{id}/fetch", post(fetch::start_fetch))
         .route("/api/requests/{id}/candidates", get(fetch::list_candidates))
+        // 自动获取的总开关（默认关）
+        .route(
+            "/api/requests/auto-fetch",
+            get(fetch::get_auto_fetch).put(fetch::put_auto_fetch),
+        )
         // 试听走媒体子路由（见下面 media）：<audio src> 带不了 Authorization 头。
         .route("/api/candidates/{id}/approve", post(fetch::approve))
         .route("/api/candidates/{id}/reject", post(fetch::reject))
