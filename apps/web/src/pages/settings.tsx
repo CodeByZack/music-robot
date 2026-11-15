@@ -54,7 +54,7 @@ const SECTIONS: SettingsSection[] = [
   {
     id: 'library',
     icon: 'M8 2.4 14.2 5.8 8 9.2 1.8 5.8z M2.6 9.6 8 12.5l5.4-2.9',
-    label: '音乐库',
+    label: '音乐库管理',
     desc: '曲库在哪、什么时候扫。',
     adminOnly: true,
   },
@@ -149,12 +149,22 @@ export default function SettingsPage() {
           不跟着下面那块 1040 的工作区一起居中。 */}
       <header className="shrink-0 border-b border-line-weak">
         <div className="flex h-[68px] w-full items-center gap-3 px-6">
+          {/* 2026-11-15：最前面加「首页」—— 它就是「关掉设置」的显式入口，
+              不用逼人去找右上角那个 ✕。 */}
+          <button
+            type="button"
+            onClick={close}
+            className="rounded-full px-2 py-1 text-xl text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+          >
+            首页
+          </button>
+          <span className="text-xl text-ink-4">/</span>
           {/* 2026-11-06：标题栏第二次调大（18 → 22、14 → 16，栏高 60 → 68） */}
           <h2 className="text-xl font-medium">设置</h2>
           {activeSection && (
             <>
-              <span className="text-lead text-ink-4">/</span>
-              <span className="text-lead text-ink-3">{activeSection.label}</span>
+              <span className="text-xl text-ink-4">/</span>
+              <span className="text-xl text-ink-3">{activeSection.label}</span>
             </>
           )}
           <span className="flex-1" />

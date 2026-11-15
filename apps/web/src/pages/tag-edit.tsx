@@ -39,6 +39,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import type { ScrapeProposal, ScrapeQueryResult, Song, TagFieldPatch, TagPatchResult } from '@music-robot/core';
+import { clearedFields } from '@music-robot/core';
 import { api } from '@/lib/client.ts';
 import { useSession } from '@/lib/session.tsx';
 import { useOverlayClose } from '@/lib/use-overlay-close.ts';
@@ -196,6 +197,8 @@ export default function SongEditPage() {
 
   // ── 同步到文件 ──────────────────────────────────────────────────────
   const [syncOpen, setSyncOpen] = useState(false);
+  /** 勾了「清空」的文件独有字段（作曲/注释/音轨总数/碟号总数）。 */
+  const [fileOnlyClears, setFileOnlyClears] = useState<string[]>([]);
   const [preview, setPreview] = useState<TagPatchResult | null>(null);
   const [previewOf, setPreviewOf] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
@@ -224,14 +227,17 @@ export default function SongEditPage() {
 
   const fileFields = useMemo(() => {
     if (!song) return {};
-    const fields = fileFieldsOf(song);
+    // 数据库里的值 + 「数据库空、文件有」的字段显式清空（否则删掉的流派写不回文件）
+    const fields = { ...fileFieldsOf(song), ...(fileTags ? clearedFields(song, fileTags) : {}) };
     if (noTimedLyrics) delete fields.lyrics_timed;
     return fields;
-  }, [song, noTimedLyrics]);
+  }, [song, fileTags, noTimedLyrics]);
 
   const coverSig = newCover ? 'new' : dropCover ? 'drop' : 'keep';
   // 预览的「有效期签名」：数据库里要写的字段 + 待写的封面 + 文件当前有没有封面。
-  const syncSig = JSON.stringify(fileFields) + '|' + coverSig + '|' + (fileTags?.has_cover ? 'h' : '-');
+  const syncSigOf = (clears: string[]) =>
+    JSON.stringify(fileFields) + '|' + coverSig + '|' + (fileTags?.has_cover ? 'h' : '-') + '|' + clears.join(',');
+  const syncSig = syncSigOf(fileOnlyClears);
   const syncFresh = previewOf === syncSig && preview !== null;
   const syncState = syncStateOf(syncFresh, preview);
 
@@ -242,13 +248,15 @@ export default function SongEditPage() {
       : null;
 
   /** 预览（`write = false`）或真的写盘（`write = true`）。 */
-  async function runSync(write: boolean) {
+  async function runSync(write: boolean, clears: string[] = fileOnlyClears) {
     if (!song) return;
     setSyncBusy(true);
     setSyncFailure(null);
     setSyncNotice(null);
     try {
       const fields: TagFieldPatch = { ...fileFields };
+      // 「仅存在于文件」里勾了清空的字段：显式传 null
+      for (const key of clears) (fields as Record<string, null>)[key] = null;
       if (newCover) {
         fields.cover = { data: newCover };
       } else if (dropCover) {
@@ -265,7 +273,7 @@ export default function SongEditPage() {
         ...(write ? { backup } : {}),
       });
       setPreview(result);
-      setPreviewOf(syncSig);
+      setPreviewOf(syncSigOf(clears));
       if (write && result.applied) {
         setSyncNotice(
           `已写入文件：${result.file_name}，改动 ${changeCount(result)} 处${backup ? '；校验通过，临时备份已删除' : ''}。`,
@@ -339,10 +347,12 @@ export default function SongEditPage() {
     if (!fileTags) return [];
     const out: FileOnlyField[] = [];
     const composers = fileTags.composers.filter(Boolean).join('、');
-    if (composers) out.push({ label: '作曲', value: composers });
-    if (fileTags.comment) out.push({ label: '注释', value: fileTags.comment });
-    if (fileTags.track_total != null) out.push({ label: '音轨总数', value: String(fileTags.track_total) });
-    if (fileTags.disc_total != null) out.push({ label: '碟号总数', value: String(fileTags.disc_total) });
+    if (composers) out.push({ key: 'composers', label: '作曲', value: composers });
+    if (fileTags.comment) out.push({ key: 'comment', label: '注释', value: fileTags.comment });
+    if (fileTags.track_total != null)
+      out.push({ key: 'track_total', label: '音轨总数', value: String(fileTags.track_total) });
+    if (fileTags.disc_total != null)
+      out.push({ key: 'disc_total', label: '碟号总数', value: String(fileTags.disc_total) });
     return out;
   }, [fileTags]);
 
@@ -605,6 +615,15 @@ export default function SongEditPage() {
           notice={syncNotice}
           failure={syncFailure}
           fileOnly={fileOnly}
+          clears={fileOnlyClears}
+          onToggleClear={(key) => {
+            const next = fileOnlyClears.includes(key)
+              ? fileOnlyClears.filter((k) => k !== key)
+              : [...fileOnlyClears, key];
+            setFileOnlyClears(next);
+            // 重新预览：差异要立刻反映「这一项也要清」
+            void runSync(false, next);
+          }}
         />
       )}
 

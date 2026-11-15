@@ -11,7 +11,8 @@
  *
  * 仍然**不可撤销**（`atomic_replace`：copy → tmp → verify → rename），所以：
  *   * 默认勾上「写入前备份 .bak」；
- *   * 数据库里为空、文件里有值的字段**不会**被清空（后端 diff 的口径）；
+ *   * 数据库里为空、文件里有值的字段**会**被清空（2026-11-15 起；以前跳过，
+ *     结果「删掉流派」永远写不回文件）。只限数据库真有列的字段，作曲/注释不动；
  *   * 只列「数据库 → 文件」的差异，其余一概不碰。
  */
 import { useEffect } from 'react';
@@ -61,8 +62,15 @@ export function changeCount(preview: TagPatchResult | null): number {
   return preview.diffs.length + (preview.cover_op ? 1 : 0);
 }
 
-/** 一行只读的「仅存在于文件里」的字段。 */
+/**
+ * 一行「仅存在于文件里」的字段。
+ *
+ * 数据库没有这些列，所以这一页改不了它们的值 —— 但可以勾「清空」，
+ * 写文件时把它们从标签里删掉（推广词最常出现在注释里）。
+ */
 export interface FileOnlyField {
+  /** 写文件用的字段名（composers / comment / track_total / disc_total） */
+  key: string;
   label: string;
   value: string;
 }
@@ -104,6 +112,8 @@ export function SyncDialog({
   notice,
   failure,
   fileOnly,
+  clears,
+  onToggleClear,
 }: {
   blocked: string | null;
   state: SyncState;
@@ -117,6 +127,9 @@ export function SyncDialog({
   notice: string | null;
   failure: string | null;
   fileOnly: FileOnlyField[];
+  /** 已勾选「清空」的字段名 */
+  clears: string[];
+  onToggleClear: (key: string) => void;
 }) {
   const count = changeCount(preview);
   const ready = state === 'ready';
@@ -159,20 +172,28 @@ export function SyncDialog({
       <div className="px-5 py-4">
         <p className="text-cap leading-5 text-ink-4">
           把数据库里的值写进文件标签。<b className="font-medium text-accent">不可撤销</b>
-          —— 数据库里为空的字段不会去清空文件。
+          —— 数据库里为空的字段会从文件里清掉（下面能看到每一处）。
         </p>
 
         <div className="mt-3 max-h-[46vh] overflow-auto">{body}</div>
 
         {fileOnly.length > 0 && (
           <div className="mt-3 border-t border-line-weak pt-3">
-            <div className="mb-1 text-micro tracking-[.16em] text-ink-4 uppercase">仅存在于文件（只读）</div>
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-cap text-ink-4">
+            <div className="mb-1 text-micro tracking-[.16em] text-ink-4 uppercase">仅存在于文件（数据库没有这些字段）</div>
+            <div className="flex flex-col gap-1 text-cap text-ink-4">
               {fileOnly.map((f) => (
-                <span key={f.label} className="min-w-0">
-                  {f.label}
-                  <span className="ml-1.5 text-ink-3">{f.value}</span>
-                </span>
+                <label key={f.key} className="flex cursor-pointer items-baseline gap-2">
+                  <input
+                    type="checkbox"
+                    checked={clears.includes(f.key)}
+                    onChange={() => onToggleClear(f.key)}
+                    className="shrink-0 accent-accent"
+                  />
+                  <span className="w-[64px] shrink-0">{f.label}</span>
+                  <span className="min-w-0 flex-1 truncate text-ink-3" title={f.value}>
+                    {short(f.value)}
+                  </span>
+                </label>
               ))}
             </div>
           </div>

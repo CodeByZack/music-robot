@@ -27,6 +27,7 @@ export {
 export type { PlayMode, QueueState } from './player-queue.ts';
 
 
+export { clearedFields } from './tag-sync.ts';
 export { createApi } from './api/index.ts';
 export type { Api } from './api/index.ts';
 

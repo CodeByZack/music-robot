@@ -263,59 +263,67 @@ export function RequestsSection() {
               ))}
             </div>
           )}
-          {/* 「只看我的」是**范围**不是状态，所以不做成状态筛选之一，而是独立一颗开关标签，
-              放同一行 —— 以前它单独占一整行（PanelRow），白吃 60px 高度。 */}
+          {/* 这两颗是**开关 / 范围**，不是状态筛选 —— 放到右侧，和标签之间留白， */}
+          {/* 免得看起来像第五、第六个 tab（用户 2026-11-15 报的误会）。 */}
+          <span className="flex-1" />
           {isAdmin && (
+            <div className="flex items-center gap-1 border-r border-line-weak pr-2">
+            {/* 「只看我的」是**范围**不是状态，所以不做成状态筛选之一，而是独立一颗开关标签，
+                放同一行 —— 以前它单独占一整行（PanelRow），白吃 60px 高度。 */}
             <button
               type="button"
               onClick={() => setMineOnly((v) => !v)}
-              aria-pressed={mineOnly}
-              title={
-                mineOnly ? '只显示你自己提交的请求' : '显示所有人提交的请求，按想要的人数排序'
-              }
-              className={[
-                'rounded-full border px-3 py-1.5 text-cap transition-colors',
-                mineOnly
-                  ? 'border-line bg-surface text-ink'
-                  : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
-              ].join(' ')}
-            >
-              只看我的
+                aria-pressed={mineOnly}
+                title={
+                  mineOnly ? '只显示你自己提交的请求' : '显示所有人提交的请求，按想要的人数排序'
+                }
+                className={[
+                  'rounded-full border px-3 py-1.5 text-cap transition-colors',
+                  mineOnly
+                    ? 'border-line bg-surface text-ink'
+                    : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
+                ].join(' ')}
+              >
+                只看我的
             </button>
+            {autoFetch !== null && (
+              <button
+                type="button"
+                onClick={() => {
+                  const next = !autoFetch;
+                  setAutoFetch(next);
+                  void api.requests
+                    .setAutoFetch(next)
+                    .then(() => toast(next ? '新请求会自动搜索下载' : '已关闭自动获取'))
+                    .catch((e) => {
+                      setAutoFetch(!next);
+                      toast(messageOf(e));
+                    });
+                }}
+                aria-pressed={autoFetch}
+                title="新请求一到就自动搜索下载，下完停在「待确认」等你点头"
+                className={[
+                  'rounded-full border px-3 py-1.5 text-cap transition-colors',
+                  autoFetch
+                    ? 'border-line bg-surface text-ink'
+                    : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
+                ].join(' ')}
+              >
+                自动获取
+              </button>
+            )}
+            </div>
           )}
-          {isAdmin && autoFetch !== null && (
-            <button
-              type="button"
-              onClick={() => {
-                const next = !autoFetch;
-                setAutoFetch(next);
-                void api.requests
-                  .setAutoFetch(next)
-                  .then(() => toast(next ? '新请求会自动搜索下载' : '已关闭自动获取'))
-                  .catch((e) => {
-                    setAutoFetch(!next);
-                    toast(messageOf(e));
-                  });
-              }}
-              aria-pressed={autoFetch}
-              title="新请求一到就自动搜索下载，下完停在「待确认」等你点头"
-              className={[
-                'rounded-full border px-3 py-1.5 text-cap transition-colors',
-                autoFetch
-                  ? 'border-line bg-surface text-ink'
-                  : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
-              ].join(' ')}
-            >
-              自动获取
-            </button>
-          )}
-          <span className="flex-1" />
           <button
             type="button"
             onClick={() => setComposing(true)}
-            className="h-9 shrink-0 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110"
+            title="点一首"
+            aria-label="点一首"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-colors hover:brightness-110"
           >
-            点一首
+            <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round">
+              <path d="M8 3v10M3 8h10" />
+            </svg>
           </button>
         </div>
 

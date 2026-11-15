@@ -139,8 +139,8 @@ export function dbPatchOf(form: Form, initial: Form): { fields: SongMetaPatch; i
  * 库里的歌 → `PATCH /api/songs/{id}/tags` 的字段（**文件**）。
  *
  * 三条规矩：
- * 1. **只给有值的字段** —— 不传 = 不改。数据库里是空的字段，不去清空文件里已有的内容
- *    （「同步」是补写，不是镜像；要清空请去文件那一层手动改）。
+ * 1. **只给有值的字段** —— 不传 = 不改。清空文件里的字段由 clearedFields 负责
+ *    （数据库空、文件有 → 显式 null），这里不做减法。
  * 2. `artists` / `genres` 从「` / ` 串」拆回数组（文件层收数组）。
  * 3. `year` 在文件层是字符串。
  */
