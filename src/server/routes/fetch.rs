@@ -330,6 +330,24 @@ async fn load(state: &AppState, id: i64) -> ApiResult<FetchCandidate> {
         .ok_or_else(|| ApiError::not_found("候选不存在"))
 }
 
+/// 把标签值变成安全的**单个**路径片段：去掉分隔符、控制字符、首尾点和空格。
+///
+/// 歌手 / 歌名来自插件（外部数据），直接拼路径就是路径穿越：../../etc 或 /abs
+/// 会写到曲库外面。这里只保留常规字符，分隔符一律换成下划线。
+fn safe_path_component(raw: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| match c {
+            '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|' => '_',
+            c if c.is_control() => ' ',
+            c => c,
+        })
+        .collect();
+    let trimmed = cleaned.trim().trim_matches('.').trim();
+    // 单段文件名上限 80 字符：太长的标题会让某些文件系统直接报错
+    trimmed.chars().take(80).collect::<String>().trim().to_string()
+}
+
 /// POST /api/candidates/{id}/approve —— 入库。
 ///
 /// 步骤：move 进曲库根 → 扫描（入库）→ 按路径找回 song_id → 关联请求 → done。
@@ -360,12 +378,26 @@ pub async fn approve(
             "候选文件已经不在了（可能被清理过），请重新点「搜索下载」",
         ));
     }
-    let name = src
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| format!("fetch-{id}.audio"));
-    // 目标目录：<库根>/requests/（固定一个子目录，不干扰用户已有的目录结构）
-    let dest_dir = Path::new(&root).join("requests");
+    // 入库命名：<歌手>/<歌曲> - <歌手>.<ext>（用户 2026-11-15：下载回来的
+    // 文件名是 1794392751834-BV1qD4y1U7fs 这种，要按歌手归目录、文件名叫「歌曲 - 歌手」）
+    let ext = src
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_else(|| "mp3".to_string());
+    let artist = candidate
+        .artist
+        .as_deref()
+        .map(safe_path_component)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "未知歌手".to_string());
+    let title = candidate
+        .title
+        .as_deref()
+        .map(safe_path_component)
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("request-{id}"));
+    let name = format!("{title} - {artist}.{ext}");
+    let dest_dir = Path::new(&root).join(&artist);
     std::fs::create_dir_all(&dest_dir)
         .map_err(|e| ApiError::internal(format!("建入库目录失败：{e}")))?;
     let mut dest = dest_dir.join(&name);
@@ -725,4 +757,25 @@ pub async fn update_candidate_tags(
         .ok();
     let tags = meta.as_ref().map(tags_json).unwrap_or(serde_json::Value::Null);
     Ok(Json(json!({ "ok": true, "tags": tags })))
+}
+
+#[cfg(test)]
+mod naming_tests {
+    use super::safe_path_component;
+
+    #[test]
+    fn strips_path_separators_and_dots() {
+        assert_eq!(safe_path_component("../../etc"), "_.._etc");
+        assert_eq!(safe_path_component("/abs/path"), "_abs_path");
+        assert_eq!(safe_path_component("AC/DC"), "AC_DC");
+        assert_eq!(safe_path_component("...."), "");
+    }
+
+    #[test]
+    fn keeps_normal_names_and_caps_length() {
+        assert_eq!(safe_path_component(" 周杰伦 "), "周杰伦");
+        assert_eq!(safe_path_component("Earth, Wind & Fire"), "Earth, Wind & Fire");
+        let long = "歌".repeat(200);
+        assert_eq!(safe_path_component(&long).chars().count(), 80);
+    }
 }
