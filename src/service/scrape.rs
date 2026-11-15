@@ -435,6 +435,7 @@ enum AttemptOutcome {
 }
 
 /// 命中后要落库 / 落文件的全部素材。
+#[derive(Clone)]
 pub struct ScrapedHit {
     pub plugin: String,
     pub confidence: f64,
@@ -747,6 +748,19 @@ impl ScrapeService {
     /// 和 query_ref 的差别：那个要「每个源都问一遍、把候选都摊开给人挑」；
     /// 这里只要一条能写进候选文件的结果，命中即停 —— 下载本来就是单条候选的流程。
     pub fn best_hit(&self, sref: &SongRef) -> Option<ScrapedHit> {
+        self.best_hit_where(sref, &|_| true)
+    }
+
+    /// 按线索取第一条**被人认可**的命中（`ok` 返回 false 的候选直接跳过）。
+    ///
+    /// 为什么要过滤：各源的匹配质量差得离谱。实测 netease 对「七里香 / 周杰伦」回的是
+    /// 另一张专辑（《自由之光》2026）却给 0.88 的置信度；不筛就会把它的专辑/年份写进去。
+    /// 调用方（下载流程）用「歌手必须对得上」做过滤，挑不到就当作没刮到。
+    pub fn best_hit_where(
+        &self,
+        sref: &SongRef,
+        ok: &dyn Fn(&ScrapedHit) -> bool,
+    ) -> Option<ScrapedHit> {
         let mut fallback: Option<ScrapedHit> = None;
         for slot in &self.plugins {
             if let AttemptOutcome::Hit(hits) = self.try_plugin_ref(slot, sref, "fetch", 0.0) {
@@ -758,7 +772,7 @@ impl ScrapeService {
                 // 等于白写（实测：入库后标题变成文件名）。
                 for hit in hits {
                     let has_title = matches!(&hit.tags.title, TagValue::Text(t) if !t.trim().is_empty());
-                    if has_title {
+                    if has_title && ok(&hit) {
                         return Some(hit);
                     }
                     if fallback.is_none() {
@@ -872,6 +886,7 @@ impl ScrapeService {
             want: WANT_FIELDS.iter().map(|name| (*name).to_string()).collect(),
             options: RequestOptions {
                 timeout_ms: Some(self.cfg.task_timeout_sec.saturating_mul(1000)),
+                exclude_urls: Vec::new(),
             },
         });
 
@@ -1549,7 +1564,7 @@ fn is_timestamp_tag(tag: &str) -> bool {
         && head.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
 }
 
-fn has_lrc_timestamps(text: &str) -> bool {
+pub(crate) fn has_lrc_timestamps(text: &str) -> bool {
     let mut hits = 0;
     for line in text.lines() {
         let line = line.trim_start();

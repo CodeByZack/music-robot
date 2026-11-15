@@ -632,6 +632,52 @@ fn batch_counters(report: &BatchReport) -> Counters {
     }
 }
 
+/// PATCH /api/songs/{id}/scrape-status —— **手动**改一首歌的刮削状态（admin）。
+///
+/// 为什么需要：曲库里有些歌本来就不该被刮（本地已整理好的、冷门到任何源都查不到的、
+/// 纯音乐），它们会永远挂在「待刮削」里，让那个数字失去意义。人得能说一句「这首不用刮了」。
+///
+/// 允许的值只有 pending / done / failed：
+/// * done —— 标记为已刮削，跳过后续批量刮削；
+/// * pending —— 重新放回待刮削（后悔了）；
+/// * failed —— 和批量刮削失败的歌一样，会被「只重刮失败项」带上。
+///
+/// processing 不收：那是批量任务运行时的临时态，手动写进去只会让状态卡住。
+pub async fn set_scrape_status(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    Path(raw_id): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let id = crate::server::routes::library::parse_id(&raw_id)?;
+    let raw = body
+        .get("status")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    let status = match raw.as_str() {
+        "pending" => crate::db::models::ScrapeStatus::Pending,
+        "done" => crate::db::models::ScrapeStatus::Done,
+        "failed" => crate::db::models::ScrapeStatus::Failed,
+        "processing" => {
+            return Err(ApiError::bad_request(
+                "processing 是批量任务运行时的临时状态，不能手动设置",
+            ))
+        }
+        _ => return Err(ApiError::bad_request("status 只能是 pending / done / failed")),
+    };
+
+    let changed = run_db(Arc::clone(&state.db), move |conn| {
+        Ok(crate::db::repos::songs::update_scrape_status(conn, id, status)?)
+    })
+    .await?;
+    if changed == 0 {
+        return Err(ApiError::not_found("歌曲不存在"));
+    }
+    Ok(Json(json!({ "ok": true, "scrape_status": status.as_str() })))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

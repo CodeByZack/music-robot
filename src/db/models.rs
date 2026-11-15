@@ -92,10 +92,8 @@ impl ScrapeStatus {
 /// 点歌请求状态，对应 song_requests.status。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RequestStatus {
-    /// 待处理
+    /// 待处理（还没解决：可以搜、可以拒）
     Pending,
-    /// 处理中
-    Processing,
     /// 已完成（关联到 song_id）
     Done,
     /// 已拒绝（reject_reason 说明原因）
@@ -107,7 +105,6 @@ impl RequestStatus {
     pub fn as_str(self) -> &'static str {
         match self {
             RequestStatus::Pending => "pending",
-            RequestStatus::Processing => "processing",
             RequestStatus::Done => "done",
             RequestStatus::Rejected => "rejected",
         }
@@ -117,13 +114,15 @@ impl RequestStatus {
     pub fn parse(value: &str) -> Result<RequestStatus, ModelError> {
         match value {
             "pending" => Ok(RequestStatus::Pending),
-            "processing" => Ok(RequestStatus::Processing),
+            // 2026-11-14：「处理中」这一档删掉了（真正的处理中由**下载候选**表达）。
+            // 老库里可能还有 processing 行，统一按「待处理」读，不让它们变成错误数据。
+            "processing" => Ok(RequestStatus::Pending),
             "done" => Ok(RequestStatus::Done),
             "rejected" => Ok(RequestStatus::Rejected),
             other => Err(ModelError::UnknownValue {
                 field: "status",
                 value: other.to_string(),
-                allowed: "pending | processing | done | rejected",
+                allowed: "pending | done | rejected",
             }),
         }
     }
@@ -430,7 +429,6 @@ mod tests {
         }
         for status in [
             RequestStatus::Pending,
-            RequestStatus::Processing,
             RequestStatus::Done,
             RequestStatus::Rejected,
         ] {

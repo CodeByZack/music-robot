@@ -167,15 +167,17 @@ pub fn inventory(state: &AppState) -> Result<PluginInventory, PluginAdminError> 
     let disabled = disabled_files(&state.db)?;
     let registry = state.plugin_registry();
     let dir = state.config.plugins.dir.clone();
+    // 刮削与下载两条线都要列出来：只列 scrapers 的话，装了 yt-dlp 也看不见，
+    // 开关自然也关不掉（实测就是这么漏的）。
     let loaded = registry
-        .report()
-        .loaded
-        .iter()
+        .plugin_files()
+        .into_iter()
         .zip(registry.plugins())
+        .chain(registry.provider_files().into_iter().zip(registry.providers()))
         .map(|(file, plugin)| LoadedPlugin {
             file: file.clone(),
             meta: plugin.meta.clone(),
-            enabled: !disabled.contains(file),
+            enabled: !disabled.contains(&file),
         })
         .collect();
     Ok(PluginInventory {

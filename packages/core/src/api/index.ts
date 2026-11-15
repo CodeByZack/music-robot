@@ -7,7 +7,11 @@ import type {
   ScrapeLogEntry,
   ArtistName,
   ArtistRow,
+  CandidateTagPatch,
+  CandidateTags,
+  ScrapeStatus,
   FetchCandidate,
+  FetchProgress,
   HistoryEntry,
   HistoryPage,
   Job,
@@ -89,6 +93,12 @@ export function createApi(http: Http) {
       ) =>
         http.get<Page<Song>>(`/api/library${qs(params)}`),
       song: (id: number) => http.get<{ song: Song }>(`/api/songs/${id}`),
+      /** 手动改刮削状态：done = 这首不用刮；pending = 放回待刮削；failed = 当作失败。 */
+      setScrapeStatus: (id: number, status: ScrapeStatus) =>
+        http.patch<{ ok: boolean; scrape_status: ScrapeStatus }>(
+          `/api/songs/${id}/scrape-status`,
+          { status },
+        ),
       /**
        * 改一首歌的**数据库**元数据（不是文件）。
        *
@@ -337,6 +347,20 @@ export function createApi(http: Http) {
       link: (id: number, songId: number) =>
         http.post<{ request: SongRequest }>(`/api/requests/${id}/link`, { song_id: songId }),
       /**
+       * 改请求的歌曲信息（**仅 admin**，只在 pending 时允许）。
+       *
+       * 用途：提交时忘了填歌手、下错了版本 —— 补上再重搜，比删掉重提好
+       * （票数和「谁在等」都保留）。旧候选会被自动作废。
+       */
+      updateMeta: (
+        id: number,
+        body: { title: string; artist?: string; album?: string; note?: string },
+      ) =>
+        http.patch<{ request: SongRequest; dropped_candidates: number }>(
+          `/api/requests/${id}/meta`,
+          body,
+        ),
+      /**
        * 触发自动获取（**仅 admin**）：provider 插件下载 → staging → 刮削 → 待确认。
        *
        * **异步**：立刻返回 {started:true}，结果用 candidates(id) 轮询。
@@ -344,6 +368,9 @@ export function createApi(http: Http) {
        */
       fetch: (id: number) =>
         http.post<{ started: boolean; request_id: number }>(`/api/requests/${id}/fetch`),
+      /** 这条请求的「搜索下载」进度（没有记录 = 没在跑）。 */
+      fetchProgress: (id: number) =>
+        http.get<FetchProgress | null>(`/api/requests/${id}/fetch-progress`),
       /** 某条请求的下载候选（新的在前）。review = 等人确认。 */
       candidates: (id: number) =>
         http.get<{ items: FetchCandidate[] }>(`/api/requests/${id}/candidates`),
@@ -362,6 +389,16 @@ export function createApi(http: Http) {
       reject: (id: number) => http.post<{ ok: boolean }>(`/api/candidates/${id}/reject`),
       /** 试听地址（后端支持 Range，直接交给 audio 标签）。 */
       audioUrl: (id: number) => `/api/candidates/${id}/audio`,
+      /** 候选文件里嵌的封面（没有就 404，界面自己兜底）。 */
+      coverUrl: (id: number) => `/api/candidates/${id}/cover`,
+      /** 入库前确认页的完整信息（读的是 staging 文件本身）。 */
+      detail: (id: number) =>
+        http.get<{ candidate: FetchCandidate; tags: CandidateTags | null }>(
+          `/api/candidates/${id}`,
+        ),
+      /** 入库前改字段：**只写 staging 文件**，不动数据库。 */
+      updateTags: (id: number, body: CandidateTagPatch) =>
+        http.patch<{ ok: boolean; tags: CandidateTags | null }>(`/api/candidates/${id}/tags`, body),
     },
 
     /**

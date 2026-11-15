@@ -123,12 +123,27 @@ export interface AlbumSummary {
  * 详情接口的路径参数就是这个**名字**（`/api/artists/{name}`），要 encodeURIComponent。
  * 按曲目数降序。
  */
+/** 「搜索下载」的实时进度（内存表；没有记录 = 没在跑）。 */
+export interface FetchProgress {
+  stage: 'queued' | 'downloading' | 'scraping' | 'writing_tags' | 'review' | 'failed';
+  /** 给人看的一句话（后端给，前端不拼文案） */
+  label: string;
+  /** 插件名 / 失败原因 */
+  detail: string | null;
+  done: boolean;
+  started_at: number;
+  updated_at: number;
+  elapsed_ms: number;
+}
+
 /** 歌曲请求的下载候选（provider 下回来、已刮好、等人确认的那一条）。 */
 export interface FetchCandidate {
   id: number;
   request_id: number;
   /** 哪个 provider 插件给的 */
   provider: string;
+  /** 音源原始链接（B 站视频页等），用来核对「下的是不是这首」 */
+  source_url: string | null;
   title: string | null;
   artist: string | null;
   album: string | null;
@@ -143,6 +158,41 @@ export interface FetchCandidate {
   /** 写标签失败之类的提示（非空时界面要显示） */
   error: string | null;
   created_at: number;
+}
+
+/** 候选文件里读出来的标签（确认页展示 / 编辑用）。 */
+export interface CandidateTags {
+  title: string | null;
+  artists: string[];
+  albums: string[];
+  album_artist: string | null;
+  year: string | null;
+  genres: string[];
+  track: number | null;
+  disc: number | null;
+  duration_ms: number;
+  bitrate_bps: number | null;
+  sample_rate: number;
+  bits_per_sample: number | null;
+  has_lyrics: boolean;
+  has_lyrics_timed: boolean;
+  cover_count: number;
+  /** 纯文本歌词（可能为 null） */
+  lyrics: string | null;
+  /** 带时间轴的 LRC（可能为 null） */
+  lyrics_timed: string | null;
+}
+
+/** 入库前能改的字段（写进 staging 文件，不入库）。 */
+export interface CandidateTagPatch {
+  title?: string;
+  artist?: string;
+  album?: string;
+  album_artist?: string;
+  year?: string;
+  genre?: string;
+  track?: number;
+  disc?: number;
 }
 
 export interface ArtistRow {
@@ -540,12 +590,13 @@ export interface TagPatchResult {
 }
 
 /**
- * 点歌请求的状态机：`pending → processing → done | rejected`。
+ * 点歌请求的状态机：`pending → done | rejected`（2026-11-14 删掉「处理中」一档 ——
+ * 真正的处理中由下载候选 review 表达）。
  *
  * `done` 与 `rejected` 是**终态**，后端会拒绝从终态出发的任何流转（400）。
  * 后端只认这四个值，写错的字符串会 400 而不是静默降级。
  */
-export type RequestStatus = 'pending' | 'processing' | 'done' | 'rejected';
+export type RequestStatus = 'pending' | 'done' | 'rejected';
 
 /**
  * 一条点歌请求。
@@ -601,6 +652,8 @@ export interface ScrapePluginInfo {
   /** 协议版本 */
   protocol: number;
   /** 能力表（如 `["metadata"]`），只用于展示 */
+  /** scraper = 刮削；provider = 下载音源（标着「下载」的那几个） */
+  kind: 'scraper' | 'provider' | 'mv_provider';
   capabilities: string[];
   timeout_ms: number;
   max_concurrency: number;

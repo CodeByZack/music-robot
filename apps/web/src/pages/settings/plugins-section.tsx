@@ -79,7 +79,9 @@ export function PluginsSection() {
     );
   }
 
-  const total = data.plugins.length;
+  // 这一页只管**刮削**插件。下载源（provider）在「歌曲请求」页里管，两条线分开。
+  const scrapers = data.plugins.filter((p) => p.kind === 'scraper');
+  const total = scrapers.length;
   const reloading = busy === '__reload__';
 
   return (
@@ -109,7 +111,7 @@ export function PluginsSection() {
           {/* 只有「目录不存在」需要点出来 —— 正常时这一行就是路径 + 启用数。 */}
           {!data.dir_exists && <Tag tone="accent">目录不存在</Tag>}
           <span className="shrink-0 text-cap text-ink-4 tabular-nums">
-            启用 {data.enabled_count} / {total}
+            启用 {scrapers.filter((p) => p.enabled).length} / {total}
           </span>
         </div>
 
@@ -126,7 +128,7 @@ export function PluginsSection() {
           <PanelState>还没有加载到任何插件。</PanelState>
         ) : (
           <div className="flex flex-wrap gap-2 py-3.5">
-            {data.plugins.map((plugin) => (
+            {scrapers.map((plugin) => (
               <button
                 key={plugin.file}
                 type="button"

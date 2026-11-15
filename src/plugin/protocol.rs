@@ -80,6 +80,11 @@ pub struct SongRef {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct RequestOptions {
     pub timeout_ms: Option<u64>,
+    /// 本次不要选的音源（URL / 视频页）。
+    ///
+    /// 用途：人点了「不要这条」之后，下次对**同一条请求**再搜时，provider 应当跳过
+    /// 这些已经被否决过的候选 —— 否则永远下回同一个错版本。
+    pub exclude_urls: Vec<String>,
 }
 
 /// scrape 请求
@@ -273,6 +278,8 @@ pub struct DownloadOk {
     pub duration_ms: Option<i64>,
     /// 缺省 false
     pub tags_written: bool,
+    /// 音源原始链接（视频页 / 歌曲页）。给人核对「下的是不是这首」，缺省 None。
+    pub source_url: Option<String>,
 }
 
 /// 协议错误码（固定枚举，未知码直接判协议错误）
@@ -424,6 +431,10 @@ pub fn encode_response(resp: &PluginResponse) -> String {
             m.insert("size".into(), opt_value(&r.size));
             m.insert("duration_ms".into(), opt_value(&r.duration_ms));
             m.insert("tags_written".into(), Value::Bool(r.tags_written));
+            // 原始链接是可选的：没给就不写这个键
+            if let Some(url) = &r.source_url {
+                m.insert("source_url".into(), Value::String(url.clone()));
+            }
             Value::Object(m).to_string()
         }
         PluginResponse::Error(r) => {
@@ -571,6 +582,7 @@ pub fn decode_response(line: &str) -> Result<PluginResponse, ProtocolError> {
                 size: opt_u64(obj, "size")?,
                 duration_ms: opt_i64(obj, "duration_ms")?,
                 tags_written: obj.get("tags_written").and_then(Value::as_bool).unwrap_or(false),
+                source_url: obj.get("source_url").and_then(Value::as_str).map(str::to_string),
             }))
         }
     }
@@ -725,7 +737,18 @@ fn decode_options(v: Option<&Value>) -> Result<RequestOptions, ProtocolError> {
         return Ok(RequestOptions::default());
     }
     let o = as_object(v, "\"options\"")?;
-    Ok(RequestOptions { timeout_ms: opt_u64(o, "timeout_ms")? })
+    let exclude_urls = match o.get("exclude_urls") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(|v| v.as_str().map(str::to_string))
+            .collect(),
+        Some(_) => return Err(ProtocolError::BadJson("exclude_urls 必须是字符串数组".into())),
+    };
+    Ok(RequestOptions {
+        timeout_ms: opt_u64(o, "timeout_ms")?,
+        exclude_urls,
+    })
 }
 
 fn decode_download_prefer(v: Option<&Value>) -> Result<DownloadPrefer, ProtocolError> {
@@ -873,6 +896,13 @@ fn song_to_value(s: &SongRef) -> Value {
 fn options_to_value(o: &RequestOptions) -> Value {
     let mut m = Map::new();
     m.insert("timeout_ms".into(), opt_value(&o.timeout_ms));
+    // 空数组不写键：缺省 = 不排除任何候选
+    if !o.exclude_urls.is_empty() {
+        m.insert(
+            "exclude_urls".into(),
+            Value::Array(o.exclude_urls.iter().cloned().map(Value::String).collect()),
+        );
+    }
     Value::Object(m)
 }
 
@@ -963,7 +993,7 @@ mod tests {
             song: sample_song(),
             work_dir: "/var/tmp/mtsrv-job-8842/".to_string(),
             want: vec!["title".to_string(), "artist".to_string(), "cover".to_string()],
-            options: RequestOptions { timeout_ms: Some(30_000) },
+            options: RequestOptions { timeout_ms: Some(30_000), exclude_urls: Vec::new() },
         })
     }
 
@@ -973,7 +1003,7 @@ mod tests {
             song: sample_song(),
             target_dir: "/music/incoming".to_string(),
             prefer: DownloadPrefer { format: Some("mp3".to_string()), bitrate: Some(320) },
-            options: RequestOptions { timeout_ms: Some(120_000) },
+            options: RequestOptions { timeout_ms: Some(120_000), exclude_urls: Vec::new() },
         })
     }
 
@@ -1848,6 +1878,7 @@ mod tests {
             size: None,
             duration_ms: None,
             tags_written: false,
+            source_url: None,
         };
         let line = encode_response(&PluginResponse::DownloadOk(mv));
         assert!(line.contains(r#""action":"download_mv""#), "download_mv 编码必须带 action：{line}");
@@ -1877,6 +1908,7 @@ mod tests {
                 size: Some(1),
                 duration_ms: Some(2),
                 tags_written: true,
+                source_url: Some("https://example.com/song/1".to_string()),
             };
             let line = encode_response(&PluginResponse::DownloadOk(dl.clone()));
             let back = download_of(&line);
@@ -1922,5 +1954,36 @@ mod tests {
         let e = PluginResponse::Error(error_of(ERROR_EXAMPLE));
         assert_eq!(e.id(), "q-8844");
         assert_eq!(e.action(), ResponseAction::Scrape);
+    }
+
+    #[test]
+    fn exclude_urls_survive_a_round_trip() {
+        let req = PluginRequest::Download(DownloadRequest {
+            id: "d-1".to_string(),
+            song: SongRef { title: Some("庙堂之外".to_string()), ..Default::default() },
+            target_dir: "/tmp/w".to_string(),
+            prefer: DownloadPrefer::default(),
+            options: RequestOptions {
+                timeout_ms: None,
+                exclude_urls: vec!["https://www.bilibili.com/video/av1".to_string()],
+            },
+        });
+        match decode_request(&encode_request(&req)).expect("解码失败") {
+            PluginRequest::Download(d) => assert_eq!(
+                d.options.exclude_urls,
+                vec!["https://www.bilibili.com/video/av1"]
+            ),
+            other => panic!("期望 Download，实际 {other:?}"),
+        }
+
+        // 空列表不写键（缺省 = 不排除任何候选）
+        let plain = PluginRequest::Download(DownloadRequest {
+            id: "d-2".to_string(),
+            song: SongRef::default(),
+            target_dir: "/tmp/w".to_string(),
+            prefer: DownloadPrefer::default(),
+            options: RequestOptions::default(),
+        });
+        assert!(!encode_request(&plain).contains("exclude_urls"));
     }
 }

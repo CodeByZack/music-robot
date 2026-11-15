@@ -234,6 +234,23 @@ impl PluginRegistry {
         &self.plugins
     }
 
+    /// provider 对应的**文件名**（与 [`Self::providers`] 同序等长）。
+    ///
+    /// 为什么需要：开关是按**文件名**存的（`plugin.disabled.yt-dlp.js`），而
+    /// `ScrapePlugin.meta.name` 是清单里的短名（`yt-dlp`）。没有这份映射，
+    /// provider 的开关就没法落地 —— 实测界面上根本看不到 yt-dlp，关掉也不生效。
+    pub fn provider_files(&self) -> Vec<String> {
+        let n = self.providers.len();
+        let total = self.report.loaded.len();
+        self.report.loaded[total - n..].to_vec()
+    }
+
+    /// 刮削插件对应的文件名（与 [`Self::plugins`] 同序等长）。
+    pub fn plugin_files(&self) -> Vec<String> {
+        let n = self.plugins.len();
+        self.report.loaded[..n].to_vec()
+    }
+
     /// 取出插件表（消费 registry，省一次 clone）。
     pub fn into_plugins(self) -> Vec<ScrapePlugin> {
         self.plugins

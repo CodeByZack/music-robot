@@ -32,6 +32,7 @@
 pub mod auth;
 pub mod auto_scan;
 pub mod error;
+pub mod fetch_progress;
 pub mod jobs;
 pub mod library_roots;
 pub mod plugins;

@@ -3,6 +3,7 @@ import PlayerBar from '@/components/player-bar.tsx';
 import { Shell } from '@/components/shell.tsx';
 import AlbumPage from '@/pages/album.tsx';
 import AlbumsPage from '@/pages/albums.tsx';
+import CandidateReviewPage from '@/pages/candidate-review.tsx';
 import ArtistPage from '@/pages/artist.tsx';
 import ArtistsPage from '@/pages/artists.tsx';
 import FavoritesPage from '@/pages/favorites.tsx';
@@ -60,6 +61,8 @@ function Gate() {
           <Route path="/stats" element={<StatsPage />} />
           <Route path="/search" element={<SearchPage />} />
           <Route path="/songs/:id/edit" element={<TagEditPage />} />
+          {/* 入库前确认：看清候选文件的真实标签再点头 */}
+          <Route path="/candidates/:id" element={<CandidateReviewPage />} />
           <Route path="/now" element={<NowPage />} />
           {/* 点歌请求与用户管理**不是路由** —— 它们是 /settings 里的两个分节 */}
           {/* 分节也是路由：/settings/scrape 可深链、可刷新、可分享。

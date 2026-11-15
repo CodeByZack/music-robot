@@ -116,6 +116,8 @@ fn inventory_json(inventory: &PluginInventory) -> Value {
             json!({
                 "file": plugin.file,
                 "name": plugin.meta.name,
+                // 两条线共用一张清单，前端要靠 kind 分开显示（下载 / 刮削）
+                "kind": plugin.meta.kind.as_str(),
                 "path": plugin.meta.path.to_string_lossy(),
                 "protocol": plugin.meta.protocol,
                 "capabilities": plugin.meta.capabilities,

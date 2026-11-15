@@ -169,6 +169,11 @@ pub fn build_router(state: AppState) -> AppRouter {
         // 标签编辑页的「刮削」按钮：**只查不写**（不落库、不写文件、不动 scrape_status）。
         // 放在受保护路由的末尾（普通内置上限即可 —— 请求体是空的）。
         .route("/api/songs/{id}/scrape", post(tags::query_scrape))
+        // 手动改刮削状态（「这首不用刮」/「放回待刮削」）
+        .route(
+            "/api/songs/{id}/scrape-status",
+            patch(jobs::set_scrape_status),
+        )
         .route("/api/jobs", get(jobs::list))
         // 定时刷新（自动扫描）：画布上原来那步是「常驻监听」，用户 2026-10-16 改成
         // 「定时刷新或手动刷新就行」—— 手动那半早就有（POST /api/scan），这两条是定时那半。
@@ -252,15 +257,25 @@ pub fn build_router(state: AppState) -> AppRouter {
             get(requests::list).post(requests::submit),
         )
         .route("/api/requests/{id}", patch(requests::update))
+        // 改请求的歌曲信息（补歌手 / 改歌名），只在 pending 时允许
+        .route("/api/requests/{id}/meta", patch(requests::update_meta))
         // 自动获取：触发（后台跑）+ 候选列表 + 试听 + 接受/拒绝。见 routes::fetch。
         .route("/api/requests/{id}/fetch", post(fetch::start_fetch))
         .route("/api/requests/{id}/candidates", get(fetch::list_candidates))
+        // 下载进度（内存表，没有记录 = 没在跑）
+        .route(
+            "/api/requests/{id}/fetch-progress",
+            get(fetch::fetch_progress),
+        )
         // 自动获取的总开关（默认关）
         .route(
             "/api/requests/auto-fetch",
             get(fetch::get_auto_fetch).put(fetch::put_auto_fetch),
         )
         // 试听走媒体子路由（见下面 media）：<audio src> 带不了 Authorization 头。
+        // 入库前的确认页：详情（读文件标签）+ 改字段（只写 staging 文件）
+        .route("/api/candidates/{id}", get(fetch::candidate_detail))
+        .route("/api/candidates/{id}/tags", patch(fetch::update_candidate_tags))
         .route("/api/candidates/{id}/approve", post(fetch::approve))
         .route("/api/candidates/{id}/reject", post(fetch::reject))
         .route("/api/requests/{id}/link", post(requests::link))
@@ -291,6 +306,7 @@ pub fn build_router(state: AppState) -> AppRouter {
         .route("/api/stream/{id}", get(stream::stream))
         // 候选试听：同样要交给 <audio src>，所以走媒体鉴权（cookie 兜底）
         .route("/api/candidates/{id}/audio", get(fetch::audio))
+        .route("/api/candidates/{id}/cover", get(fetch::candidate_cover))
         .route("/api/songs/{id}/cover", get(cover::cover))
         // 标签编辑页专用：**只看文件内嵌封面**（上面的 cover 会优先给专辑表那张）。
         .route("/api/songs/{id}/tags/cover", get(tags::file_cover))

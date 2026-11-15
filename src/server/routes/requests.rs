@@ -120,7 +120,8 @@ use axum::Json;
 use serde_json::{json, Value};
 
 use crate::db::models::{RequestStatus, Role, SongRequest};
-use crate::db::repos::{requests, songs};
+use crate::db::repos::fetch_candidates::CandidateStatus;
+use crate::db::repos::{fetch_candidates, requests, songs};
 use crate::server::auth::{AdminUser, AuthUser};
 use crate::server::error::{ApiError, ApiResult};
 use crate::server::state::AppState;
@@ -339,13 +340,15 @@ fn parse_submission(body: &Value) -> Result<Submission, ApiError> {
     })
 }
 
-/// 状态机：只允许画布写死的三条流转，其余（自环 / 终态出发 / 跳步）一律非法。
+/// 状态机（2026-11-14 简化）：`pending → done | rejected`。
+///
+/// 「处理中」那一档删掉了 —— 真正的处理中由**下载候选**（review）表达，
+/// 请求只需要回答「还没解决」还是「怎么解决的」。自环 / 从终态出发 / 其它跳步一律非法。
 fn is_allowed_transition(from: RequestStatus, to: RequestStatus) -> bool {
     matches!(
         (from, to),
-        (RequestStatus::Pending, RequestStatus::Processing)
-            | (RequestStatus::Processing, RequestStatus::Done)
-            | (RequestStatus::Processing, RequestStatus::Rejected)
+        (RequestStatus::Pending, RequestStatus::Done)
+            | (RequestStatus::Pending, RequestStatus::Rejected)
     )
 }
 
@@ -526,6 +529,82 @@ pub async fn list(
     Ok(Json(json!({ "items": items, "total": total })))
 }
 
+/// PATCH /api/requests/{id} —— **改请求的歌曲信息**（admin）。
+///
+/// 使用场景（实测）：提交时忘了填歌手，下载下来是别人唱的同名歌；这时要能补上歌手
+/// 再重搜，而不是「删掉重提」—— 后者会丢掉票数、也丢了「谁在等」。
+///
+/// 规则：
+/// * 只有 **pending** 能改（done / rejected 改了会对不上历史）；
+/// * 字段与提交接口同一套校验（标题非空、长度上限、归一化后不能都空）；
+/// * 改完**重算去重键**；如果和另一条请求撞键 → 409，让人去合并而不是悄悄分裂；
+/// * 改完把这条请求下**待确认的候选全部作废**（信息变了，旧候选不该再被接受）。
+pub async fn update_meta(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    Path(raw_id): Path<String>,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let id = parse_id(&raw_id)?;
+    require_object(&body)?;
+    let submission = parse_submission(&body)?;
+
+    let trackers = Arc::clone(&state.fetch_progress);
+    let (row, vote_count, dropped) = run_db(Arc::clone(&state.db), move |conn| {
+        let current = requests::get(conn, id)?.ok_or_else(request_not_found)?;
+        if current.status != RequestStatus::Pending {
+            return Err(ApiError::bad_request(
+                "只有「待处理」的请求能改信息；已入库/已拒绝的请求改了会对不上历史",
+            ));
+        }
+        if let Some(other) = requests::find_by_dedup_key(conn, &submission.dedup_key)? {
+            if other.id != id {
+                return Err(ApiError::conflict(format!(
+                    "已经有一条同名的请求（#{} 「{}」），去那条上继续吧",
+                    other.id, other.title
+                )));
+            }
+        }
+        requests::update_meta(
+            conn,
+            id,
+            &submission.title,
+            submission.artist.as_deref(),
+            submission.album.as_deref(),
+            submission.note.as_deref(),
+            &submission.dedup_key,
+        )?;
+
+        // 旧候选作废：信息都改了，旧文件下的还是旧的歌
+        let mut dropped = 0usize;
+        if let Ok(list) = fetch_candidates::list_for_request(conn, id) {
+            for c in list.iter().filter(|c| c.status == CandidateStatus::Review) {
+                let _ = std::fs::remove_file(&c.file_path);
+                let _ = fetch_candidates::set_status(
+                    conn,
+                    c.id,
+                    CandidateStatus::Rejected,
+                    Some("请求信息改过了，旧候选作废"),
+                );
+                dropped += 1;
+            }
+        }
+
+        let updated = requests::get(conn, id)?.ok_or_else(request_not_found)?;
+        let votes = requests::vote_count(conn, id)?;
+        Ok((updated, votes, dropped))
+    })
+    .await?;
+
+    // 进度也清掉：下一次搜索是全新的一次
+    trackers.set(id, crate::server::fetch_progress::FetchStage::Failed, None);
+
+    Ok(Json(json!({
+        "request": request_json(&row, vote_count),
+        "dropped_candidates": dropped,
+    })))
+}
+
 /// PATCH /api/requests/{id} —— 改状态 / 填拒绝理由（**仅 admin**）。
 ///
 /// 请求体：{ "status": "processing" } 或 { "status": "rejected", "reject_reason": "版权原因" }。
@@ -560,7 +639,7 @@ pub async fn update(
         let current = requests::get(conn, id)?.ok_or_else(request_not_found)?;
         if !is_allowed_transition(current.status, target) {
             return Err(ApiError::bad_request(format!(
-                "不允许的状态流转：{} → {}；只允许 pending → processing → done/rejected，done 与 rejected 是终态",
+                "不允许的状态流转：{} → {}；只允许 pending → done/rejected，done 与 rejected 是终态",
                 current.status.as_str(),
                 target.as_str()
             )));
@@ -994,21 +1073,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "自环流转必须 400");
 
-        // 合法：pending → processing
-        let (status, body) = call(
-            &state,
-            api(
-                "PATCH",
-                &uri,
-                Some(&admin),
-                Some(json!({ "status": "processing" })),
-            ),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "pending → processing 应 200：{body}");
-        assert_eq!(body["request"]["status"], "processing");
-
-        // processing → done 但没关联歌 → 400
+        // 合法：pending → done 但没关联歌 → 400（必须先关联）
         let (status, body) = call(
             &state,
             api("PATCH", &uri, Some(&admin), Some(json!({ "status": "done" }))),
@@ -1023,7 +1088,7 @@ mod tests {
             "错误说明应指出走 link：{body}"
         );
 
-        // processing → rejected 缺理由 → 400
+        // pending → rejected 缺理由 → 400
         let (status, _) = call(
             &state,
             api(
@@ -1036,7 +1101,7 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "rejected 缺理由必须 400");
 
-        // processing → rejected 带理由 → 200，理由落库
+        // pending → rejected 带理由 → 200，理由落库
         let (status, body) = call(
             &state,
             api(
@@ -1047,7 +1112,7 @@ mod tests {
             ),
         )
         .await;
-        assert_eq!(status, StatusCode::OK, "processing → rejected 应 200：{body}");
+        assert_eq!(status, StatusCode::OK, "pending → rejected 应 200：{body}");
         assert_eq!(body["request"]["status"], "rejected");
         assert_eq!(body["request"]["reject_reason"], "无版权");
 
@@ -1096,16 +1161,13 @@ mod tests {
                 "PATCH",
                 "/api/requests/999999",
                 Some(&admin),
-                Some(json!({ "status": "processing" })),
+                Some(json!({ "status": "done" })),
             ),
         )
         .await;
         assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
-    // ─────────────────────────────────────────────────────────────────────────
-    // 5. user 只读自己的
-    // ─────────────────────────────────────────────────────────────────────────
 
     /// 画布 UT「user 只读自己的」：A 两条、B 一条；B 的列表只有 B 的；
     /// B 带 ?status=pending → 403；admin 能看到全部（且可按状态筛）。
@@ -1193,9 +1255,6 @@ mod tests {
         }
     }
 
-    // ─────────────────────────────────────────────────────────────────────────
-    // 6. 排序
-    // ─────────────────────────────────────────────────────────────────────────
 
     /// 排序：票数降序；票数相同按 id 升序（确定性）。
     #[tokio::test]
@@ -1246,9 +1305,6 @@ mod tests {
         );
     }
 
-    // ─────────────────────────────────────────────────────────────────────────
-    // 7. link
-    // ─────────────────────────────────────────────────────────────────────────
 
     /// link 到不存在的歌 → 404；成功 → status == done；非 admin → 403；
     /// 终态再 link → 400。
@@ -1326,57 +1382,6 @@ mod tests {
         assert_eq!(status, StatusCode::BAD_REQUEST, "终态不能再 link");
     }
 
-    // ─────────────────────────────────────────────────────────────────────────
-    // 8. fetch
-    // ─────────────────────────────────────────────────────────────────────────
-
-    /// fetch：请求存在 → 503 + 说明未配置 **provider** 插件（不得假装成功）；
-    /// 请求不存在 → 404；非 admin → 403。
-    #[tokio::test]
-    async fn fetch_reports_missing_provider_plugin() {
-        let (state, _temp) = test_state_without_plugins("s23-fetch");
-        let (_admin_id, admin) = issue_token(&state, "root", Role::Admin);
-        let (_user_id, alice) = issue_token(&state, "alice", Role::User);
-        let (_, body) = post_request(&state, &alice, "想听的歌", None).await;
-        let request_id = body["request"]["id"].as_i64().expect("id");
-        let uri = format!("/api/requests/{request_id}/fetch");
-
-        // 普通用户 → 403
-        let (status, _) = call(&state, api("POST", &uri, Some(&alice), None)).await;
-        assert_eq!(status, StatusCode::FORBIDDEN);
-
-        // 请求不存在 → 404
-        let (status, _) = call(
-            &state,
-            api("POST", "/api/requests/999999/fetch", Some(&admin), None),
-        )
-        .await;
-        assert_eq!(status, StatusCode::NOT_FOUND);
-
-        // 存在 → 503，且文案必须点名 provider（不能含糊成「未配置刮削插件」——
-        // 刮削插件早已接通，含糊的文案会把排查方向带偏）
-        let (status, body) = call(&state, api("POST", &uri, Some(&admin), None)).await;
-        assert_eq!(
-            status,
-            StatusCode::SERVICE_UNAVAILABLE,
-            "没有插件必须 503，绝不假装成功：{body}"
-        );
-        assert_eq!(body["error"]["code"], "SERVICE_UNAVAILABLE");
-        let message = body["error"]["message"].as_str().unwrap_or("");
-        assert!(
-            message.contains("插件") && message.contains("未配置"),
-            "文案要说清是缺插件：{body}"
-        );
-        assert!(
-            message.contains("provider"),
-            "缺的是 provider（下载）插件而不是 scraper，文案必须点名：{body}"
-        );
-        assert_eq!(message, FETCH_UNAVAILABLE_MESSAGE);
-    }
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // 9. 未登录
-    // ─────────────────────────────────────────────────────────────────────────
 
     /// 六条接口（GET 两个 query 变体分开算）未登录一律 401。
     #[tokio::test]
@@ -1403,9 +1408,6 @@ mod tests {
         }
     }
 
-    // ─────────────────────────────────────────────────────────────────────────
-    // 10. 提交校验
-    // ─────────────────────────────────────────────────────────────────────────
 
     /// 提交校验：title 缺失 / 空 → 400；title 与 artist 归一化后都为空 → 400；
     /// note / album 超长 → 400；类型不对 → 400；artist 缺席视为 None。

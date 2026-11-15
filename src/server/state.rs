@@ -116,6 +116,9 @@ pub struct AppState {
     pub self_write: Arc<SelfWriteRegistry>,
     /// 定时刷新（自动扫描）的设置与账本。线程由 `serve` 启动，见 [`crate::server::auto_scan`]。
     pub auto_scan: Arc<AutoScan>,
+    /// 「搜索下载」的实时进度（内存表，按请求 id）。进程重启就忘 —— 它描述的是
+    /// 「此刻在干什么」，不是历史。见 [`crate::server::fetch_progress`]。
+    pub fetch_progress: Arc<crate::server::fetch_progress::FetchTracker>,
     /// 库根是否已由**数据库**接管（true = DB 权威，配置那层只剩"首次种子"的历史意义）。
     ///
     /// 启动时按 [`library_roots::effective`] 的结果定；此后每次 [`AppState::set_roots`]
@@ -173,6 +176,7 @@ impl AppState {
             plugins: Arc::new(Mutex::new(registry)),
             self_write,
             auto_scan,
+            fetch_progress: Arc::new(crate::server::fetch_progress::FetchTracker::new()),
             roots_from_db: Arc::new(AtomicBool::new(roots_source == RootsSource::Database)),
         }
     }

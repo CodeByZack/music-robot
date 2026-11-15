@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { SubmitRequestResult } from '@music-robot/core';
 import { Dialog } from '@/components/dialog.tsx';
+import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf } from '@/lib/session.tsx';
 
@@ -36,7 +37,7 @@ export function RequestSongDialog({
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [result, setResult] = useState<SubmitRequestResult | null>(null);
+  const toast = useToast();
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -52,8 +53,16 @@ export function RequestSongDialog({
         ...(album.trim() ? { album: album.trim() } : {}),
         ...(note.trim() ? { note: note.trim() } : {}),
       });
-      setResult(r);
+      // 三种结果用三句话区分：新建 / 合并加票 / 你已经投过 —— 合并而不告诉你才是最糟的。
+      toast(
+        r.created
+          ? '已提交点歌请求'
+          : r.voted
+            ? '库里已有这条请求，给你记了一票'
+            : '你已经请求过这首了',
+      );
       onDone?.(r);
+      onClose();
     } catch (e2) {
       setErr(messageOf(e2));
     } finally {
@@ -63,50 +72,7 @@ export function RequestSongDialog({
 
   return (
     <Dialog title="请求这首歌" onClose={onClose}>
-      {result ? (
-        /* 结果分三种，别合并成一句「提交成功」——
-           «合并到已有» 与 «你已投过票» 是完全不同的两件事，用户要能分清。
-           另外**不自动关闭**：用户可能想看看这条请求现在什么状态。 */
-        <div className="p-4">
-          <p className="text-nav text-ink-2">
-            {result.created
-              ? '已提交点歌请求。'
-              : result.voted
-                ? '库里已经有这条请求了，也给你记了一票。'
-                : '你之前已经请求过这首了（不会重复计票）。'}
-          </p>
-          <p className="mt-1.5 text-cap text-ink-4">
-            「{result.request.title}」
-            {result.request.artist ? ` · ${result.request.artist}` : ''} · 现在有{' '}
-            <b className="font-medium text-ink-3">{result.request.vote_count}</b> 人想要
-          </p>
-          <div className="mt-4 flex gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-9 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110"
-            >
-              知道了
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                // 再提一首：清空表单（标题也清掉 —— 用户多半是换一首歌，
-                // 留着上一首的标题反而要删一遍）
-                setResult(null);
-                setTitle('');
-                setArtist('');
-                setAlbum('');
-                setNote('');
-              }}
-              className="h-9 rounded-full px-4 text-nav text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
-            >
-              再提一首
-            </button>
-          </div>
-        </div>
-      ) : (
-        <form onSubmit={submit} className="p-4">
+      <form onSubmit={submit} className="p-4">
           <div className="flex flex-col gap-2">
             <input
               value={title}
@@ -155,7 +121,6 @@ export function RequestSongDialog({
             </button>
           </div>
         </form>
-      )}
     </Dialog>
   );
 }

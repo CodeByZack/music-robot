@@ -194,6 +194,18 @@ ALTER TABLE songs DROP COLUMN scrape_error;
 /// 一条请求可以有多条候选（多次尝试、多个源、不同版本）；每条候选对应 staging 目录里
 /// 一个**已经刮好的文件**。人确认（approve）之前，曲库和 songs 表一个字节都不动 ——
 /// 拒绝就是把文件删掉、行标 rejected。
+/// 第 12 版迁移：**去掉「处理中」这一档**（2026-11-14）。
+///
+/// 请求只需要回答两个问题：还没解决（pending）、怎么解决的（done / rejected）。
+/// 「正在处理」由**下载候选**（fetch_candidates.status = review）承载 —— 请求上再挂
+/// 一个 processing 只会让状态和事实脱节（点「搜索下载」时它其实还是 pending）。
+///
+/// 表上的 CHECK 约束仍写着 processing，那是历史包袱；应用层不再写这个值，读取时也
+/// 按 pending 处理（见 models::RequestStatus::parse）。
+const MIGRATION_12_DROP_REQUEST_PROCESSING: &str = r#"
+UPDATE song_requests SET status = 'pending' WHERE status = 'processing';
+"#;
+
 const MIGRATION_11_FETCH_CANDIDATES: &str = r#"
 CREATE TABLE fetch_candidates (
     id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -282,6 +294,11 @@ pub const MIGRATIONS: &[Migration] = &[
         version: 11,
         name: "fetch_candidates",
         sql: MIGRATION_11_FETCH_CANDIDATES,
+    },
+    Migration {
+        version: 12,
+        name: "drop_request_processing",
+        sql: MIGRATION_12_DROP_REQUEST_PROCESSING,
     },
 ];
 

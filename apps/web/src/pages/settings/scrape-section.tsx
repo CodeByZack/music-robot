@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Job } from '@music-robot/core';
+import type { Job, ScrapeStatus, Song } from '@music-robot/core';
 import { Progress, useJobPoll } from '@/components/job-progress.tsx';
 import { Panel, PanelButton, PanelRow as Row, PanelAlert } from '@/components/panel.tsx';
 import { useToast } from '@/components/toast.tsx';
@@ -9,6 +9,7 @@ import { ScrapeBatches } from './scrape-batches.tsx';
 import { setWriteFiles as setWriteFilesPref, useWriteFiles } from '@/lib/scrape-prefs.ts';
 import { messageOf } from '@/lib/session.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
+import { LoadMore, usePagedList } from '@/lib/use-paged.tsx';
 
 /**
  * 设置 → 刮削（**仅 admin**）：把插件的抓取结果落到哪一档。
@@ -35,6 +36,8 @@ export function ScrapeSection() {
   // 只是前端从没读过它 —— 于是「扫描入库了 75 首」和「该刮削了」之间没有任何提示。
   // 2026-10-27：用户问到「扫描后会自动刮削吗」，才发现这个数字根本没露出来。
   const [tick, setTick] = useState(0);
+  /** 点开哪个状态的歌曲列表（null = 收起）。 */
+  const [listStatus, setListStatus] = useState<'pending' | 'done' | 'failed' | null>(null);
   const { data: stats } = useAsync(() => api.library.stats(), [tick]);
   const { data: auto } = useAsync(() => api.jobs.autoScan(), [tick]);
   const [afterScan, setAfterScan] = useState<boolean | null>(null);
@@ -177,14 +180,32 @@ export function ScrapeSection() {
 
         {/* 计数在左、两个「重来一遍」的次操作在右。主操作已经上到卡头了 ——
             一屏里只留一颗实心按钮，和「音乐库」那节同一个规矩。 */}
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3 py-3">
-          <span className="min-w-0 flex-1 text-note text-ink-3">
-            {pending === null
-              ? '读取中…'
-              : pending === 0
-                ? `没有待刮削的歌（已刮 ${done} · 失败 ${failed}）`
-                : `待刮削 ${pending} 首 · 已刮 ${done} · 失败 ${failed}`}
-          </span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-3 py-3">
+          {/* 三个计数做成可点的筛选：数字之外还得能看见**是哪些歌**，
+              否则「待刮削 1 首」这种就等于什么都没说。 */}
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+            {pending === null ? (
+              <span className="text-note text-ink-3">读取中…</span>
+            ) : (
+              <>
+                <CountChip
+                  label={`待刮削 ${pending}`}
+                  active={listStatus === 'pending'}
+                  onClick={() => setListStatus(listStatus === 'pending' ? null : 'pending')}
+                />
+                <CountChip
+                  label={`已刮 ${done}`}
+                  active={listStatus === 'done'}
+                  onClick={() => setListStatus(listStatus === 'done' ? null : 'done')}
+                />
+                <CountChip
+                  label={`失败 ${failed}`}
+                  active={listStatus === 'failed'}
+                  onClick={() => setListStatus(listStatus === 'failed' ? null : 'failed')}
+                />
+              </>
+            )}
+          </div>
           <div className="flex flex-wrap justify-end gap-2">
             <PanelButton
               onClick={() => start('all')}
@@ -204,9 +225,166 @@ export function ScrapeSection() {
         </div>
 
         {scrapeJob && <Progress job={scrapeJob} />}
+
+        {listStatus && (
+          <ScrapeSongList
+            status={listStatus}
+            onClose={() => setListStatus(null)}
+            onChanged={() => {
+              setListStatus(null);
+              setTick((t) => t + 1);
+            }}
+          />
+        )}
       </Panel>
 
       <ScrapeBatches refreshKey={tick} runningId={scrapeJob?.batch_id ?? null} />
     </>
+  );
+}
+
+/** 一颗可点的计数（点开 = 看这些歌）。 */
+function CountChip({
+  label,
+  active,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={[
+        'rounded-full border px-3 py-1.5 text-cap transition-colors',
+        active
+          ? 'border-line bg-surface text-ink'
+          : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
+      ].join(' ')}
+    >
+      {label}
+    </button>
+  );
+}
+
+/**
+ * 某个刮削状态下的歌曲列表。
+ *
+ * 为什么要有：卡片上只有「待刮削 1 首」这种数字，用户根本不知道是哪首 ——
+ * 也就没法判断「是不是我自己传的那首被漏了」。这里按状态列出歌名/歌手/专辑，
+ * 滚到底自动加载更多（和音乐库同一个 usePagedList）。
+ */
+function ScrapeSongList({
+  status,
+  onClose,
+  onChanged,
+}: {
+  status: ScrapeStatus;
+  onClose: () => void;
+  /** 改完状态后让外面刷新计数（列表自己会 reload）。 */
+  onChanged: () => void;
+}) {
+  // 手动改状态：一次只处理一行，避免连点把状态来回改
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const toast = useToast();
+
+  async function mark(id: number, next: ScrapeStatus) {
+    setBusyId(id);
+    try {
+      await api.library.setScrapeStatus(id, next);
+      toast(next === 'done' ? '已标为已刮削' : '已放回待刮削');
+      onChanged();
+    } catch (e) {
+      toast(messageOf(e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  const { items, total, loading, loadingMore, hasMore, error, loadMore } = usePagedList<Song>(
+    (p) => api.library.list({ page: p, page_size: 50, scrape_status: status }),
+    [status],
+  );
+
+  return (
+    <div className="border-t border-line-weak pt-3">
+      <div className="mb-2 flex items-center gap-3">
+        <span className="text-note text-ink-3">
+          {status === 'pending' ? '待刮削' : status === 'done' ? '已刮削' : '刮削失败'} ·{' '}
+          {total} 首
+        </span>
+        <span className="flex-1" />
+        <PanelButton onClick={onClose}>收起</PanelButton>
+      </div>
+      {error && <PanelAlert>{error}</PanelAlert>}
+      {items.length === 0 && !loading ? (
+        <p className="py-3 text-note text-ink-4">这个状态下没有歌。</p>
+      ) : (
+        <div>
+          {items.map((s) => (
+            <div
+              key={s.id}
+              className="flex items-center gap-3 border-b border-line-weak py-2 text-note last:border-b-0 hover:bg-surface-hover"
+            >
+              <a href={'/songs/' + s.id + '/edit'} className="min-w-0 flex-1 truncate text-ink hover:underline">
+                {s.title}
+              </a>
+              <span className="w-[160px] shrink-0 truncate text-ink-4">{s.artists}</span>
+              <span className="w-[140px] shrink-0 truncate text-ink-4">{s.album ?? '—'}</span>
+              <span className="w-[56px] shrink-0 text-right text-cap text-ink-4">
+                {s.format ?? '—'}
+              </span>
+              <span className="w-[132px] shrink-0 text-right">
+                {/* 「这首不用刮」—— 有些歌本来就刮不到，永远挂在待刮削里只会让数字失真 */}
+                {status === 'done' ? (
+                  <RowAction
+                    label="放回待刮削"
+                    onClick={() => mark(s.id, 'pending')}
+                    busy={busyId === s.id}
+                  />
+                ) : (
+                  <RowAction
+                    label="标为已刮削"
+                    onClick={() => mark(s.id, 'done')}
+                    busy={busyId === s.id}
+                  />
+                )}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+      <LoadMore
+        hasMore={hasMore}
+        loading={loadingMore}
+        remaining={total - items.length}
+        onLoad={loadMore}
+      />
+    </div>
+  );
+}
+
+/** 列表里那颗小操作按钮（「标为已刮削」/「放回待刮削」）。 */
+function RowAction({
+  label,
+  onClick,
+  busy,
+}: {
+  label: string;
+  onClick: () => void;
+  busy: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={busy}
+      className="rounded-full border border-line px-2.5 py-1 text-cap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
+    >
+      {busy ? '处理中…' : label}
+    </button>
   );
 }

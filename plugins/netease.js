@@ -233,7 +233,13 @@ function titleMatches(candidateTitle, localTitle) {
   const a = normalizeTitle(candidateTitle);
   const b = normalizeTitle(localTitle);
   if (!a || !b) return false;
-  return a === b || a.includes(b) || b.includes(a);
+  if (a === b) return true;
+  // 包含关系只在**长度接近**时才算命中。
+  // 反例（实测）：候选名「周杰伦《七里香》流行Pop」归一化后是「周杰伦七里香流行pop」，
+  // 本地「七里香」被它包含 —— 但那是某个 beat 包的标题，不是这首歌。
+  const short = a.length <= b.length ? a : b;
+  const long = a.length <= b.length ? b : a;
+  return long.includes(short) && long.length - short.length <= 4;
 }
 
 /**
@@ -251,6 +257,25 @@ function artistInTitle(candidateTitle, localArtist) {
   const b = normalizeTitle(localArtist);
   if (!a || !b || b.length < 2) return false;
   return a.includes(b);
+}
+
+/**
+ * 歌名里出现这些词，基本可以判定**不是原曲**（伴奏 / 纯音乐 / 翻唱 / 剪辑）。
+ *
+ * 实测：搜「七里香 / 周杰伦」，网易云第一条是某个 beat 包的「七里香（伴奏）」，
+ * 歌名里塞了原唱名（所以 artistInTitle 会把它判成「歌手吻合」），artists 字段却是
+ * 做伴奏的人 —— 结果专辑/年份全写成别人的。这类候选**一票否决**。
+ */
+const JUNK_WORDS = [
+  '伴奏', '纯音乐', '翻唱', 'cover', 'remix', 'dj', 'beat', 'beatmaker', '钢琴',
+  '吉他', 'instrumental', 'karaoke', '消音', '片段', '剪辑', '合集', '串烧',
+  '教程', '教学', 'reaction', '升调', '降调', '慢速', '加速', '扩列',
+  '治愈', '睡前', '纯享受', '无损', '母带', '重制',
+];
+
+function looksJunk(candidateTitle) {
+  const t = String(candidateTitle || '').toLowerCase();
+  return JUNK_WORDS.some((w) => t.includes(w));
 }
 
 /** 时长差（毫秒）。任一未知返回 null。 */
@@ -301,11 +326,16 @@ function rankCandidates(songs, artist, localTitle, localDurationMs) {
     .map((s, i) => {
       const candArtist = (s.artists || []).map((a) => a && a.name).filter(Boolean).join(' / ');
       const byField = artistClass(candArtist, artist);
-      // artists 字段没对上时，再看歌名里有没有歌手（见 artistInTitle 的注释）
-      const hit = byField === 2 || artistInTitle(s.name, artist) ? 2 : byField;
+      // artists 字段**明确指向别人**（byField = 0）时，不再拿「歌名里出现歌手」来翻案：
+      // 实测「七里香」就被这么判成命中，实际是 BFH beats 的伴奏包（歌名写成
+      // 「周杰伦《七里香》流行Pop」）。只有 artists 缺失 / 无法比较（byField = 1）
+      // 才允许用歌名里的歌手兜底。
+      const hit =
+        byField === 2 || (byField === 1 && artistInTitle(s.name, artist)) ? 2 : byField;
       const gap = durationGap(Number(s.duration), Number(localDurationMs));
-      // **硬闸门**：歌名不像同一首就 0 分，歌手再对也不采纳。
-      const conf = titleMatches(s.name, localTitle) ? confidenceOf(hit, gap) : 0;
+      // **两道硬闸门**：歌名不像同一首、或者明显是伴奏/翻唱 → 0 分，歌手再对也不采纳。
+      const conf =
+        !looksJunk(s.name) && titleMatches(s.name, localTitle) ? confidenceOf(hit, gap) : 0;
       return { s, i, hit, gap, conf, byField };
     })
     // 歌名不匹配的候选（conf=0）必须先剔掉：它们没资格参与竞争，
@@ -404,8 +434,13 @@ async function scrape(req) {
   }
 
   // 详情：专辑名 + 发行年份 + 封面。失败不致命。
+  //
+  // ⚠️ 只有 artists 字段**自己**吻合（byField === 2）才写专辑/年份/封面。
+  //    靠「歌手出现在歌名里」勉强对上的，多半是用户重传 / 伴奏包，
+  //    album 和 year 是那个上传者的东西 —— 写进去就是脏数据（实测：
+  //    「七里香」被写成专辑《自由之光》2026）。
   let coverRef = null;
-  try {
+  if (best.byField === 2) try {
     await sleep(200);
     const detail = await fetchDetail(picked.id);
     if (detail && detail.album) {

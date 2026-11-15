@@ -114,6 +114,28 @@ pub fn attach_song(conn: &Connection, id: i64, song_id: i64) -> RepoResult<usize
     Ok(changed)
 }
 
+/// 改请求的歌曲信息（歌名 / 歌手 / 专辑 / 备注），同时重算去重键。
+///
+/// 只在 pending 时允许（路由层把关）：已经入库或已拒绝的请求改名字没有意义，
+/// 反而会让「这条请求是怎么解决的」变得对不上。
+pub fn update_meta(
+    conn: &Connection,
+    id: i64,
+    title: &str,
+    artist: Option<&str>,
+    album: Option<&str>,
+    note: Option<&str>,
+    dedup_key: &str,
+) -> RepoResult<usize> {
+    let changed = conn.execute(
+        "UPDATE song_requests
+            SET title = ?2, artist = ?3, album = ?4, note = ?5, dedup_key = ?6, updated_at = ?7
+          WHERE id = ?1",
+        params![id, title, artist, album, note, dedup_key, crate::db::now_unix_ms()],
+    )?;
+    Ok(changed)
+}
+
 /// 列出请求，最新的在前。
 pub fn list(conn: &Connection, limit: i64, offset: i64) -> RepoResult<Vec<SongRequest>> {
     query_requests(
@@ -291,15 +313,7 @@ mod tests {
             .expect("应能查到");
         assert_eq!(by_key.id, id);
 
-        // 状态流转：pending -> processing -> done（并关联歌曲）
-        assert_eq!(
-            update_status(&conn, id, RequestStatus::Processing, None).expect("转处理中"),
-            1
-        );
-        assert_eq!(
-            get(&conn, id).expect("查").expect("在").status,
-            RequestStatus::Processing
-        );
+        // 状态流转：pending -> done（并关联歌曲）。2026-11-14 起没有「处理中」这一档。
         assert_eq!(attach_song(&conn, id, song_id).expect("关联歌曲"), 1);
         assert_eq!(
             update_status(&conn, id, RequestStatus::Done, None).expect("转完成"),
