@@ -4,18 +4,13 @@ import Cover from '@/components/cover.tsx';
 import { EmptyState } from '@/components/empty-state.tsx';
 import { FormatBadge } from '@/components/format-badge.tsx';
 import { api } from '@/lib/client.ts';
+import { mmss } from '@/lib/format.ts';
+export { mmss };
 import { usePlayer } from '@/lib/player.tsx';
 import { MenuButton, type MenuItem } from '@/components/menu.tsx';
 import { useToast } from '@/components/toast.tsx';
 import { ReportDialog } from '@/components/report-dialog.tsx';
 import { useSession } from '@/lib/session.tsx';
-
-/** 毫秒 → `3:58`。 */
-export function mmss(ms: number | null | undefined): string {
-  if (!ms || ms <= 0) return '—';
-  const total = Math.round(ms / 1000);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
 
 /**
  * 「脏标签」徽标 —— **判断在后端**（`song_json` 里的 `ad_tags`），前端只负责画。

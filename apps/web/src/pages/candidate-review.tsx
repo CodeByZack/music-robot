@@ -4,6 +4,7 @@ import type { CandidateTags } from '@music-robot/core';
 import { Panel } from '@/components/panel.tsx';
 import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
+import { mmss } from '@/lib/format.ts';
 import { messageOf } from '@/lib/session.tsx';
 import { ErrorNote, LoadingNote, useAsync } from '@/lib/use-async.tsx';
 import { useOverlayClose } from '@/lib/use-overlay-close.ts';
@@ -299,9 +300,4 @@ function Field({
       />
     </>
   );
-}
-
-function mmss(ms: number): string {
-  const total = Math.round(ms / 1000);
-  return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
 }

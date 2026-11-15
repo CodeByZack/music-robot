@@ -702,55 +702,6 @@ impl ScrapeService {
     /// 用户点「刮削」就是想比较「各个源怎么说」，早停就把后面插件的结果静默藏了。
     /// 代价是慢（每个插件都是一次子进程 + 网络请求），所以这个接口只服务于
     /// 用户主动触发的低频动作，**不能**被列表页批量调用。
-    /// 按**外部线索**问所有插件，不读库、不写库。
-    ///
-    /// 用途：下载候选文件还没有 song 行（也没入库），但刮削预览必须能问「这首歌应该是什么」。
-    /// 线索来自请求里的歌名/歌手/专辑 + 下载文件的时长 —— 比按文件标签反推可靠
-    /// （yt-dlp 下来的文件本来就是空标签）。
-    pub fn query_ref(&self, sref: &SongRef) -> Result<ScrapeQuery, ScrapeError> {
-        let mut plugins: Vec<PluginAttempt> = Vec::with_capacity(self.plugins.len());
-        for slot in &self.plugins {
-            let now = self.clock.now();
-            let cooldown_until = *lock(&slot.cooldown_until);
-            if let Some(until) = cooldown_until {
-                if now < until {
-                    plugins.push(PluginAttempt {
-                        plugin: slot.name.clone(),
-                        candidates: Vec::new(),
-                        note: "限流冷却中，本次跳过".to_string(),
-                    });
-                    continue;
-                }
-                *lock(&slot.cooldown_until) = None;
-            }
-            plugins.push(match self.try_plugin_ref(slot, sref, "fetch", 0.0) {
-                AttemptOutcome::Hit(hits) => {
-                    self.note_success(slot);
-                    let best = hits.first().map(|h| h.confidence).unwrap_or(0.0);
-                    PluginAttempt {
-                        plugin: slot.name.clone(),
-                        note: format!("{} 条候选 · 最高 {:.0}%", hits.len(), best * 100.0),
-                        candidates: hits.into_iter().map(proposal_of).collect(),
-                    }
-                }
-                AttemptOutcome::Miss(reason) => PluginAttempt {
-                    plugin: slot.name.clone(),
-                    candidates: Vec::new(),
-                    note: reason,
-                },
-            });
-        }
-        Ok(ScrapeQuery { plugins })
-    }
-
-    /// 按线索取**第一条**命中（下载候选的刮削用）。
-    ///
-    /// 和 query_ref 的差别：那个要「每个源都问一遍、把候选都摊开给人挑」；
-    /// 这里只要一条能写进候选文件的结果，命中即停 —— 下载本来就是单条候选的流程。
-    pub fn best_hit(&self, sref: &SongRef) -> Option<ScrapedHit> {
-        self.best_hit_where(sref, &|_| true)
-    }
-
     /// 按线索取第一条**被人认可**的命中（`ok` 返回 false 的候选直接跳过）。
     ///
     /// 为什么要过滤：各源的匹配质量差得离谱。实测 netease 对「七里香 / 周杰伦」回的是

@@ -267,6 +267,8 @@ pub fn build_router(state: AppState) -> AppRouter {
             "/api/requests/{id}/fetch-progress",
             get(fetch::fetch_progress),
         )
+        // 批量进度：前端每 1.5 秒只发这一条，不再「每首歌两个请求」
+        .route("/api/requests/progress", get(fetch::progress_batch))
         // 自动获取的总开关（默认关）
         .route(
             "/api/requests/auto-fetch",

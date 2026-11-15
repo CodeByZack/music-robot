@@ -12,7 +12,7 @@
 | | |
 |---|---|
 | 项目 | 自托管音乐服务器。Rust 后端（axum + rusqlite，标签读写**全自研**）+ Web 前端（Vite + React） |
-| 后端 | **已完成**，**692 个用例全绿**（`cargo test`，4 ignored），接口 47 条路径 |
+| 后端 | **已完成**，**703 个用例全绿**（`cargo test`，4 ignored），接口 50+ 条路径 |
 | 前端 | **主体已跑通**：15 条路由、15 个页面，真数据真播放。差收尾（见 §3） |
 | 你大概率要做的 | **§3.5：调试「歌曲自动请求」+ 做 provider（下载）插件流程**（2026-11-06 用户指定）；其余看 §3 |
 | 不该做的 | 别重写标签引擎，别「顺手修好」§5.2 列出的那些**故意的**行为 |
@@ -224,7 +224,7 @@ bak 备份的就可以删了，不要留着。」
 * 规则：洗完为空就返回原文（清空字段是 `TagValue::Clear` 的语义，不能靠清洗顺手触发）。
 * 测试：`ad_text` 5 条单测 + `ad_words_are_cleaned_before_hitting_the_database`（端到端）。
 
-`cargo test` = **699 passed / 0 failed**；core 的 `text.test.ts` 6 条全绿。
+`cargo test` = **703 passed / 0 failed / 4 ignored**（2026-11-15 重测；迁移测试已随迁移机制删除）。
 
 ### 2026-11-06 深夜 · 前端不再做任何清洗/判断（用户定的规矩）
 
@@ -362,111 +362,86 @@ history / song_requests 一串 CASCADE —— 没有需求就别动。
 - **`apps/web` 一个测试都没有。** 画布 S25/S26 明写着要 UT（列表渲染 / 播放器状态机 /
   seek 触发 Range / 表单校验 / 轮询进度渲染），**一条没写**。
 - 已覆盖的部分：纯逻辑全在 `packages/core`（34 个 node:test），
-  接口层靠 `scripts/api_test.mjs`（263 项，**起真服务逐条打 HTTP**），
-  Rust 侧 655 项。
+  接口层靠 `scripts/api_test.mjs`（267 项，**起真服务逐条打 HTTP**），
+  Rust 侧 703 项。
 - 规矩见 §7.1：**没有变异验证过的「全绿」不算证据**。
 
 ---
 
-## 3.5 下一步（2026-11-06 用户指定）
+## 3.5 歌曲请求 / 下载插件（2026-11-15 重写，**这一节已是最新**）
 
-> 「下一步主要调试**歌曲自动请求**的功能，做**歌曲插件下载**的流程。」
+> 用户 2026-11-06 指定的方向：「调试**歌曲自动请求**，做**歌曲插件下载**的流程」。
+> 2026-11-07 → 11-15 全部落地；本节的旧版（写着「fetch 恒 503」「provider 未装载」）
+> 已经过期，按这一版为准。
 
-### 已实现（2026-11-07）
+### 一句话流程
 
-| 部件 | 位置 | 状态 |
+```
+提交请求 → 触发（手动「搜索下载」/ 自动模式）→ provider 插件搜+挑+下 → staging
+        → 刮削（按请求线索）→ 写进候选文件 → 停在待确认 →（人）接受 → 入库 + 关联 → done
+```
+
+**approve 之前曲库一个字节都不动**；拒绝 = 删 staging 文件、请求回 pending。
+
+### 已实现
+
+| 部件 | 位置 | 备注 |
 |---|---|---|
-| 迁移 v11 + 候选仓库 | `db/migrations.rs`、`db/repos/fetch_candidates.rs` | ✅ |
-| provider 插件装载 | `plugin/registry.rs`（`providers()` 单独一张表） | ✅ |
-| 自动获取服务 | `service/fetch.rs` | ✅ 下载→staging→刮削→写标签→review |
-| 端点 | `server/routes/fetch.rs`：fetch / candidates / audio(Range) / approve / reject | ✅ 后端 |
-| mock provider 插件 | `plugins/examples/mock-provider.js`（现场生成 2s 静音 WAV） | ✅ 单测用它跑通全链 |
-| yt-dlp provider 插件 | `plugins/yt-dlp.js`（`bilisearch1:` → mp3） | ✅ 真机跑通 |
-| 前端 review 界面 | `settings/requests-section.tsx` | ✅ 搜索下载 / 试听 / 接受 / 不要 |
-| 自动模式（默认关） | `server_settings` 键 `requests.auto_fetch`；`GET/PUT /api/requests/auto-fetch` | ✅ 提交即后台下载 |
+| 候选表 + 仓库 | `db/migrations.rs`（fetch_candidates）、`db/repos/fetch_candidates.rs` | 状态 review/approved/rejected/failed |
+| provider 装载 | `plugin/registry.rs`（`providers()` 单独一张表） | 与 scraper 两条线；日志分开报 |
+| 下载服务 | `service/fetch.rs` | 下载→staging→刮削→写标签→review |
+| 进度 | `server/fetch_progress.rs` + `GET /api/requests/{id}/fetch-progress` | 内存表，进程重启即忘 |
+| 端点 | `server/routes/fetch.rs` | fetch / candidates / audio(Range) / cover / tags(PATCH) / approve / reject |
+| 确认页 | `apps/web/src/pages/candidate-review.tsx`（`/candidates/:id`） | 封面 + 8 字段可改 + 歌词 + 试听 |
+| 请求编辑 | `PATCH /api/requests/{id}/meta` | 只在 pending；改完自动作废旧候选；撞键 409 |
+| 自动模式 | 设置键 `requests.auto_fetch`（默认关） | 提交即后台下载 |
+| provider 插件 | `plugins/yt-dlp.js` | Chrome UA + 412 重试、前 3 条补详情、片段剔除、支持 exclude_urls |
+| mock provider | `plugins/examples/mock-provider.js` | 离线生成 2s WAV，单测用它跑通全链 |
+| 下载源开关 | 「歌曲请求」页底部一行 | provider 列表**不在刮削页**（用户明确要求分开） |
 
-**真机实测**（2026-11-07 17:5x）：提交「七里香 / 周杰伦」→ 触发 fetch → 50s 后候选出现：
-`status=review, provider=yt-dlp, title=七里香, artist=周杰伦, duration=250440ms, format=mp3,`
-`size=7.7MB, score=0.94`；试听接口 `GET /api/candidates/1/audio` 返回 206 + audio/mpeg。
+### provider 协议（当前版本）
 
-⚠️ 两个必须知道的坑：
-1. **B 站会 412**（风控）。插件把 412 映射成 `RATE_LIMITED`；解法是给插件配 cookies：
-   `MR_YTDLP_COOKIES=/path/cookies.txt` 或 `MR_YTDLP_COOKIES_FROM_BROWSER=chrome`（实测后者可用）。
-2. **必须落成 mp3**：我们的标签引擎不认 m4a（MP4 容器），yt-dlp 下回来的 m4a 会
-   「读不出标签」导致入库失败。插件里已经加 `-x --audio-format mp3`（AAC→MP3 转一次）。
+文件头清单：`{ "name", "kind": "provider", "protocol": 1, "timeout_ms", "max_concurrency" }`。
 
-另外：这次实测下来的候选是 4:10 的版本（原曲约 4:59）——**正是需要人工确认的理由**。
+请求（stdin 一行）：`{ id, protocol, action: "download", song{title,artist,album,…},
+target_dir, prefer{format,bitrate}, options{timeout_ms, exclude_urls} }`。
 
+成功响应：`{ id, action: "download", ok: true, file_path(相对 target_dir), source_url?,
+format?, bitrate?, duration_ms? }`。
+失败：`{ ok: false, error: { code: NOT_FOUND|RATE_LIMITED|NETWORK|…, message } }`。
 
-**真机全链路（2026-11-07 晚，临时实例 :8099，真实 yt-dlp + 真实刮削插件）**：
+**插件必须自己「搜 → 挑一条 → 下载到 target_dir」**，服务端不做选择；返回绝对路径或
+`..` 会被拒绝。服务端负责其余全部（staging、刮削、标签、封面、歌词、入库、进度）。
 
-```
-① 提交请求：晴天 / 周杰伦
-② 触发 fetch：200
-③ 28s 后候选：{provider:yt-dlp, title:晴天, artist:周杰伦, album:叶惠美,
-              duration:270s, format:mp3, 246kbps, 7.9MB, score:0.975}
-④ 试听：206 audio/mpeg
-⑤ 接受：200 {added:1, song_id:1}；请求 done；
-⑥ 曲库：{title:晴天, artists:周杰伦, album:叶惠美, 270s, mp3}  ← 标签真的写进文件了
-```
+### 验证基线（2026-11-15）
 
-这一轮测试又修了三个真问题（都是不跑起来发现不了的）：
-1. **B 站按默认 UA 风控（412）** → 插件带 Chrome UA，并对 412 做一次 4s 重试；
-2. **`best_hit` 会挑到「只回 confidence、不回字段」的源** → 写标签等于白写，
-   入库后标题变成文件名（实测曲库出现 `req1 / 0-BV...`）。现在优先返回**有标题**的候选；
-3. `--cookies-from-browser` 在无头进程里会卡住（macOS 钥匙串弹窗没人点）→ 60s 超时。
-   自动场景用 `MR_YTDLP_COOKIES`（cookies.txt），别用浏览器提取。
+- `cargo test --lib`：**572 passed / 0 failed**（迁移测试随迁移机制一起删掉了）；
+- 五个插件 `--selftest` 全过；
+- 真机：`消愁` 下载 59s → 刮削 4s → 待确认；`人世间` 编辑补歌手后重搜拿到正确版本；
+- **e2e 未跑**（flow-03 / flow-04 的定位改过，还没在线验）。
 
-**收尾验证（2026-11-07 晚，临时库根 + 临时库的第二实例 :8099，不碰真实数据）**：
+### 已知缺口（按优先级，用户 2026-11-15 说「先把功能 UI 做完整」）
 
-```
-默认开关: {"enabled":false}   → 打开后 {"enabled":true}
-提交请求（不手动触发）→ 候选自动出现 {id:1, status:review, format:wav}
-approve → 200 {added:1, song_id:1}；请求 done song_id=1；曲库出现 1 首
-reject  → 200；请求保持 pending；staging 目录被清空
-```
+1. **provider 不能配置**：cookies / base_url / 代理只能环境变量（`MR_YTDLP_COOKIES`），
+   设置页没有入口 —— 这是下一个该做的（存 `server_settings`）；
+2. **没有「只搜候选」**：插件一次调用必须搜+挑+下，不能先返回多条让人挑；
+3. **插件内部进度不可见**：那 30~60 秒只显示「正在搜索并下载（yt-dlp）」；
+4. **年份/流派/音轨常空**：netease 无周杰伦版权（搜到的全是翻唱），QQ/酷狗不返回这些字段；
+   补年份要按「专辑 + 歌手」查专辑详情（用户 2026-11-11 说「后面再聊」）；
+5. 请求**不能删**（只有拒绝）；待刮削列表**没有批量**操作；
+6. 自动模式**失败不重试**（保持 pending，等人再点）；
+7. 普通用户看不到进度/状态变化（这些接口都是 admin）；
+8. `mv_provider` 未接（kind 能解析，注册表跳过）。
 
-⚠️ 又踩一个：**approve 必须用 canonicalize 之后的路径查歌**。扫描入库存的是规范路径，
-而 staging 在 `/tmp/...` 下时（macOS 的 `/tmp` → `/private/tmp`）直接拿 dest 查会
-「入库成功但找不回 song_id」。已修，并且找不到 song 时**明确报错**而不是回 200。
-前端（2026-11-07 晚）：请求行加了「搜索下载」→ 轮询候选 → 行内展开 review 卡（试听 / 来源 /
-码率 / 时长 / 匹配度 / 接受并入库 / 不要这条）；刷新页面会把已有的 review 候选捞回来
-（文件在 staging 里躺着，不能因为刷新就消失）。
+### 工程欠账（记着，不着急）
 
-⚠️ **试听接口必须挂在媒体子路由**（`require_auth_media`）：`<audio src>` 发的是裸 GET，
-带不了 Authorization 头。挂在 protected 里会一直 401（踩过）。
-
-### 现状（已经有的）
-
-| 部件 | 位置 | 状态 |
-|---|---|---|
-| 点歌请求 CRUD | `src/server/routes/requests.rs` · `apps/web/src/pages/settings/requests-section.tsx` | ✅ 提交 / 筛选 / 接受 / 拒绝 / 关联已有歌 |
-| `POST /api/requests/{id}/fetch` | `requests.rs:588` | ⚠️ **恒 503**（`FETCH_UNAVAILABLE_MESSAGE`），前端也故意没放这个按钮 |
-| 插件清单 kind | `src/plugin/manifest.rs:50` | `scraper` / `provider` / `mv_provider` 三种都已能解析 |
-| 插件注册表 | `src/plugin/registry.rs:184` | **只装载 `scraper`**，`provider` 被 skip 掉（日志里会说 skipped） |
-| 目录扫描入库 | `src/service/library.rs` | ✅ 扫到新文件会入库；这是下载完成后「接管」的落点 |
-
-### 要做的（按依赖顺序）
-
-1. **registry 装载 provider**：`PluginKind::Provider` 不再 skip，单独一张表（别和刮削的执行器混）。
-2. **provider 协议**：画布原文「入参 `{song:{title,artist,album}, target_dir}` → 出参 `{ok, file_path}`」。
-   需要在 `src/plugin/` 里补 request/response 的编解码 + 沙箱路径校验（只允许把文件写到 `target_dir` 内）。
-3. **fetch 的真实实现**：挑插件（按现有 `rankKey` 那套「歌手 / 时长」思路，别用 score）→ 下载到临时目录
-   → 校验是合法音频（`read_tags` 能读）→ 交给扫描入库 → 关联 `song_id` 并把请求置 `done`。
-   失败语义沿用画布：**保留 pending + 记录错误信息，可重试**（不是 500，也不是丢弃）。
-4. **前端**：`requests-section.tsx` 里把「自动获取」按钮放出来（现在故意没有），显示下载进度与失败原因。
-5. **配置**：下载目录（`target_dir`）要不要新增配置项？现在只有 `audio.cover_dir` / `transcode` 一类的派生目录，
-   下载区需要一个带「不会和曲库根重叠」校验的新目录（否则下完直接被扫描成重复文件）。
-
-### 调试时先确认的三件事
-
-1. 插件目录里有没有 `kind = provider` 的插件 —— **现在一个都没有**：`plugins/` 下 5 个（itunes / kugou /
-   musicbrainz / netease / 示例）全是 `scraper`。所以这条线得先写一个下载插件，或者用假插件（见
-   `plugins/examples/`）把链路跑通；
-2. `MR_PLUGINS_DIR` 指向哪（`scripts/e2e-backend.sh` 用的是 `plugins/examples/`）；
-3. 503 的文案到底是什么 —— 它现在精确区分「没有 provider 插件」与「刮削插件」，别照着旧文案查。
-
-参考：`HANDOFF.md` §6「两个已知缺口」的 ①，写清了这条接口的失败语义与为什么一直没做。
+- **e2e 没跑**：`flow-03-tags` / `flow-04-scrape` 改过按钮文案与结构，需重跑；
+- **api_test.mjs 未覆盖新端点**（仍是 267 项）：fetch / candidates / approve / reject /
+  fetch-progress / meta / songs/{id}/scrape-status 都没进脚本；
+- **数据库不再有迁移**（2026-11-15 用户要求）：`db/migrations.rs` 现在只有一份
+  `SCHEMA`（全部 IF NOT EXISTS），改结构就改它、删库重建。老库不会被改，
+  里面的 `scrape_error` 列与 `processing` CHECK 属于历史残留，不影响功能。
+- 分支长期未 push（`main` 领先 `origin/main` 数十个提交）。
 
 ---
 

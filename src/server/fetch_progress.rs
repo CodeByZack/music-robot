@@ -103,6 +103,32 @@ impl FetchTracker {
         FetchTracker::default()
     }
 
+    /// 尝试开一次新的尝试：已经在跑就返回 false（**检查和登记在同一把锁里**）。
+    ///
+    /// 单独用 is_running + begin 会漏并发：连点两下时两个请求都能通过检查。
+    pub fn claim(&self, request_id: i64) -> bool {
+        let now = now_unix_ms();
+        let mut map = match self.inner.write() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        if let Some(p) = map.get(&request_id) {
+            if !p.stage.is_done() {
+                return false;
+            }
+        }
+        map.insert(
+            request_id,
+            FetchProgress {
+                stage: FetchStage::Queued,
+                detail: None,
+                started_at: now,
+                updated_at: now,
+            },
+        );
+        true
+    }
+
     /// 开一次新的尝试（覆盖同一请求上一次的记录）。
     pub fn begin(&self, request_id: i64) {
         let now = now_unix_ms();
@@ -135,13 +161,39 @@ impl FetchTracker {
         );
     }
 
-    /// 读一条（没有 = 没在跑）。
-    pub fn get(&self, request_id: i64) -> Option<FetchProgress> {
-        let map = match self.inner.read() {
+    /// 这条请求是不是已经有一个下载在跑（任务未结束且不算太久）。
+    pub fn is_running(&self, request_id: i64) -> bool {
+        match self.get(request_id) {
+            Some(p) => !p.stage.is_done(),
+            None => false,
+        }
+    }
+
+    /// 清掉一条（改请求信息后「这次尝试已经作废」用它，而不是写一个假的 Failed）。
+    pub fn clear(&self, request_id: i64) {
+        let mut map = match self.inner.write() {
             Ok(g) => g,
             Err(p) => p.into_inner(),
         };
-        map.get(&request_id).cloned()
+        map.remove(&request_id);
+    }
+
+    /// 读一条（没有 = 没在跑）。
+    pub fn get(&self, request_id: i64) -> Option<FetchProgress> {
+        let now = now_unix_ms();
+        // 读的时候顺手清：已结束超过 10 分钟的记录没人要了（否则这张表只增不减）
+        let mut map = match self.inner.write() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        if let Some(p) = map.get(&request_id) {
+            if p.stage.is_done() && now - p.updated_at > 10 * 60 * 1000 {
+                map.remove(&request_id);
+                return None;
+            }
+            return Some(p.clone());
+        }
+        None
     }
 }
 

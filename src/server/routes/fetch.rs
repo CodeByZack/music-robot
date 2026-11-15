@@ -79,6 +79,33 @@ pub(crate) fn build_service_for(state: &AppState, request_id: i64) -> FetchServi
     )
 }
 
+
+/// 候选文件里的标签 → 给确认页看的 JSON。
+///
+/// 详情接口和改标签接口都要这一份，**只写一次**：以前各写一遍，加字段必漏一处。
+fn tags_json(m: &crate::tag::read::AudioMetadata) -> serde_json::Value {
+    json!({
+        "title": m.title,
+        "artists": m.artists,
+        "albums": m.albums,
+        "album_artist": m.album_artist,
+        "year": m.year,
+        "genres": m.genres,
+        "track": m.track,
+        "disc": m.disc,
+        "duration_ms": m.duration_ms,
+        "bitrate_bps": m.bitrate_bps,
+        "sample_rate": m.sample_rate,
+        "bits_per_sample": m.bits_per_sample,
+        "has_lyrics": m.lyrics.is_some(),
+        "has_lyrics_timed": m.lyrics_timed.is_some(),
+        "cover_count": m.pictures.len(),
+        // 歌词原文：确认页要能直接读到，不能只给「有/没有」一个布尔值
+        "lyrics": m.lyrics,
+        "lyrics_timed": m.lyrics_timed,
+    })
+}
+
 fn candidate_json(c: &FetchCandidate) -> serde_json::Value {
     json!({
         "id": c.id,
@@ -119,31 +146,40 @@ pub async fn start_fetch(
         ));
     }
 
-    // 开一条进度记录：前端轮询 fetch-progress 显示「正在搜索并下载 / 正在刮削 …」
-    state.fetch_progress.begin(id);
-    let tracker = Arc::clone(&state.fetch_progress);
-    std::thread::spawn(move || {
-        let result = service.fetch(id);
-        match &result {
-            Ok(_) => tracker.set(id, FetchStage::Review, None),
-            Err(e) => tracker.set(id, FetchStage::Failed, Some(e.to_string())),
-        }
-        match result {
-            Ok(candidate) => crate::serverlog::info(
-                "fetch",
-                format!(
-                    "请求 {id} 下载完成（{}）：候选 {} · {} · {}",
-                    candidate.provider,
-                    candidate.id,
-                    candidate.title.clone().unwrap_or_default(),
-                    candidate.artist.clone().unwrap_or_default()
-                ),
-            ),
-            Err(e) => crate::serverlog::warn("fetch", format!("请求 {id} 自动获取失败：{e}")),
-        }
-    });
+    // 同一条请求只允许一个下载在跑：连点两下 / 自动+手动会白下一遍，
+    // 而且 B 站本来就容易限流。进度表里已有未结束的记录 → 409。
+    if state.fetch_progress.is_running(id) {
+        return Err(ApiError::conflict("这条请求已经在下载了，等它跑完"));
+    }
+    run_in_background(state, service, id, "手动");
 
     Ok(Json(json!({ "started": true, "request_id": id })))
+}
+
+/// 在独立 OS 线程里跑一次下载，并把进度推进到收尾状态。
+///
+/// 手动触发和自动触发**共用这一个**：以前两处各写一遍「begin → spawn → set → 记日志」，
+/// 只有日志文案不同，改一处必漏一处。
+fn run_in_background(state: AppState, service: FetchService, request_id: i64, how: &'static str) {
+    // 进度记录由调用方 claim / begin 好了，这里只推进度。
+    let tracker = Arc::clone(&state.fetch_progress);
+    std::thread::spawn(move || {
+        let result = service.fetch(request_id);
+        match &result {
+            Ok(_) => tracker.set(request_id, FetchStage::Review, None),
+            Err(e) => tracker.set(request_id, FetchStage::Failed, Some(e.to_string())),
+        }
+        match result {
+            Ok(c) => crate::serverlog::info(
+                "fetch",
+                format!("请求 {request_id} 下载完成（{how}，{}）：候选 {}", c.provider, c.id),
+            ),
+            Err(e) => crate::serverlog::warn(
+                "fetch",
+                format!("请求 {request_id} 获取失败（{how}）：{e}"),
+            ),
+        }
+    });
 }
 
 async fn exist_request(state: &AppState, id: i64) -> Result<(), ApiError> {
@@ -153,6 +189,47 @@ async fn exist_request(state: &AppState, id: i64) -> Result<(), ApiError> {
     } else {
         Err(ApiError::not_found("请求的点歌不存在"))
     }
+}
+
+/// GET /api/requests/progress?ids=1,2,3 —— **一次**拿回多条请求的进度与待确认候选。
+///
+/// 为什么要有：前端原来对每条待处理请求每 1.5 秒发两个请求（进度 + 候选），
+/// 待处理攒到 20 条就是每秒 26 个请求，纯自己打自己。现在一次请求解决全部。
+pub async fn progress_batch(
+    _admin: AdminUser,
+    State(state): State<AppState>,
+    axum::extract::Query(q): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> ApiResult<Json<serde_json::Value>> {
+    let ids: Vec<i64> = q
+        .get("ids")
+        .map(|raw| raw.split(',').filter_map(|p| p.trim().parse::<i64>().ok()).collect())
+        .unwrap_or_default();
+
+    // **一次**查询取回所有这些请求的待确认候选（以前是每个 id 一次 run_db，
+    // 20 条待处理就是每 1.5 秒 20 次阻塞查询 —— 把放大从 HTTP 挪到数据库没意义）。
+    let lookup = ids.clone();
+    let reviews = run_db(Arc::clone(&state.db), move |conn| {
+        let mut map: std::collections::HashMap<i64, FetchCandidate> = std::collections::HashMap::new();
+        for id in lookup {
+            if let Some(c) = fetch_candidates::latest_review(conn, id)? {
+                map.insert(id, c);
+            }
+        }
+        Ok(map)
+    })
+    .await?;
+
+    let items: Vec<serde_json::Value> = ids
+        .iter()
+        .map(|id| {
+            json!({
+                "request_id": id,
+                "progress": state.fetch_progress.get(*id).map(|p| p.to_json()),
+                "review": reviews.get(id).map(candidate_json),
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "items": items })))
 }
 
 /// GET /api/requests/{id}/candidates —— 这条请求的所有候选（新的在前）。
@@ -333,12 +410,32 @@ pub async fn approve(
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| dest.to_string_lossy().into_owned());
 
-    // 扫描入库（LibraryService 是同步阻塞的，搬进 spawn_blocking）
+    // 扫描入库：必须走**同一把扫描锁**。不走的话会和自动扫描 / 手动扫描同时跑，
+    // 两个扫描抢 songs.file_path 的唯一索引，其中一方直接失败（"UNIQUE constraint"），
+    // 表现就是「有时入库报扫描失败」。拿不到锁时如实返回 409，让人重试。
+    let (guard, _progress) = crate::server::auto_scan::claim_scan(&state)
+        .map_err(|_| ApiError::conflict("曲库正在扫描，稍等几秒再点「接受并入库」"))?;
     let library = Arc::clone(&state.library);
-    let report = tokio::task::spawn_blocking(move || library.scan())
-        .await
-        .map_err(|e| ApiError::internal(format!("扫描任务失败：{e}")))?
-        .map_err(|e| ApiError::internal(format!("扫描失败：{e}")))?;
+    // 用 run_catching_panic 收尾：它会把这次「临时扫描」在任务表里标成 done/failed。
+    // 直接 drop(guard) 会被当成「异常退出」—— 每接受一首歌就写一条 ERROR 日志，
+    // 任务表里还留下一条永远失败的任务（实测）。
+    let outcome = tokio::task::spawn_blocking(move || {
+        guard.run_catching_panic(move || match library.scan() {
+            Ok(report) => crate::server::jobs::JobOutcome::done(
+                crate::server::auto_scan::scan_counters(&report),
+                Some(report.to_string()),
+            ),
+            Err(e) => crate::server::jobs::JobOutcome::failed(e.to_string()),
+        })
+    })
+    .await
+    .map_err(|e| ApiError::internal(format!("扫描任务失败：{e}")))?;
+    let report = outcome.counters;
+    if outcome.status != crate::server::jobs::JobStatus::Done {
+        return Err(ApiError::internal(
+            outcome.message.unwrap_or_else(|| "扫描失败".to_string()),
+        ));
+    }
 
     // 按路径找回 song_id（扫描会把新文件入库）
     let path_for_lookup = dest_str.clone();
@@ -381,12 +478,10 @@ pub async fn approve(
             dest_str
         )));
     }
-    Ok(Json(json!({
-        "ok": true,
-        "song_id": song_id,
-        "added": report.added,
-        "updated": report.updated,
-    })))
+    // 不再回 added/updated：扫描计数和「这次入库加了几首」不是一回事，
+    // 前端也只用 song_id。要扫描统计请查 GET /api/jobs。
+    let _ = report;
+    Ok(Json(json!({ "ok": true, "song_id": song_id })))
 }
 
 /// POST /api/candidates/{id}/reject —— 删掉候选文件（请求回到 pending，可再试）。
@@ -397,14 +492,31 @@ pub async fn reject(
 ) -> ApiResult<Json<serde_json::Value>> {
     let id = parse_id(&raw_id)?;
     let candidate = load(&state, id).await?;
+    // ⚠️ 只有「待确认」能拒绝。已经 approved 的候选，file_path 指向**曲库里的文件**，
+    // 不挡的话一次误调用就能把入库的歌删掉（数据丢失）。
+    if candidate.status != CandidateStatus::Review {
+        return Err(ApiError::bad_request(
+            "这条候选已经处理过了；已入库的歌请用歌曲编辑页处理",
+        ));
+    }
     let path = PathBuf::from(&candidate.file_path);
-    let _ = tokio::task::spawn_blocking(move || {
-        let _ = std::fs::remove_file(&path);
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::remove_dir(dir);
+    let deleted = tokio::task::spawn_blocking(move || {
+        let r = std::fs::remove_file(&path);
+        if r.is_ok() {
+            if let Some(dir) = path.parent() {
+                let _ = std::fs::remove_dir(dir);
+            }
         }
+        r
     })
     .await;
+    match deleted {
+        Ok(Ok(())) => {}
+        // 文件不在了不算错（可能被清理过），但要留痕，否则 staging 里的垃圾永远没人知道
+        Ok(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Ok(Err(e)) => crate::serverlog::warn("fetch", format!("拒绝候选 {id} 时删文件失败：{e}")),
+        Err(e) => crate::serverlog::warn("fetch", format!("拒绝候选 {id} 的删除任务失败：{e}")),
+    }
     run_db(Arc::clone(&state.db), move |conn| {
         fetch_candidates::set_status(conn, id, CandidateStatus::Rejected, Some("人工拒绝"))?;
         Ok(())
@@ -466,25 +578,11 @@ pub(crate) fn spawn_fetch(state: AppState, request_id: i64) {
     if !service.has_providers() {
         return;
     }
-    state.fetch_progress.begin(request_id);
-    let tracker = Arc::clone(&state.fetch_progress);
-    std::thread::spawn(move || {
-        let result = service.fetch(request_id);
-        match &result {
-            Ok(_) => tracker.set(request_id, FetchStage::Review, None),
-            Err(e) => tracker.set(request_id, FetchStage::Failed, Some(e.to_string())),
-        }
-        match result {
-            Ok(c) => crate::serverlog::info(
-                "fetch",
-                format!("请求 {request_id} 自动下载完成：候选 {}", c.id),
-            ),
-            Err(e) => crate::serverlog::warn(
-                "fetch",
-                format!("请求 {request_id} 自动获取失败：{e}"),
-            ),
-        }
-    });
+    // 自动触发也要遵守「一条请求一个下载」（claim 是原子的）
+    if !state.fetch_progress.claim(request_id) {
+        return;
+    }
+    run_in_background(state, service, request_id, "自动");
 }
 
 /// GET /api/requests/{id}/fetch-progress —— 「搜索下载」走到哪一步了。
@@ -519,29 +617,7 @@ pub async fn candidate_detail(
         .map_err(|e| ApiError::internal(format!("读标签任务失败：{e}")))?
         .ok();
 
-    let tags = match &meta {
-        Some(m) => json!({
-            "title": m.title,
-            "artists": m.artists,
-            "albums": m.albums,
-            "album_artist": m.album_artist,
-            "year": m.year,
-            "genres": m.genres,
-            "track": m.track,
-            "disc": m.disc,
-            "duration_ms": m.duration_ms,
-            "bitrate_bps": m.bitrate_bps,
-            "sample_rate": m.sample_rate,
-            "bits_per_sample": m.bits_per_sample,
-            "has_lyrics": m.lyrics.is_some(),
-            "has_lyrics_timed": m.lyrics_timed.is_some(),
-            "cover_count": m.pictures.len(),
-            // 歌词原文：确认页要能直接读到，不能只给「有/没有」一个布尔值
-            "lyrics": m.lyrics,
-            "lyrics_timed": m.lyrics_timed,
-        }),
-        None => json!(null),
-    };
+    let tags = meta.as_ref().map(tags_json).unwrap_or(serde_json::Value::Null);
 
     Ok(Json(json!({
         "candidate": candidate_json(&candidate),
@@ -647,28 +723,6 @@ pub async fn update_candidate_tags(
         .await
         .map_err(|e| ApiError::internal(format!("读标签任务失败：{e}")))?
         .ok();
-    let tags = match &meta {
-        Some(m) => json!({
-            "title": m.title,
-            "artists": m.artists,
-            "albums": m.albums,
-            "album_artist": m.album_artist,
-            "year": m.year,
-            "genres": m.genres,
-            "track": m.track,
-            "disc": m.disc,
-            "duration_ms": m.duration_ms,
-            "bitrate_bps": m.bitrate_bps,
-            "sample_rate": m.sample_rate,
-            "bits_per_sample": m.bits_per_sample,
-            "has_lyrics": m.lyrics.is_some(),
-            "has_lyrics_timed": m.lyrics_timed.is_some(),
-            "cover_count": m.pictures.len(),
-            // 歌词原文：确认页要能直接读到，不能只给「有/没有」一个布尔值
-            "lyrics": m.lyrics,
-            "lyrics_timed": m.lyrics_timed,
-        }),
-        None => json!(null),
-    };
+    let tags = meta.as_ref().map(tags_json).unwrap_or(serde_json::Value::Null);
     Ok(Json(json!({ "ok": true, "tags": tags })))
 }

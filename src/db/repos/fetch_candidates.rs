@@ -147,6 +147,20 @@ pub fn list_for_request(conn: &Connection, request_id: i64) -> rusqlite::Result<
     rows.collect()
 }
 
+/// 这条请求当前**待确认**的候选（新的在前取一条）。没有就 None。
+///
+/// 批量进度接口用它：一次查询一条请求，避免「查全部候选再过滤」。
+pub fn latest_review(conn: &Connection, request_id: i64) -> rusqlite::Result<Option<FetchCandidate>> {
+    conn.query_row(
+        "SELECT * FROM fetch_candidates
+          WHERE request_id = ?1 AND status = 'review'
+          ORDER BY id DESC LIMIT 1",
+        params![request_id],
+        row_to_candidate,
+    )
+    .optional()
+}
+
 /// 改状态（approve / reject / 失败时用）。
 pub fn set_status(
     conn: &Connection,

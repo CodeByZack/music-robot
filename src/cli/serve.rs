@@ -175,22 +175,15 @@ pub fn run_serve(argv: &[&str], io: &dyn CommandIO) -> Result<i32, UsageError> {
                 return Ok(1);
             }
         };
+        // 2026-11-15 起没有迁移机制：直接按最新结构建表（IF NOT EXISTS，可重复）。
         match migrations::apply(&mut conn) {
             Ok(report) => {
                 if report.changed() {
-                    crate::serverlog::info(
-                        "db",
-                        format!(
-                            "数据库迁移：v{} → v{}（应用 {} 条）",
-                            report.from_version,
-                            report.to_version,
-                            report.applied.len()
-                        ),
-                    );
+                    crate::serverlog::info("db", "数据库结构已建好（新建库）");
                 }
             }
             Err(e) => {
-                io.error(&format!("数据库迁移失败：{e}"));
+                io.error(&format!("建表失败：{e}"));
                 return Ok(1);
             }
         }

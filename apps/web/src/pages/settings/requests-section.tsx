@@ -7,6 +7,10 @@ import type {
   SongRequest,
 } from '@music-robot/core';
 import { Panel, PanelState, Tag } from '@/components/panel.tsx';
+import { Act } from '@/components/act.tsx';
+import { CandidateCard } from './requests/candidate-card.tsx';
+import { MetaEditor } from './requests/meta-editor.tsx';
+import { ProviderPlugins } from './requests/provider-plugins.tsx';
 import { RequestSongDialog } from '@/components/request-dialog.tsx';
 import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
@@ -196,27 +200,34 @@ export function RequestsSection() {
     const ids = pendingIds.split(',').map(Number);
 
     async function tick() {
-      for (const id of ids) {
-        if (!alive) return;
-        const [p, res] = await Promise.all([
-          api.requests.fetchProgress(id).catch(() => null),
-          api.requests.candidates(id).catch(() => null),
-        ]);
-        if (!alive) return;
-        setProgress((prev) => {
-          const next = { ...prev };
-          if (p && !p.done) next[id] = p;
-          else delete next[id];
-          return next;
-        });
-        const review = res?.items.find((c) => c.status === 'review');
-        if (review) {
-          setCandidates((prev) => (prev[id]?.id === review.id ? prev : { ...prev, [id]: review }));
-          if (watchRef.current.delete(id)) toast('下载完成，等你确认');
-        } else if (p?.stage === 'failed') {
-          if (watchRef.current.delete(id)) toast('获取失败，看看卡片里的原因');
+      // **一条请求**拿全部：以前是「每条待处理 × 2 个请求」，20 条就每秒 26 个请求
+      const res = await api.requests.progressBatch(ids).catch(() => null);
+      if (!alive || !res) return;
+
+      setProgress((prev) => {
+        const next = { ...prev };
+        for (const it of res.items) {
+          if (it.progress && !it.progress.done) next[it.request_id] = it.progress;
+          else delete next[it.request_id];
         }
-      }
+        return next;
+      });
+
+      setCandidates((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const it of res.items) {
+          if (it.review && prev[it.request_id]?.id !== it.review.id) {
+            next[it.request_id] = it.review;
+            changed = true;
+          }
+          if (it.review && watchRef.current.delete(it.request_id)) toast('下载完成，等你确认');
+          if (!it.review && it.progress?.stage === 'failed' && watchRef.current.delete(it.request_id)) {
+            toast('获取失败，看看卡片里的原因');
+          }
+        }
+        return changed ? next : prev;
+      });
     }
 
     void tick();
@@ -389,91 +400,6 @@ export function RequestsSection() {
   );
 }
 
-/**
- * 下载源（provider 插件）。
- *
- * 为什么放在「歌曲请求」页而不是「刮削管理」：它只服务于「搜索下载」这一件事 ——
- * 刮削插件负责**补元数据**，provider 负责**把音频下回来**。两条线放在一个列表里，
- * 人会以为换个 provider 就能补标签（用户 2026-11-14 明确要求分开）。
- *
- * 交互沿用刮削页那套标签按钮（点了就开关），开关是**后端行为**（落库 + 下次构建生效）。
- */
-function ProviderPlugins() {
-  const load = useCallback(() => api.plugins.list(), []);
-  const { data, reload } = useAsync(load, []);
-  const [busy, setBusy] = useState<string | null>(null);
-  const toast = useToast();
-
-  const providers = (data?.plugins ?? []).filter((p) => p.kind === 'provider');
-
-  async function toggle(file: string, enabled: boolean) {
-    setBusy(file);
-    try {
-      await api.plugins.setEnabled(file, enabled);
-      toast(enabled ? '已启用 ' + file : '已停用 ' + file);
-      reload();
-    } catch (e) {
-      toast(messageOf(e));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  async function reloadPlugins() {
-    setBusy('__reload__');
-    try {
-      await api.plugins.reload();
-      toast('已重新扫描插件目录');
-      reload();
-    } catch (e) {
-      toast(messageOf(e));
-    } finally {
-      setBusy(null);
-    }
-  }
-
-  return (
-    <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line-weak pt-3">
-      <span className="text-cap text-ink-4">下载源</span>
-      {providers.length === 0 ? (
-        <span className="text-cap text-ink-4">
-          没有下载插件 —— 把 kind=provider 的插件丢进 plugins 目录
-        </span>
-      ) : (
-        providers.map((p) => (
-          <button
-            key={p.file}
-            type="button"
-            role="switch"
-            aria-checked={p.enabled}
-            aria-label={(p.enabled ? '停用' : '启用') + '下载源 ' + p.file}
-            disabled={busy === p.file}
-            onClick={() => void toggle(p.file, !p.enabled)}
-            title={p.file + ' · ' + (p.capabilities.join(' · ') || '未声明能力')}
-            className={[
-              'rounded-full border px-3 py-1 text-cap transition-colors disabled:opacity-40',
-              p.enabled
-                ? 'border-accent/40 bg-accent-soft text-accent'
-                : 'border-line text-ink-4 hover:text-ink-2',
-            ].join(' ')}
-          >
-            {p.name}
-          </button>
-        ))
-      )}
-      <span className="flex-1" />
-      <button
-        type="button"
-        onClick={() => void reloadPlugins()}
-        disabled={busy === '__reload__'}
-        className="rounded-full px-2.5 py-1 text-cap text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
-      >
-        重新加载
-      </button>
-    </div>
-  );
-}
-
 /** 状态徽标。四个状态四句话 —— 只用一个颜色点，用户看不出「已收到」还是「已拒绝」。 */
 function StatusChip({ status }: { status: RequestStatus }) {
   // 与筛选标签同一套措辞（见上方 `FILTERS`）—— 同一状态在两处叫不同名字最容易被误解
@@ -617,75 +543,13 @@ function RequestRow({
       )}
 
       {candidate && (
-        <div className="mt-3 rounded-lg border border-line-weak bg-black/30 p-3">
-          <div className="flex items-start gap-3">
-            <div className="h-14 w-14 shrink-0 overflow-hidden rounded-md bg-surface-hover">
-              <img
-                src={api.candidates.coverUrl(candidate.id)}
-                alt=""
-                className="h-full w-full object-cover"
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).style.visibility = 'hidden';
-                }}
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="truncate text-lead text-ink">
-                  {candidate.title ?? req.title}
-                </span>
-                <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-cap text-accent">
-                  待确认
-                </span>
-              </div>
-              <div className="mt-0.5 truncate text-cap text-ink-4">
-                {candidate.artist || '未知歌手'}
-                {candidate.album ? ` · ${candidate.album}` : ''}
-                {candidate.format ? ` · ${candidate.format}` : ''}
-                {candidate.bitrate_bps ? ` · ${Math.round(candidate.bitrate_bps / 1000)} kbps` : ''}
-                {candidate.duration_ms ? ` · ${mmss(candidate.duration_ms)}` : ''}
-                {` · 匹配 ${Math.round(candidate.score * 100)}%`}
-              </div>
-              <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-cap">
-                <span className="shrink-0 text-ink-4">来自 {candidate.provider}</span>
-                {candidate.source_url && (
-                  <a
-                    href={candidate.source_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    title={candidate.source_url}
-                    className="min-w-0 truncate text-accent underline decoration-dotted underline-offset-2 hover:brightness-110"
-                  >
-                    原始链接
-                  </a>
-                )}
-              </div>
-            </div>
-            <div className="flex shrink-0 items-center gap-1.5 self-center">
-              <Act onClick={() => onRejectCandidate(candidate.id)} disabled={busy}>
-                不要这条
-              </Act>
-              <a
-                href={'/candidates/' + candidate.id}
-                className="rounded-full px-3.5 py-1.5 text-cap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
-              >
-                详细确认
-              </a>
-              <Act onClick={() => onApprove(candidate.id)} disabled={busy} primary>
-                接受并入库
-              </Act>
-            </div>
-          </div>
-          <div className="mt-3 flex items-center gap-3">
-            {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
-            <audio
-              className="h-9 min-w-0 flex-1"
-              controls
-              preload="none"
-              src={api.candidates.audioUrl(candidate.id)}
-            />
-          </div>
-        </div>
+        <CandidateCard
+          candidate={candidate}
+          req={req}
+          busy={busy}
+          onApprove={onApprove}
+          onReject={onRejectCandidate}
+        />
       )}
 
       {action === 'link' && (
@@ -700,106 +564,6 @@ function RequestRow({
   );
 }
 
-/**
- * 就地改请求的歌曲信息。
- *
- * 起因（实测）：提交时忘填歌手 → 下回来是别人唱的同名歌。这时候正确的动作是
- * 「补上歌手再重搜」，而不是删掉重提（那会丢掉票数）。保存后后端会把该请求下
- * 待确认的候选全部作废，所以下一步一定是重新搜索。
- */
-function MetaEditor({
-  req,
-  busy,
-  onSave,
-  onCancel,
-}: {
-  req: SongRequest;
-  busy: boolean;
-  onSave: (meta: { title: string; artist: string; album: string; note: string }) => void;
-  onCancel: () => void;
-}) {
-  const [title, setTitle] = useState(req.title);
-  const [artist, setArtist] = useState(req.artist ?? '');
-  const [album, setAlbum] = useState(req.album ?? '');
-  const [note, setNote] = useState(req.note ?? '');
-
-  const dirty =
-    title !== req.title ||
-    artist !== (req.artist ?? '') ||
-    album !== (req.album ?? '') ||
-    note !== (req.note ?? '');
-
-  return (
-    <div className="mt-3 rounded-lg border border-line-weak bg-black/25 p-3">
-      <p className="mb-2 text-cap text-ink-3">
-        改完信息后，这条请求下待确认的候选会作废 —— 重新点「搜索下载」按新信息再搜一次
-      </p>
-      <div className="grid grid-cols-[76px_minmax(0,1fr)] items-center gap-x-2 gap-y-2">
-        <span className="text-right text-cap text-ink-4">歌名</span>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} className={FIELD} />
-        <span className="text-right text-cap text-ink-4">歌手</span>
-        <input
-          value={artist}
-          onChange={(e) => setArtist(e.target.value)}
-          placeholder="补上歌手，搜到的就不会是别人唱的了"
-          className={FIELD}
-        />
-        <span className="text-right text-cap text-ink-4">专辑</span>
-        <input value={album} onChange={(e) => setAlbum(e.target.value)} className={FIELD} />
-        <span className="text-right text-cap text-ink-4">备注</span>
-        <input value={note} onChange={(e) => setNote(e.target.value)} className={FIELD} />
-      </div>
-      <div className="mt-3 flex gap-2">
-        <Act
-          onClick={() => onSave({ title, artist, album, note })}
-          disabled={busy || !title.trim() || !dirty}
-          primary
-        >
-          保存
-        </Act>
-        <Act onClick={onCancel}>取消</Act>
-      </div>
-    </div>
-  );
-}
-
-/** 编辑器里的小输入框（和拒绝理由那条同款）。 */
-const FIELD =
-  'h-8 min-w-0 rounded-md border-0 bg-surface-hover px-3 text-note text-ink outline-0 placeholder:text-ink-4';
-
-/** 小动作按钮。放在行右侧，必须轻 —— 胶囊 + 12px 字，别用实心大按钮抢视线。 */
-function Act({
-  children,
-  onClick,
-  disabled,
-  danger,
-  primary,
-}: {
-  children: React.ReactNode;
-  onClick: () => void;
-  disabled?: boolean;
-  danger?: boolean;
-  /** 主操作（一行里只该有一颗）：实心橙。 */
-  primary?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={[
-        'shrink-0 rounded-full px-3.5 py-1.5 text-cap transition-colors disabled:opacity-40',
-        primary
-          ? 'bg-accent-soft font-medium text-accent hover:brightness-125'
-          : danger
-            ? 'text-accent hover:bg-accent-soft'
-            : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
-      ].join(' ')}
-    >
-      {children}
-    </button>
-  );
-}
 
 /**
  * 关联歌曲用的即时搜索。
@@ -884,10 +648,4 @@ function SongPicker({
       </button>
     </>
   );
-}
-
-/** 毫秒 → 4:59（候选试听面板用）。 */
-function mmss(ms: number): string {
-  const total = Math.round(ms / 1000);
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }

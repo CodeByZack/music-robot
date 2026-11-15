@@ -3,6 +3,7 @@ import { Panel, PanelButton, PanelRow as Row, PanelAlert, PanelState, Tag } from
 import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf } from '@/lib/session.tsx';
+import { PluginChips } from '@/components/plugin-chips.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
 
 /**
@@ -35,20 +36,6 @@ export function PluginsSection() {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const toast = useToast();
-
-  async function toggle(file: string, enabled: boolean) {
-    setBusy(file);
-    setErr(null);
-    try {
-      await api.plugins.setEnabled(file, enabled);
-      toast(enabled ? `已启用 ${file}` : `已停用 ${file}`);
-      reload();
-    } catch (e) {
-      setErr(messageOf(e));
-    } finally {
-      setBusy(null);
-    }
-  }
 
   async function reloadPlugins() {
     setBusy('__reload__');
@@ -128,30 +115,7 @@ export function PluginsSection() {
           <PanelState>还没有加载到任何插件。</PanelState>
         ) : (
           <div className="flex flex-wrap gap-2 py-3.5">
-            {scrapers.map((plugin) => (
-              <button
-                key={plugin.file}
-                type="button"
-                role="switch"
-                aria-checked={plugin.enabled}
-                aria-label={`${plugin.enabled ? '停用' : '启用'}插件 ${plugin.file}`}
-                disabled={busy === plugin.file}
-                onClick={() => toggle(plugin.file, !plugin.enabled)}
-                title={`${plugin.file} · ${
-                  plugin.capabilities.length > 0 ? plugin.capabilities.join(' · ') : '未声明能力'
-                } · 超时 ${Math.round(plugin.timeout_ms / 1000)}s${
-                  plugin.enabled ? '' : '（已停用）'
-                }`}
-                className={[
-                  'rounded-full border px-3.5 py-1.5 text-note transition-colors disabled:opacity-40',
-                  plugin.enabled
-                    ? 'border-accent/40 bg-accent-soft font-medium text-accent'
-                    : 'border-line text-ink-4 hover:border-ink-4 hover:text-ink-2',
-                ].join(' ')}
-              >
-                {plugin.name}
-              </button>
-            ))}
+            <PluginChips plugins={scrapers} onChanged={reload} />
           </div>
         )}
 

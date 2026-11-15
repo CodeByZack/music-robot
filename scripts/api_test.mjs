@@ -1277,9 +1277,9 @@ async function main() {
     check('link 到已有歌 → 200', st, 200);
     check('link 后状态为 done', body?.request?.status ?? null, 'done');
 
-    // fetch 要的是 **provider（下载）** 插件，该 kind 尚未实现，所以必须诚实报
-    // 503，不许假装成功。注意文案里点名的是 provider 而不是「刮削插件」——
-    // 刮削（scraper）那条线早已接通，含糊的文案会把排查方向带偏。
+    // fetch 要的是 **provider（下载）** 插件。本脚本的夹具目录里只放了 scraper
+    // （example.js），所以这里必须诚实报 503，不许假装成功。注意文案点名的是
+    // provider 而不是「刮削插件」—— 含糊的文案会把排查方向带偏。
     let bf;
     [st, , bf] = await c.json('POST', `/api/requests/${rid}/fetch`);
     check('fetch 无 provider 插件 → 503', st, 503);

@@ -597,7 +597,7 @@ pub async fn update_meta(
     .await?;
 
     // 进度也清掉：下一次搜索是全新的一次
-    trackers.set(id, crate::server::fetch_progress::FetchStage::Failed, None);
+    trackers.clear(id);
 
     Ok(Json(json!({
         "request": request_json(&row, vote_count),

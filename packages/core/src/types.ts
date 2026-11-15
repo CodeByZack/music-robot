@@ -136,6 +136,13 @@ export interface FetchProgress {
   elapsed_ms: number;
 }
 
+/** 批量进度接口的一条：某条请求的下载进度 + 它当前待确认的候选。 */
+export interface RequestProgressItem {
+  request_id: number;
+  progress: FetchProgress | null;
+  review: FetchCandidate | null;
+}
+
 /** 歌曲请求的下载候选（provider 下回来、已刮好、等人确认的那一条）。 */
 export interface FetchCandidate {
   id: number;

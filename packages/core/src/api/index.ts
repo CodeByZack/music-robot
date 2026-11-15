@@ -12,6 +12,7 @@ import type {
   ScrapeStatus,
   FetchCandidate,
   FetchProgress,
+  RequestProgressItem,
   HistoryEntry,
   HistoryPage,
   Job,
@@ -368,6 +369,14 @@ export function createApi(http: Http) {
        */
       fetch: (id: number) =>
         http.post<{ started: boolean; request_id: number }>(`/api/requests/${id}/fetch`),
+      /**
+       * 批量进度：一次拿回多条请求的「下载进度 + 待确认候选」。
+       * 前端每 1.5 秒只发这一条 —— 以前是「每条待处理 x 2 个请求」。
+       */
+      progressBatch: (ids: number[]) =>
+        http.get<{ items: RequestProgressItem[] }>(
+          `/api/requests/progress?ids=${ids.join(',')}`,
+        ),
       /** 这条请求的「搜索下载」进度（没有记录 = 没在跑）。 */
       fetchProgress: (id: number) =>
         http.get<FetchProgress | null>(`/api/requests/${id}/fetch-progress`),
