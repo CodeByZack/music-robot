@@ -1,5 +1,7 @@
 import { useCallback, useState } from 'react';
 import type { User } from '@music-robot/core';
+import { Button } from '@/components/button.tsx';
+import { Segmented } from '@/components/segmented.tsx';
 import { Dialog } from '@/components/dialog.tsx';
 import { Panel, PanelState, TableHead, TableRow, Tag } from '@/components/panel.tsx';
 import { useToast } from '@/components/toast.tsx';
@@ -32,17 +34,16 @@ export function UsersSection() {
   return (
     <>
       <Panel
-        actions={
+        title={
           <>
-            <span className="text-cap text-ink-4 tabular-nums">共 {items.length} 个账号</span>
-            <button
-            type="button"
-            onClick={() => setCreating(true)}
-            className="h-9 shrink-0 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95"
-          >
-              新建用户
-            </button>
+            账号
+            <span className="ml-2 text-cap font-normal text-ink-4 tabular-nums">共 {items.length} 个</span>
           </>
+        }
+        actions={
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            新建用户
+          </Button>
         }
       >
         {error ? (
@@ -159,21 +160,15 @@ function CreateUserDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
             autoComplete="new-password"
             className={INPUT}
           />
-          <div className="flex rounded-full bg-surface p-0.5">
-            {(['user', 'admin'] as const).map((r) => (
-              <button
-                key={r}
-                type="button"
-                onClick={() => setRole(r)}
-                className={[
-                  'flex-1 rounded-full px-3 py-1.5 text-cap transition-colors',
-                  role === r ? 'bg-surface-press text-ink' : 'text-ink-3 hover:text-ink',
-                ].join(' ')}
-              >
-                {r === 'user' ? '普通用户' : '管理员'}
-              </button>
-            ))}
-          </div>
+                    <Segmented
+            grow
+            value={role}
+            onChange={setRole}
+            options={[
+              { value: 'user', label: '普通用户' },
+              { value: 'admin', label: '管理员' },
+            ]}
+          />
         </div>
         {/* 两种角色的差别写出来 —— 它是这张表里唯一需要解释的一项。
             ⚠️ 措辞要与**实际能力**对得上（后端各路由的守卫见
@@ -189,17 +184,13 @@ function CreateUserDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
         </p>
         {err && <p className="mt-2.5 text-cap text-accent">{err}</p>}
         <div className="mt-4 flex gap-2">
-          <button
-            type="submit"
-            disabled={!canSubmit || busy}
-            className="h-9 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95 disabled:opacity-40"
-          >
+          <Button type="submit" variant="primary" disabled={!canSubmit || busy}>
             {busy ? '创建中…' : '创建'}
-          </button>
+          </Button>
           <button
             type="button"
             onClick={onClose}
-            className="h-9 rounded-full px-4 text-nav text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+            className="h-9 rounded-md px-4 text-nav text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
           >
             取消
           </button>

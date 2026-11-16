@@ -54,7 +54,7 @@ export function PluginChips({
           onClick={() => void toggle(p.file, !p.enabled)}
           title={p.file + ' · ' + (p.capabilities.join(' · ') || '未声明能力')}
           className={[
-            'rounded-full border px-3.5 py-1.5 text-note transition-colors disabled:opacity-40',
+            'rounded-md border px-3 py-1.5 text-note transition-colors disabled:opacity-40',
             p.enabled
               ? 'border-accent/40 bg-accent-soft font-medium text-accent'
               : 'border-line text-ink-4 hover:border-ink-4 hover:text-ink-2',

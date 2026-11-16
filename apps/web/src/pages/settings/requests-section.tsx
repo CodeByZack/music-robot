@@ -6,6 +6,7 @@ import type {
   Song,
   SongRequest,
 } from '@music-robot/core';
+import { Button } from '@/components/button.tsx';
 import { Panel, PanelState, Tag } from '@/components/panel.tsx';
 import { Act } from '@/components/act.tsx';
 import { CandidateCard } from './requests/candidate-card.tsx';
@@ -240,6 +241,10 @@ export function RequestsSection() {
 
   return (
     <>
+      {/* 下载源（provider）单独一张 Panel，结构对齐「刮削管理 → 插件」那块；
+          以前它是请求卡片里的一条分隔行，看着像筛选条的附庸。 */}
+      {isAdmin && <ProviderPlugins />}
+
       <Panel>
         {/* 工具条：筛选在左、主操作在右。放面板里而不是面板标题上 —— 这一节没有标题。 */}
         <div className="flex flex-wrap items-center gap-2 border-b border-line-weak py-3">
@@ -252,7 +257,7 @@ export function RequestsSection() {
                   type="button"
                   onClick={() => setFilter(f.id)}
                   className={[
-                    'rounded-full px-3 py-1.5 text-cap transition-colors',
+                    'rounded-md px-3 py-1.5 text-cap transition-colors',
                     filter === f.id
                       ? 'bg-surface text-ink'
                       : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
@@ -278,7 +283,7 @@ export function RequestsSection() {
                   mineOnly ? '只显示你自己提交的请求' : '显示所有人提交的请求，按想要的人数排序'
                 }
                 className={[
-                  'rounded-full border px-3 py-1.5 text-cap transition-colors',
+                  'rounded-md border px-3 py-1.5 text-cap transition-colors',
                   mineOnly
                     ? 'border-line bg-surface text-ink'
                     : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
@@ -303,7 +308,7 @@ export function RequestsSection() {
                 aria-pressed={autoFetch}
                 title="新请求一到就自动搜索下载，下完停在「待确认」等你点头"
                 className={[
-                  'rounded-full border px-3 py-1.5 text-cap transition-colors',
+                  'rounded-md border px-3 py-1.5 text-cap transition-colors',
                   autoFetch
                     ? 'border-line bg-surface text-ink'
                     : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
@@ -314,24 +319,20 @@ export function RequestsSection() {
             )}
             </div>
           )}
-          <button
-            type="button"
+          <Button
+            size="icon-sm"
+            variant="primary"
             onClick={() => setComposing(true)}
             title="点一首"
             aria-label="点一首"
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-strong text-canvas transition-colors hover:brightness-95"
           >
             <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round">
               <path d="M8 3v10M3 8h10" />
             </svg>
-          </button>
+          </Button>
         </div>
 
         {err && <p className="py-3 text-note text-accent">{err}</p>}
-
-        {/* 下载源（provider 插件）只在这一页管：它服务于「搜索下载」，
-            和刮削插件是两条完全不同的线。 */}
-        {isAdmin && <ProviderPlugins />}
 
         {error ? (
           <PanelState tone="bad">{error}</PanelState>
@@ -356,7 +357,7 @@ export function RequestsSection() {
               <button
                 type="button"
                 onClick={() => setFilter('all')}
-                className="rounded-full px-3 py-1.5 text-cap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+                className="rounded-md px-3 py-1.5 text-cap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
               >
                 看看全部请求
               </button>
@@ -502,7 +503,7 @@ function RequestRow({
           {req.status === 'done' && req.song_id != null && (
             <a
               href={'/songs/' + req.song_id + '/edit'}
-              className="rounded-full px-3 py-1.5 text-cap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+              className="rounded-md px-3 py-1.5 text-cap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
             >
               查看 #{req.song_id}
             </a>

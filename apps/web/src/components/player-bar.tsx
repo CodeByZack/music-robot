@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { PlayMode, Song } from '@music-robot/core';
 import { Link } from 'react-router';
 import Cover from '@/components/cover.tsx';
@@ -101,6 +102,19 @@ interface DragState {
   lastY: number;
 }
 
+/**
+ * 拖拽坐标的参照系。
+ *
+ * 这条现在 portal 到 body、position: fixed —— 它**没有 offsetParent**，
+ * 所以不能用 offsetParent 量边界（会直接 return，表现为「拖不动」）。
+ * 固定定位时参照系就是视口。
+ */
+function dragFrame(el: HTMLElement | null) {
+  const parent = el?.offsetParent as HTMLElement | null;
+  if (parent) return parent.getBoundingClientRect();
+  return { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight };
+}
+
 function readPos(): Pos | null {
   try {
     const raw = localStorage.getItem(POS_KEY);
@@ -190,10 +204,9 @@ export default function PlayerBar() {
     if (!pos) return;
     const clamp = () => {
       const el = boxRef.current;
-      const parent = el?.offsetParent as HTMLElement | null;
-      if (!el || !parent) return;
+      if (!el) return;
       const r = el.getBoundingClientRect();
-      const pr = parent.getBoundingClientRect();
+      const pr = dragFrame(el);
       const x = Math.min(Math.max(r.left - pr.left, EDGE), Math.max(EDGE, pr.width - r.width - EDGE));
       const y = Math.min(Math.max(r.top - pr.top, EDGE), Math.max(EDGE, pr.height - r.height - EDGE));
       if (Math.abs(x - pos.x) > 0.5 || Math.abs(y - pos.y) > 0.5) setPos({ x, y });
@@ -215,10 +228,9 @@ export default function PlayerBar() {
     // 标了 `data-drag` 的按钮也允许（收起后的唱片：点=播放，拖=挪位置）。
     if (target.closest('button:not([data-drag]), [data-no-drag]')) return;
     const el = boxRef.current;
-    const parent = el?.offsetParent as HTMLElement | null;
-    if (!el || !parent) return;
+    if (!el) return;
     const r = el.getBoundingClientRect();
-    const pr = parent.getBoundingClientRect();
+    const pr = dragFrame(el);
     dragRef.current = {
       pointerX: e.clientX,
       pointerY: e.clientY,
@@ -271,7 +283,9 @@ export default function PlayerBar() {
   }
 
   const boxClass = [
-    'group absolute flex items-center touch-none select-none',
+    // fixed（不是 absolute）：这条要能在整个视口里拖，包括侧边栏上面。
+    // 之前挂在内容列里 absolute，被左栏挡住，拖到左边就停住了。
+    'group fixed z-40 flex items-center touch-none select-none',
     mobile ? 'cursor-default' : dragging ? 'cursor-grabbing' : 'cursor-grab',
     // 整条是拖拽区，但里面的按钮/链接仍然是「可点」—— 不然鼠标停在播放键上
     // 也会显示抓手，看着像不该点。
@@ -305,7 +319,7 @@ export default function PlayerBar() {
         ].join(' '),
   ].join(' ');
 
-  return (
+  return createPortal(
     <div
       ref={boxRef}
       title={small ? song.title ?? '正在播放' : undefined}
@@ -391,7 +405,8 @@ export default function PlayerBar() {
         </div>
       )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

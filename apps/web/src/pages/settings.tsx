@@ -131,7 +131,7 @@ export default function SettingsPage() {
   const active = visibleSections.some((s) => s.id === section)
     ? section
     : (visibleSections[0]?.id ?? section);
-  const activeSection = SECTIONS.find((s) => s.id === active);
+
 
   function badgeOf(s: SettingsSection): number | null {
     if (!stats || s.badge !== 'pending') return null;
@@ -145,35 +145,43 @@ export default function SettingsPage() {
       // 同一张卡的上半截和下半截对比度不一样，看着「脏」。设置页整页平涂，卡片就一致了。
       className="bg-canvas fixed inset-0 z-50 flex flex-col overflow-hidden"
     >
-      {/* 标题栏通栏（`设置 / 分节` 靠左、关闭靠右）：它是「窗口」的一部分，
-          不跟着下面那块 1040 的工作区一起居中。 */}
+      {/* 标题栏通栏（返回 + 标题靠左、关闭靠右）：它是「窗口」的一部分，
+          不跟着下面那块 1040 的工作区一起居中。
+          2026-11-16：从「首页 / 设置 / 分节」的面包屑换成「‹ 返回 + 标题 + 分节」——
+          面包屑三段同字号时像一串标题，看不出哪一段能点；返回箭头和标签页编辑、
+          候选确认那几个浮层页长成了同一套。 */}
       <header className="shrink-0 border-b border-line-weak">
-        <div className="flex h-[68px] w-full items-center gap-3 px-6">
-          {/* 2026-11-15：最前面加「首页」—— 它就是「关掉设置」的显式入口，
-              不用逼人去找右上角那个 ✕。 */}
+        <div className="flex h-[64px] w-full items-center gap-2 px-5">
           <button
             type="button"
             onClick={close}
-            className="rounded-full px-2 py-1 text-xl text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+            className="inline-flex h-8 shrink-0 items-center gap-1 rounded-md pr-2 text-lead text-ink-3 transition-colors hover:text-ink"
           >
-            首页
+            <svg
+              className="ico-xs"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M10 3.5 5 8l5 4.5" />
+            </svg>
+            返回
           </button>
-          <span className="text-xl text-ink-4">/</span>
-          {/* 2026-11-06：标题栏第二次调大（18 → 22、14 → 16，栏高 60 → 68） */}
-          <h2 className="text-xl font-medium">设置</h2>
-          {activeSection && (
-            <>
-              <span className="text-xl text-ink-4">/</span>
-              <span className="text-xl text-ink-3">{activeSection.label}</span>
-            </>
-          )}
+          {/* 只留「返回 + 设置」：分节名不写在这里 —— 页面自己的标题块
+              （图标 + 分节名 + 一句说明）已经说清了，再写一遍就是重复。
+              「设置」两个字保留，否则这条通栏空格子会显得没头没尾。 */}
+          <span className="mx-1 h-3.5 w-px shrink-0 bg-line" />
+          <span className="shrink-0 text-nav text-ink-3">设置</span>
           <span className="flex-1" />
           <button
             type="button"
             onClick={close}
             title="关闭"
             aria-label="关闭设置"
-            className="flex size-8 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+            className="flex size-8 shrink-0 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
           >
             <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
               <path d="M4 4l8 8M12 4l-8 8" />
@@ -189,8 +197,10 @@ export default function SettingsPage() {
         {/* 窄屏：导航变成内容**上方**的一条横向 tab。以前是同一个 flex 行里的兄弟，
             而 tab 又 `shrink-0` —— 520px 下导航占走 600px，正文被挤成一字一行。 */}
         <div className="flex min-h-0 w-full flex-col px-6 max-[640px]:px-0 min-[701px]:flex-row">
-          {/* 分节导航：窄屏横向 tab，桌面左栏。 */}
-          <nav className="flex shrink-0 items-center gap-1 overflow-x-auto px-0 py-2 max-[700px]:w-full max-[700px]:px-4 min-[701px]:w-[196px] min-[701px]:flex-col min-[701px]:items-stretch min-[701px]:gap-0.5 min-[701px]:overflow-visible min-[701px]:pt-5 min-[701px]:pr-5">
+          {/* 分节导航：窄屏横向 tab，桌面左栏。
+              pt-4 与右边内容列的 pt-4 对齐 —— 否则第一个分节比第一张卡高 4px，
+              两列的顶端看着不齐（2026-11-16 用户指出）。 */}
+          <nav className="flex shrink-0 items-center gap-1 overflow-x-auto px-0 py-2 max-[700px]:w-full max-[700px]:px-4 min-[701px]:w-[196px] min-[701px]:flex-col min-[701px]:items-stretch min-[701px]:gap-0.5 min-[701px]:overflow-visible min-[701px]:pt-4 min-[701px]:pr-5">
             {visibleSections.map((s) => {
               const badge = badgeOf(s);
               const on = active === s.id;
@@ -223,7 +233,7 @@ export default function SettingsPage() {
                   </svg>
                   <span className="min-w-0 flex-1 truncate">{s.label}</span>
                   {badge != null && badge > 0 && (
-                    <span className="shrink-0 rounded-full bg-accent-soft px-1.5 text-micro text-accent tabular-nums">
+                    <span className="shrink-0 rounded-md bg-accent-soft px-1.5 text-micro text-accent tabular-nums">
                       {badge}
                     </span>
                   )}
@@ -232,31 +242,12 @@ export default function SettingsPage() {
             })}
           </nav>
 
-          <div className="min-h-0 flex-1 overflow-auto py-6 pr-0 pl-8 max-[1024px]:pl-6 max-[700px]:pl-4 max-[640px]:pr-4 min-[701px]:border-l min-[701px]:border-line-weak">
+          <div className="min-h-0 flex-1 overflow-auto pt-4 pb-6 pr-0 pl-8 max-[1024px]:pl-6 max-[700px]:pl-4 max-[640px]:pr-4 min-[701px]:border-l min-[701px]:border-line-weak">
             <div className="w-full pb-12">
-              {activeSection && (
-                <div className="mb-6 flex items-start gap-3.5">
-                  {/* 参考图里每一节标题左边都有一颗大图标，颜色是强调色 */}
-                  <svg
-                    className="mt-2 size-8 shrink-0 text-accent"
-                    viewBox="0 0 16 16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth={1.4}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    aria-hidden
-                  >
-                    <path d={activeSection.icon} />
-                  </svg>
-                  <div className="min-w-0">
-                    <h1 className="text-[34px] leading-[42px] font-semibold tracking-[-.6px]">
-                      {activeSection.title ?? activeSection.label}
-                    </h1>
-                    <p className="mt-1 text-base text-ink-3">{activeSection.desc}</p>
-                  </div>
-                </div>
-              )}
+              {/* 2026-11-16：分节标题块（图标 + 大标题 + 一句说明）整块去掉 ——
+                  标题栏已经写着「设置」，左栏也高亮着当前分节，这里再写一遍只是把
+                  第一张卡片往下推 100px。分节名与说明仍留在 SECTIONS 里（左栏的
+                  title 属性 / 无障碍标签还在用）。 */}
 
               {active === 'library' && <LibrarySection />}
               {active === 'scrape' && (

@@ -1,4 +1,5 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { Button } from '@/components/button.tsx';
 
 /**
  * 设置类页面的四块积木：`Panel`（一节）、`PanelRow`（节里的一行）、
@@ -34,8 +35,11 @@ export function Panel({
   actions,
   children,
 }: {
-  /** 卡片标题。**只有一块卡片的页面不要传** —— 会和页面标题重复。 */
-  title?: string;
+  /**
+   * 卡片标题。**只有一块卡片的页面不要传** —— 会和页面标题重复。
+   * 允许传节点，是为了能在标题右边挂一条计数（用户管理那种「账号 · 共 2 个」）。
+   */
+  title?: ReactNode;
   /** 卡片标题下面的一句说明（可选）。 */
   hint?: ReactNode;
   /** 标题行右侧（计数、主操作按钮）。没有 `title` 时它就是一条右对齐的工具条。 */
@@ -44,7 +48,7 @@ export function Panel({
 }) {
   const bar = title !== undefined || actions !== undefined;
   return (
-    <section className="mb-4 last:mb-0 rounded-xl border border-line-weak bg-panel px-5 py-4">
+    <section className="mb-4 last:mb-0 rounded-lg border border-line-weak bg-panel px-5 py-4">
       {bar && (
         <div className="mb-2 flex items-center gap-3">
           {title !== undefined && <h2 className="text-lead font-medium text-ink">{title}</h2>}
@@ -132,19 +136,12 @@ export function PanelButton({
   children,
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement>) {
+  // 2026-11-16 起统一走 Button（secondary）。保留这个导出名只因为调用点多，
+  // 它已经不是一套独立样式了。
   return (
-    <button
-      type="button"
-      {...rest}
-      className={[
-        'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-md border border-line px-3.5 text-note',
-        'text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink',
-        'disabled:cursor-not-allowed disabled:opacity-40',
-        className,
-      ].join(' ')}
-    >
+    <Button variant="secondary" className={className} {...rest}>
       {children}
-    </button>
+    </Button>
   );
 }
 

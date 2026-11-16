@@ -39,10 +39,13 @@ export function Toggle({
         checked ? 'bg-accent' : 'bg-white/16',
       ].join(' ')}
     >
+      {/* 滑块颜色跟着轨道反着来：轨道白 → 滑块深色；轨道灰 → 滑块白色。
+          2026-11-16：强调色改成白之后，原来「白轨道 + 白滑块」糊成一整条白胶囊，
+          开 / 关完全看不出来（用户截图指出）。 */}
       <span
         className={[
-          'absolute top-[3px] left-[3px] size-[17px] rounded-full bg-ink transition-transform',
-          checked ? 'translate-x-[17px]' : '',
+          'absolute top-[3px] left-[3px] size-[17px] rounded-full transition-transform',
+          checked ? 'translate-x-[17px] bg-canvas' : 'bg-ink',
         ].join(' ')}
       />
     </button>

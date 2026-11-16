@@ -162,7 +162,7 @@ function SideNav({ rail, onNavigate }: { rail: boolean; onNavigate?: () => void 
  * 侧栏的**歌单快捷入口**（2026-11-06 用户给了一张 Apple Music 的参考图：
  * 「把歌单罗列在下面，算是快捷入口，也得留一个看全部歌单的入口」）。
  *
- * 结构：小标题「歌单」+ 一行「全部歌单」+ 歌单列表（可滚动）。
+ * 结构：「我的歌单」入口（整行可点，通往歌单页）+ 收藏 + 歌单列表（可滚动）。
  * 列表自己滚，不跟主导航抢高度 —— 歌单可能有几十个，但上面那 4 项必须一直在。
  *
  * ⚠️ 只在**展开态**渲染：图标导轨宽 64px，塞不下名字，那里只留一颗「歌单」入口
@@ -185,20 +185,17 @@ function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
   return (
     // 2026-11-06：和上面的主导航之间**加一条分割线**（用户要求），并整体放大一号。
     <div className="mt-3 flex min-h-0 flex-1 flex-col border-t border-line-weak pt-3">
-      <div className="flex items-center gap-2 px-3 pb-2">
-        {/* 和主导航同一字号（15），用户 2026-11-06：这行字太小了 */}
-        <span className="text-sm text-ink-4">歌单</span>
-        <span className="flex-1" />
-        {/* 右箭头 = 「看全部歌单」。用图标而不是「全部 1」这种文字，标题行才不挤 */}
-        <Link
+      <Link
           to="/playlists"
           onClick={onNavigate}
-          title={`全部歌单（${total}）`}
-          aria-label={`全部歌单，共 ${total} 个`}
-          className="flex size-6 items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink"
+          title={"我的歌单（" + total + "）"}
+          aria-label={"我的歌单，共 " + total + " 个"}
+          className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
         >
+          <span className="min-w-0 flex-1 truncate">我的歌单</span>
+          {/* 箭头只是装饰：整行都可点（2026-11-16 用户：加回来好看，但仍要整行可点） */}
           <svg
-            className="ico-sm"
+            className="ico-sm shrink-0 text-ink-4"
             viewBox="0 0 16 16"
             fill="none"
             stroke="currentColor"
@@ -210,7 +207,6 @@ function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
             <path d="M6 3.5 10.5 8 6 12.5" />
           </svg>
         </Link>
-      </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {/* 收藏是内置歌单，钉在最上面 —— 它没有「全部」那种入口，只能从这里进 */}
         <Link

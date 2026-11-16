@@ -396,7 +396,7 @@ export default function SongTable({
                   title={fav.ids.has(s.id) ? "取消收藏" : "收藏"}
                   className={[
                     "inline-flex size-7 items-center justify-center rounded-full transition-colors hover:bg-surface-hover",
-                    fav.ids.has(s.id) ? "text-accent" : "text-ink-4",
+                    fav.ids.has(s.id) ? "text-like" : "text-ink-4",
                   ].join(" ")}
                 >
                   <svg className="ico-sm" viewBox="0 0 16 16" fill={fav.ids.has(s.id) ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.4}>

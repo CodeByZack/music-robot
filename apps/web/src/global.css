@@ -69,10 +69,14 @@
      所以实心按钮写 bg-accent-strong + text-canvas，不要再写 text-white。 */
   --color-accent: #f2f2f4;
   --color-accent-hover: #ffffff;
-  --color-accent-strong: #f0f0f2;
+  /* 2026-11-16：纯白 #f0f0f2 在深底上太扎眼（用户反馈）。收到 #d8d8dd，
+     仍然是「最亮的一颗」，但不刺眼。 */
+  --color-accent-strong: #d8d8dd;
   --color-accent-soft: rgba(255, 255, 255, 0.1);
   /* 全站唯一的彩色语义：危险 / 删除（白字 4.6:1） */
   --color-danger: #c8443a;
+  /* 收藏的红心：只给「已收藏」这一种状态用，不代表危险 */
+  --color-like: #e5484d;
 
   /* ── 圆角 ─────────────────────────────────────────────────────────
      docs/design.md §4 的档位。**全站唯一来源** —— 界面里不要写

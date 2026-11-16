@@ -259,7 +259,7 @@ function CountChip({
       onClick={onClick}
       aria-pressed={active}
       className={[
-        'rounded-full border px-3 py-1.5 text-cap transition-colors',
+        'rounded-md border px-3 py-1.5 text-cap transition-colors',
         active
           ? 'border-line bg-surface text-ink'
           : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
@@ -382,7 +382,7 @@ function RowAction({
       type="button"
       onClick={onClick}
       disabled={busy}
-      className="rounded-full border border-line px-2.5 py-1 text-cap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
+      className="rounded-md border border-line px-2.5 py-1 text-cap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
     >
       {busy ? '处理中…' : label}
     </button>

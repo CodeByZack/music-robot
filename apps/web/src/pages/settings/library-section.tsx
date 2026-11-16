@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import type { Job, LibraryRoot, LibraryStats } from '@music-robot/core';
 import { Progress, useJobPoll } from '@/components/job-progress.tsx';
 import { Panel, PanelAlert, PanelButton, PanelState, Tag } from '@/components/panel.tsx';
+import { Segmented } from '@/components/segmented.tsx';
 import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf } from '@/lib/session.tsx';
@@ -307,25 +308,15 @@ function AutoScanPanel({ auto }: { auto: AsyncState<Awaited<ReturnType<typeof ap
   return (
     <Panel title="定时扫描" hint="到点扫一遍磁盘现状；已有扫描在跑时，这一拍跳过。">
       <div className="flex flex-wrap items-center gap-2 py-3">
-        <div className="flex shrink-0 items-center gap-0.5 rounded-md bg-surface p-0.5">
-          {presets.map((preset) => {
-            const active = data.interval_minutes === preset.minutes;
-            return (
-              <button
-                key={preset.minutes}
-                type="button"
-                onClick={() => setMinutes(preset.minutes)}
-                disabled={busy || active}
-                className={[
-                  'h-8 rounded-sm px-3 text-note transition-colors disabled:cursor-default',
-                  active ? 'bg-accent-strong font-medium text-canvas' : 'text-ink-3 hover:text-ink',
-                ].join(' ')}
-              >
-                {preset.label}
-              </button>
-            );
-          })}
-        </div>
+                <Segmented
+          value={data.interval_minutes}
+          onChange={setMinutes}
+          options={presets.map((preset) => ({
+            value: preset.minutes,
+            label: preset.label,
+            disabled: busy,
+          }))}
+        />
       </div>
 
       {err && <p className="pb-2 text-note text-accent">{err}</p>}

@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import type { HistoryPage, Page as PageOf, Song } from '@music-robot/core';
 import Cover from '@/components/cover.tsx';
 import { Page } from '@/components/page.tsx';
+import { Stat } from '@/components/stat.tsx';
 import { SectionHeader } from '@/components/page-header.tsx';
 import { GridSkeleton } from '@/components/skeleton.tsx';
 import SongTable from '@/components/song-table.tsx';
@@ -24,20 +25,6 @@ import { fmtDuration } from '@/pages/stats.tsx';
  * 3. **最近播放** —— 紧凑表格（带小封面），同一首歌只留最近一次
  */
 
-/** 统计里的一个数字。标签在上、数字在下，和「播放统计」那四格同一套口径。 */
-function Stat({ label, value, unit }: { label: string; value: string; unit?: string }) {
-  return (
-    <div className="min-w-0">
-      <div className="flex items-baseline gap-1">
-        <b className="truncate text-2xl leading-8 font-semibold tabular-nums max-[640px]:text-xl">
-          {value}
-        </b>
-        {unit && <span className="shrink-0 text-cap text-ink-3">{unit}</span>}
-      </div>
-      <div className="mt-0.5 truncate text-cap text-ink-4">{label}</div>
-    </div>
-  );
-}
 
 export default function HomePage() {
   const { user } = useSession();

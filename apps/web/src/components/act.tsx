@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
+import { Button } from '@/components/button.tsx';
 
 /**
- * 小动作按钮。放在行右侧，必须轻 —— 胶囊 + 12px 字，别用实心大按钮抢视线。
+ * 行内小动作（列表行右侧的「获取 / 编辑 / 不要」）。
  *
- * 以前定义在 requests-section 里，确认页和编辑表单也要用 → 提到公共组件。
+ * 2026-11-16：从自绘胶囊改成 Button 的 sm 档 —— 全站按钮只有一个实现，
+ * 圆角也从 rounded-full 收到 rounded-md（用户：「纯圆角的太不合适了」）。
  */
 export function Act({
   children,
@@ -16,24 +18,17 @@ export function Act({
   onClick: () => void;
   disabled?: boolean;
   danger?: boolean;
-  /** 主操作（一行里只该有一颗）：浅橙底。 */
+  /** 主操作（一行里只该有一颗） */
   primary?: boolean;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      size="sm"
+      variant={danger ? 'danger' : primary ? 'primary' : 'ghost'}
       onClick={onClick}
       disabled={disabled}
-      className={[
-        'shrink-0 rounded-full px-3.5 py-1.5 text-cap transition-colors disabled:opacity-40',
-        primary
-          ? 'bg-accent-soft font-medium text-accent hover:brightness-125'
-          : danger
-            ? 'text-danger hover:bg-danger/10'
-            : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
-      ].join(' ')}
     >
       {children}
-    </button>
+    </Button>
   );
 }

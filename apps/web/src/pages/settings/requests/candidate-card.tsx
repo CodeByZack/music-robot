@@ -40,7 +40,7 @@ export function CandidateCard({
                     <span className="truncate text-lead text-ink">
                       {candidate.title ?? req.title}
                     </span>
-                    <span className="shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-cap text-accent">
+                    <span className="shrink-0 rounded-md bg-accent-soft px-2 py-0.5 text-cap text-accent">
                       待确认
                     </span>
                   </div>
@@ -73,7 +73,7 @@ export function CandidateCard({
                   </Act>
                   <a
                     href={'/candidates/' + candidate.id}
-                    className="rounded-full px-3.5 py-1.5 text-cap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+                    className="rounded-md px-3.5 py-1.5 text-cap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
                   >
                     详细确认
                   </a>

@@ -6,6 +6,7 @@ import { api } from '@/lib/client.ts';
 import { usePlayer } from '@/lib/player.tsx';
 import { ErrorNote, LoadingNote, useAsync } from '@/lib/use-async.tsx';
 import { Page } from '@/components/page.tsx';
+import { Stat } from '@/components/stat.tsx';
 
 /**
  * 播放统计（`/stats`）。
@@ -85,14 +86,14 @@ export function StatsSection({ embedded = false }: { embedded?: boolean }) {
               embedded ? '' : 'min-[901px]:grid-cols-4',
             ].join(' ')}
           >
-            <Tile label="播放次数" value={String(totals.plays)} unit="次" />
-            <Tile
+            <Stat variant="tile" label="播放次数" value={String(totals.plays)} unit="次" />
+            <Stat variant="tile"
               label="累计收听"
               value={fmtDuration(totals.listened_ms)}
               hint="只含已上报时长的播放"
             />
-            <Tile label="听过的歌" value={String(totals.songs)} unit="首" />
-            <Tile
+            <Stat variant="tile" label="听过的歌" value={String(totals.songs)} unit="首" />
+            <Stat variant="tile"
               label="有播放的天数"
               value={String((data?.daily ?? []).length)}
               unit="天"
@@ -128,7 +129,7 @@ function RangePills({ days, onPick }: { days: number; onPick: (days: number) => 
           type="button"
           onClick={() => onPick(r.days)}
           className={[
-            'rounded-full px-3 py-1.5 text-cap transition-colors',
+            'rounded-md px-3 py-1.5 text-cap transition-colors',
             days === r.days
               ? 'bg-surface text-ink'
               : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
@@ -141,36 +142,6 @@ function RangePills({ days, onPick }: { days: number; onPick: (days: number) => 
   );
 }
 
-/**
- * 一个数字格子。
- *
- * 顺带说明为什么不用「渐变卡」那套（首页四张卡）：那四张是**入口**（点了会跳走），
- * 而这里是**读数**（点不动）。长得一样会让人去点。
- */
-function Tile({
-  label,
-  value,
-  unit,
-  hint,
-}: {
-  label: string;
-  value: string;
-  unit?: string;
-  hint?: string;
-}) {
-  return (
-    <div className="rounded-xl bg-surface px-4 py-3.5">
-      <div className="text-cap text-ink-4">{label}</div>
-      <div className="mt-1.5 flex items-baseline gap-1">
-        <b className="text-2xl leading-8 font-semibold tabular-nums max-[640px]:text-xl">
-          {value}
-        </b>
-        {unit && <span className="text-cap text-ink-3">{unit}</span>}
-      </div>
-      {hint && <div className="mt-0.5 text-cap text-ink-4">{hint}</div>}
-    </div>
-  );
-}
 
 /**
  * 每天播放量。**纯 SVG 柱状图，没有依赖**。

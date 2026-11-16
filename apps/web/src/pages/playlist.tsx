@@ -5,6 +5,7 @@ import { CollectionHeader } from '@/components/collection-header.tsx';
 import { useConfirm } from '@/components/confirm.tsx';
 import { Dialog } from '@/components/dialog.tsx';
 import { Page } from '@/components/page.tsx';
+import { Button } from '@/components/button.tsx';
 import { PlayAllBar } from '@/components/play-all.tsx';
 import { DetailSkeleton } from '@/components/skeleton.tsx';
 import SongTable from '@/components/song-table.tsx';
@@ -134,7 +135,8 @@ export default function PlaylistPage() {
     <Page>
       <CollectionHeader
         title={playlist.name}
-        backTo="/playlists"
+        // 不传 backTo：歌单详情总是从侧栏「我的歌单 / 具体歌单」进来的，
+        // 侧栏一直在，再放一条「‹ 返回」是重复导航（2026-11-16 用户要求）。
         coverId={songs[0]?.id ?? null}
         fallbackLabel={playlist.name}
         meta={
@@ -152,27 +154,23 @@ export default function PlaylistPage() {
           </span>
         }
         actions={
-          <>
-            <PlayAllBar songs={rows} />
+          <PlayAllBar songs={rows}>
+            {isOwner && (
+              <Button variant="secondary" onClick={() => setEditing(true)}>
+                编辑信息
+              </Button>
+            )}
+            {/* 危险动作用一条细竖线隔开：这一排的宽度是内容撑开的，
+                推不到最右（试过 ml-auto，没效果），所以靠分隔线分组。 */}
             {isOwner && (
               <>
-                <button
-                  type="button"
-                  onClick={() => setEditing(true)}
-                  className="h-9 rounded-full bg-surface px-4 text-nav text-ink-2 transition-colors hover:bg-surface-hover"
-                >
-                  编辑信息
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void removePlaylist()}
-                  className="h-9 rounded-full px-4 text-nav text-accent transition-colors hover:bg-accent-soft"
-                >
+                <span className="mx-1 h-5 w-px shrink-0 bg-line" aria-hidden />
+                <Button variant="danger" onClick={() => void removePlaylist()}>
                   删除歌单
-                </button>
+                </Button>
               </>
             )}
-          </>
+          </PlayAllBar>
         }
       />
 

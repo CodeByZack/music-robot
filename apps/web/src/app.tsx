@@ -16,6 +16,7 @@ import PlaylistsPage from '@/pages/playlists.tsx';
 import SearchPage from '@/pages/search.tsx';
 import SettingsPage from '@/pages/settings.tsx';
 import StatsPage from '@/pages/stats.tsx';
+import { ComponentsGuidePage } from '@/pages/components-guide.tsx';
 import TagEditPage from '@/pages/tag-edit.tsx';
 import { ConfirmProvider } from '@/components/confirm.tsx';
 import { ToastProvider } from '@/components/toast.tsx';
@@ -70,6 +71,8 @@ function Gate() {
               两条路由匹配到不同的 route 对象，React 会整页卸载重挂，于是每次切分节
               都重放一遍全屏浮层的入场动画（= 闪一下）。 */}
           <Route path="/settings/:section?" element={<SettingsPage />} />
+          {/* 组件目录：只给开发用（生产构建里这行会被摇掉） */}
+          {import.meta.env.DEV && <Route path="/components" element={<ComponentsGuidePage />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         </div>
