@@ -593,7 +593,7 @@ export default function SongEditPage() {
               type="button"
               disabled={busy || !dirty || patch.invalid.length > 0}
               onClick={() => void save()}
-              className="h-9 rounded-full bg-accent px-5 text-note font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+              className="h-9 rounded-full bg-accent-strong px-5 text-note font-medium text-canvas transition-colors hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {busy ? '保存中…' : dirty ? `保存 (${saveCount})` : '保存'}
             </button>

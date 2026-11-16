@@ -86,7 +86,7 @@ export default function LoginPage() {
         className="mr-[14%] ml-auto w-[340px] self-center max-[900px]:mx-auto max-[640px]:w-[calc(100%-40px)]"
       >
         <div className="mb-8 flex items-center gap-3">
-          <span className="flex size-[52px] items-center justify-center rounded-2xl bg-accent text-white shadow-[0_1px_4px_#0006]">
+          <span className="flex size-[52px] items-center justify-center rounded-2xl bg-accent-strong text-canvas shadow-[0_1px_4px_#0006]">
             <svg className="ico-xl" viewBox="0 0 16 16" fill="currentColor">
               <path d="M6 12.5a2 2 0 1 1-1.5-1.94V4.2l7-1.6v7.4a2 2 0 1 1-1.5-1.94V5.1L6 6.1z" />
             </svg>
@@ -156,7 +156,7 @@ export default function LoginPage() {
         <button
           type="submit"
           disabled={busy || !username || !password || (registering && !confirm)}
-          className="h-11 w-full rounded-lg bg-ink text-sm font-medium text-[#14121b] transition-opacity hover:opacity-[.88] disabled:cursor-not-allowed disabled:opacity-40"
+          className="h-11 w-full rounded-lg bg-ink text-sm font-medium text-canvas transition-opacity hover:opacity-[.88] disabled:cursor-not-allowed disabled:opacity-40"
         >
           {busy ? (registering ? '创建中…' : '登录中…') : registering ? '创建管理员' : '登录'}
         </button>

@@ -485,7 +485,7 @@ function FullBar({
       <button
         onClick={toggle}
         title={playing ? '暂停' : '播放'}
-        className="flex size-[48px] shrink-0 items-center justify-center rounded-full bg-ink text-[#14121b] transition-transform hover:scale-105 max-[900px]:size-[38px]"
+        className="flex size-[48px] shrink-0 items-center justify-center rounded-full bg-ink text-canvas transition-transform hover:scale-105 max-[900px]:size-[38px]"
       >
         {playing ? (
           <svg className="ico-lg" viewBox="0 0 16 16" fill="currentColor">

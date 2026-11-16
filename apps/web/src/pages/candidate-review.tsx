@@ -136,7 +136,7 @@ export default function CandidateReviewPage() {
             <button
               type="button"
               onClick={() => navigate('/settings/requests')}
-              className="h-9 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110"
+              className="h-9 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95"
             >
               回列表重新搜索
             </button>
@@ -245,7 +245,7 @@ export default function CandidateReviewPage() {
                 type="button"
                 onClick={() => void approve()}
                 disabled={busy || dirty}
-                className="h-9 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110 disabled:opacity-40"
+                className="h-9 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95 disabled:opacity-40"
               >
                 接受并入库
               </button>

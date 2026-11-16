@@ -41,7 +41,7 @@ export function PlayAllBar({ songs, children }: { songs: Song[]; children?: Reac
         type="button"
         disabled={disabled}
         onClick={() => player.playList(songs, 0)}
-        className="flex h-9 items-center gap-2 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+        className="flex h-9 items-center gap-2 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
       >
         <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
           <path d="M5 3.5v9L13 8z" />

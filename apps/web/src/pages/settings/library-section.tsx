@@ -318,7 +318,7 @@ function AutoScanPanel({ auto }: { auto: AsyncState<Awaited<ReturnType<typeof ap
                 disabled={busy || active}
                 className={[
                   'h-8 rounded-sm px-3 text-note transition-colors disabled:cursor-default',
-                  active ? 'bg-accent font-medium text-white' : 'text-ink-3 hover:text-ink',
+                  active ? 'bg-accent-strong font-medium text-canvas' : 'text-ink-3 hover:text-ink',
                 ].join(' ')}
               >
                 {preset.label}

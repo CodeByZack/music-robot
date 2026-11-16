@@ -231,7 +231,7 @@ export function SyncDialog({
             // 必须先有「对应当前差异的预览」才能写
             disabled={busy || !ready || !preview?.changed || blocked !== null}
             onClick={onWrite}
-            className="h-9 rounded-full bg-accent px-4 text-note font-medium text-white transition-colors hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+            className="h-9 rounded-full bg-accent-strong px-4 text-note font-medium text-canvas transition-colors hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {busy ? '写入中…' : preview?.applied ? '已写入' : `写入文件${count > 0 ? ` (${count})` : ''}`}
           </button>

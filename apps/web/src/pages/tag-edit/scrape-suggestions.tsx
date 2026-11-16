@@ -134,7 +134,7 @@ function CandidateCard({
         <button
           type="button"
           onClick={onApply}
-          className="h-6 shrink-0 rounded-full bg-surface px-2.5 text-micro text-ink-2 transition-colors hover:bg-accent hover:text-white"
+          className="h-6 shrink-0 rounded-full bg-surface px-2.5 text-micro text-ink-2 transition-colors hover:bg-accent-strong hover:text-canvas"
         >
           用这条
         </button>

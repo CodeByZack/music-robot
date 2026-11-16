@@ -86,7 +86,7 @@ function NoMatch({ keyword }: { keyword: string }) {
         <button
           type="button"
           onClick={() => setComposing(true)}
-          className="h-9 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110"
+          className="h-9 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95"
         >
           请求这首歌
         </button>

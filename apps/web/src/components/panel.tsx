@@ -188,7 +188,7 @@ export function TableRow({
 /** 页面顶部的一条错误提示（整块失败，不属于某一行）。四处本来各写一份。 */
 export function PanelAlert({ children }: { children: ReactNode }) {
   return (
-    <p className="mb-4 rounded-md bg-accent-soft px-4 py-2.5 text-note text-accent">{children}</p>
+    <p className="mb-4 rounded-md bg-danger/12 px-4 py-2.5 text-note text-danger">{children}</p>
   );
 }
 
@@ -211,7 +211,7 @@ export function Tag({
     tone === 'ok'
       ? 'bg-white/8 text-ink-2'
       : tone === 'accent'
-        ? 'bg-accent-soft text-accent'
+        ? 'bg-danger/12 text-danger'
         : 'bg-white/6 text-ink-3';
   return <span className={'shrink-0 rounded-full px-2 py-[3px] text-cap ' + cls}>{children}</span>;
 }

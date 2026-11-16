@@ -249,7 +249,7 @@ export default function NowPage() {
           className="pointer-events-none absolute inset-0 size-full scale-125 object-cover opacity-25 blur-[70px] brightness-[.85] saturate-150"
         />
       ) : (
-        <div className="pointer-events-none absolute -inset-[120px] bg-[radial-gradient(60%_55%_at_28%_32%,var(--color-accent)_0%,transparent_62%),radial-gradient(50%_50%_at_64%_18%,#6b3f22_0%,transparent_60%)] opacity-40 blur-[110px] saturate-125" />
+        <div className="pointer-events-none absolute -inset-[120px] bg-[radial-gradient(60%_55%_at_28%_32%,var(--color-accent)_0%,transparent_62%),radial-gradient(50%_50%_at_64%_18%,rgba(255,255,255,.16)_0%,transparent_60%)] opacity-40 blur-[110px] saturate-125" />
       )}
       {/* 压暗蒙层。**必须够重** —— 浅色封面（这张就是白底插画）不压暗的话整页会泛米白，
           跟 design.md 的「近黑底 + 彩色只用在 logo/主操作/进度条」直接冲突，
@@ -279,7 +279,7 @@ export default function NowPage() {
             <Link
               to="/library"
               onClick={back}
-              className="mt-5 inline-flex h-9 items-center rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:bg-accent-hover"
+              className="mt-5 inline-flex h-9 items-center rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:bg-accent-hover"
             >
               去音乐库
             </Link>
@@ -370,7 +370,7 @@ export default function NowPage() {
                 onClick={p.toggle}
                 title={p.playing ? '暂停' : '播放'}
                 aria-label={p.playing ? '暂停' : '播放'}
-                className="mx-2.5 flex size-14 items-center justify-center rounded-full bg-ink text-[#14121b] transition-transform hover:scale-105"
+                className="mx-2.5 flex size-14 items-center justify-center rounded-full bg-ink text-canvas transition-transform hover:scale-105"
               >
                 {p.playing ? (
                   <svg className="ico-md" viewBox="0 0 16 16" fill="currentColor">
@@ -478,7 +478,7 @@ export default function NowPage() {
             aria-label="播放队列"
             className={[
               'flex h-10 items-center gap-2 rounded-full border border-line px-3.5 text-note backdrop-blur-xl transition-colors',
-              queueOpen ? 'bg-surface-press text-ink' : 'bg-[#ffffff12] text-ink-2 hover:bg-surface-hover hover:text-ink',
+              queueOpen ? 'bg-surface-press text-ink' : 'bg-surface text-ink-2 hover:bg-surface-hover hover:text-ink',
             ].join(' ')}
           >
             <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">

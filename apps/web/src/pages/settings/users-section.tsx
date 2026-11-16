@@ -38,7 +38,7 @@ export function UsersSection() {
             <button
             type="button"
             onClick={() => setCreating(true)}
-            className="h-9 shrink-0 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110"
+            className="h-9 shrink-0 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95"
           >
               新建用户
             </button>
@@ -192,7 +192,7 @@ function CreateUserDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
           <button
             type="submit"
             disabled={!canSubmit || busy}
-            className="h-9 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110 disabled:opacity-40"
+            className="h-9 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95 disabled:opacity-40"
           >
             {busy ? '创建中…' : '创建'}
           </button>

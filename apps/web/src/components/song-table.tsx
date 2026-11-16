@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Song } from '@music-robot/core';
 import Cover from '@/components/cover.tsx';
 import { EmptyState } from '@/components/empty-state.tsx';
@@ -9,6 +9,7 @@ export { mmss };
 import { usePlayer } from '@/lib/player.tsx';
 import { MenuButton, type MenuItem } from '@/components/menu.tsx';
 import { useToast } from '@/components/toast.tsx';
+import { AddToPlaylistDialog } from '@/components/add-to-playlist-dialog.tsx';
 import { ReportDialog } from '@/components/report-dialog.tsx';
 import { useSession } from '@/lib/session.tsx';
 
@@ -115,47 +116,10 @@ function RowMenu({ song, onRemove, onMoveUp, onMoveDown }: {
   const isAdmin = user?.role === 'admin';
   // 标记问题的对话框。**不按角色隐藏** —— 普通用户正是最常发现问题的人。
   const [reporting, setReporting] = useState(false);
-  /**
-   * 刚加进去的歌单 id —— 在二级列表里打「已添加」，不然点完没反馈。
-   *
-   * 用 **ref** 不用 state：二级列表是点开时拉的一次快照，重新拉的时候执行的还是
-   * 当初那个闭包 —— 用 state 会永远读到旧值（踩过一次）。
-   */
-  const addedRef = useRef<number | null>(null);
+  /** 「添加到歌单」：以前是菜单里的二级列表，现在是一颗弹窗（见 AddToPlaylistDialog）。 */
+  const [addingToPlaylist, setAddingToPlaylist] = useState(false);
+  
 
-  /**
-   * 「添加到歌单」的二级列表。**每次点开拉一遍**（加完后也会重拉）——
-   * 歌单会变，而且不该在菜单刚打开的瞬间就把这个请求打出去。
-   */
-  async function loadPlaylists(): Promise<MenuItem[]> {
-    const res = await api.playlists.list();
-    if (res.items.length === 0) {
-      return [{ label: '还没有歌单', to: '/playlists', hint: '去建一个' }];
-    }
-    return res.items.map((pl) => {
-      const already = addedRef.current === pl.id;
-      return {
-        label: pl.name,
-        hint: already ? '已添加' : undefined,
-        disabled: already,
-        // 加完不关菜单，在这一项上打「已添加」—— 关了用户就不知道成没成
-        keepOpen: true,
-        onClick: () =>
-          api.playlists
-            .addSong(pl.id, song.id)
-            .then(() => {
-              // 后端对重复添加返回 200 {added:false}，不是错误，所以不用分支
-              addedRef.current = pl.id;
-              // 菜单不关，所以除了那一项上的「已添加」，再补一条 toast
-              toast(`已加入「${pl.name}」`);
-            })
-            .catch(() => {
-              // 失败就什么都不变，保持可再点一次
-              toast('没加进去，稍后再试');
-            }),
-      };
-    });
-  }
 
   return (
     <>
@@ -178,7 +142,7 @@ function RowMenu({ song, onRemove, onMoveUp, onMoveDown }: {
         ...(isAdmin
           ? ([{ label: '编辑歌曲信息', to: `/songs/${song.id}/edit` }] satisfies MenuItem[])
           : []),
-        { label: '添加到歌单', submenu: loadPlaylists },
+        { label: '添加到歌单', onClick: () => setAddingToPlaylist(true) },
         // 「标记有问题」**所有人都能用**：它只是留一条提醒，不碰文件、不动数据库里的歌。
         { label: '标记有问题', onClick: () => setReporting(true) },
         // 本行自己能动的位置（拖动排序的兜底入口）。顺序 = 表格里的上下，别写反。
@@ -201,6 +165,9 @@ function RowMenu({ song, onRemove, onMoveUp, onMoveDown }: {
           songId={song.id}
           onClose={() => setReporting(false)}
         />
+      )}
+      {addingToPlaylist && (
+        <AddToPlaylistDialog song={song} onClose={() => setAddingToPlaylist(false)} />
       )}
     </>
   );

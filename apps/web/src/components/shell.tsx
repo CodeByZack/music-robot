@@ -105,7 +105,7 @@ function SideNav({ rail, onNavigate }: { rail: boolean; onNavigate?: () => void 
           rail ? 'justify-center' : 'gap-2 px-2',
         ].join(' ')}
       >
-        <span className="flex size-[30px] shrink-0 items-center justify-center rounded-md bg-accent text-white">
+        <span className="flex size-[30px] shrink-0 items-center justify-center rounded-md bg-accent-strong text-canvas">
           <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor">
             <path d="M6 12.5a2 2 0 1 1-1.5-1.94V4.2l7-1.6v7.4a2 2 0 1 1-1.5-1.94V5.1L6 6.1z" />
           </svg>
@@ -278,7 +278,7 @@ function UserMenu({ rail = false }: { rail?: boolean }) {
       }
       header={
         <div className="flex items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent text-lead font-medium text-white">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent-strong text-lead font-medium text-canvas">
             {initial}
           </span>
           <span className="min-w-0">

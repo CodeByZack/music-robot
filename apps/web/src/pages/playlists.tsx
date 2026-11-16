@@ -61,7 +61,7 @@ export default function PlaylistsPage() {
         <button
           type="submit"
           disabled={busy || !name.trim()}
-          className="h-9 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110 disabled:opacity-40"
+          className="h-9 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95 disabled:opacity-40"
         >
           新建
         </button>
@@ -76,7 +76,7 @@ export default function PlaylistsPage() {
         <div className="grid gap-x-4 gap-y-6 [grid-template-columns:repeat(auto-fill,minmax(144px,1fr))]">
           {/* 收藏：内置歌单，固定第一张 */}
           <Link to="/favorites" className="group min-w-0 rounded-lg">
-            <div className="grid aspect-square w-full place-items-center rounded-lg bg-gradient-to-br from-[#8f2f5a] to-[#33131f] text-4xl text-white/80">
+            <div className="grid aspect-square w-full place-items-center rounded-lg bg-gradient-to-br from-[#3a3b44] to-[#1b1c20] text-4xl text-white/80">
               ♥
             </div>
             <div className="mt-2.5 overflow-hidden text-nav font-medium text-ellipsis whitespace-nowrap group-hover:text-ink">

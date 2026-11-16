@@ -72,7 +72,7 @@ export function CollectionHeader({
               label={fallbackLabel}
             />
           ) : (
-            <div className="grid size-[240px] place-items-center rounded-xl bg-gradient-to-br from-[#8f2f5a] to-[#33131f] text-[64px] text-white/80 max-[900px]:size-[180px] max-[640px]:size-[132px]">
+            <div className="grid size-[240px] place-items-center rounded-xl bg-gradient-to-br from-[#3a3b44] to-[#1b1c20] text-[64px] text-white/80 max-[900px]:size-[180px] max-[640px]:size-[132px]">
               ♥
             </div>
           )

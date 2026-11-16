@@ -319,7 +319,7 @@ export function RequestsSection() {
             onClick={() => setComposing(true)}
             title="点一首"
             aria-label="点一首"
-            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent text-white transition-colors hover:brightness-110"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full bg-accent-strong text-canvas transition-colors hover:brightness-95"
           >
             <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round">
               <path d="M8 3v10M3 8h10" />

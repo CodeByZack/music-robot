@@ -296,7 +296,7 @@ function EditDialog({
           <button
             type="submit"
             disabled={!canSubmit || busy}
-            className="h-9 rounded-full bg-accent px-4 text-nav font-medium text-white transition-colors hover:brightness-110 disabled:opacity-40"
+            className="h-9 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95 disabled:opacity-40"
           >
             {busy ? '保存中…' : '保存'}
           </button>

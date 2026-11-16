@@ -71,7 +71,7 @@ export function ReportDialog({ songId, onClose }: { songId: number; onClose: () 
             <button
               onClick={submit}
               disabled={busy}
-              className="h-8 rounded-full bg-accent px-4 text-note font-medium text-white transition-colors hover:brightness-110 disabled:opacity-40"
+              className="h-8 rounded-full bg-accent-strong px-4 text-note font-medium text-canvas transition-colors hover:brightness-95 disabled:opacity-40"
             >
               {busy ? '提交中…' : '提交'}
             </button>

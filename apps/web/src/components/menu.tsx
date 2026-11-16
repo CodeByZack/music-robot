@@ -26,25 +26,11 @@ export interface MenuItem {
   hint?: string;
   /** 给路由跳转用（渲染成 `<Link>`，别用整页刷新）。与 `onClick` 二选一。 */
   to?: string;
-  /** 异步也行 —— `keepOpen` 的项要等它完成后重新拉二级列表。 */
+  /** 异步也行。 */
   onClick?: () => void | Promise<void>;
   /** 危险动作（覆盖文件 / 退出登录这类）—— 用强调色标出来。 */
   danger?: boolean;
   disabled?: boolean;
-  /**
-   * 点开一个**二级列表**（比如「添加到歌单」）。与 `to` / `onClick` 互斥。
-   *
-   * 传函数而不是数组：内容要现拉（歌单列表会变），而且不想在菜单打开的瞬间
-   * 就把请求打出去 —— 用户可能只是想点别的项。
-   */
-  submenu?: () => Promise<MenuItem[]>;
-  /**
-   * 点完**不关菜单**。
-   *
-   * 用在「需要当场看到结果」的操作上 —— 比如添加到歌单，关掉菜单用户就不知道
-   * 到底加没加成功。这类项自己负责把状态反映到 label / hint 上。
-   */
-  keepOpen?: boolean;
 }
 
 export function MenuButton({
@@ -76,35 +62,16 @@ export function MenuButton({
   const panelRef = useRef<HTMLDivElement | null>(null);
   /** 面板的 fixed 坐标；`null` = 还没量过（先藏着渲染一次，量完再显形）。 */
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
-  /** 二级列表的内容；`null` = 在顶层。 */
-  const [sub, setSub] = useState<MenuItem[] | null>(null);
-  const [subTitle, setSubTitle] = useState('');
-  /** 当前二级列表的加载器。点完 `keepOpen` 项要**重新拉一遍** ——
-      否则列表是打开那一刻的快照，「已添加」这种状态更新不到。 */
-  const subLoaderRef = useRef<(() => Promise<MenuItem[]>) | null>(null);
-
-  /** 展开二级列表 —— 现拉内容，拉之前先显示「载入中」。 */
-  async function openSub(title: string, load: () => Promise<MenuItem[]>) {
-    subLoaderRef.current = load;
-    setSubTitle(title);
-    setSub([]);
-    try {
-      setSub(await load());
-    } catch (e) {
-      setSub([{ label: e instanceof Error ? e.message : '载入失败', disabled: true }]);
-    }
-  }
-
   /**
    * 面板跳出了 trigger 的 DOM 子树（portal 到 body），所以位置得**自己算**：
    * 贴右对齐时右边缘对齐 trigger，放不下就往上翻，并且始终留在视口里。
-   * 依赖里带 `sub` 是因为二级列表加载完高度会变，得重新量一次。
+   * 依赖里带 `items.length` 是因为条目数量变了高度会变，得重新量一次。
    */
   function place() {
     const t = wrapRef.current?.getBoundingClientRect();
     const p = panelRef.current;
     if (!t || !p) return;
-    const w = p.offsetWidth || 188;
+    const w = p.offsetWidth || 160;
     const h = p.offsetHeight || 160;
     const gap = 6;
     const edge = 8;
@@ -132,7 +99,7 @@ export function MenuButton({
       window.removeEventListener('scroll', place, true);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, sub, items.length]);
+  }, [open, items.length]);
 
   useEffect(() => {
     if (!open) return;
@@ -155,8 +122,6 @@ export function MenuButton({
   }, [open]);
 
   function toggle() {
-    // 每次打开都从顶层开始，别把上次的二级列表留着
-    if (!open) setSub(null);
     setOpen((v) => !v);
   }
 
@@ -191,50 +156,18 @@ export function MenuButton({
               left: pos?.left ?? -9999,
               visibility: pos ? 'visible' : 'hidden',
             }}
-            className="fixed z-50 min-w-[188px] rounded-lg border border-line bg-panel py-1 shadow-[0_10px_34px_rgba(0,0,0,.55)]"
+            className="fixed z-50 w-max min-w-[120px] max-w-[280px] rounded-lg border border-line bg-panel py-1 shadow-[0_10px_34px_rgba(0,0,0,.55)]"
           >
-          {/* 一级才显示 header（用户信息那种）；进二级后顶部换成「返回」 */}
-          {sub === null && header && (
+          {header && (
             <div className="border-b border-line-weak px-3 pt-2 pb-2.5">{header}</div>
           )}
 
-          {sub !== null && (
-            <button
-              type="button"
-              role="menuitem"
-              onClick={(e) => {
-                e.stopPropagation();
-                setSub(null);
-              }}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-nav text-ink-3 transition-colors hover:bg-surface-hover"
-            >
-              <svg
-                className="ico-xs shrink-0"
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.5}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                {/* 「返回」指向**左** —— 退回到上一层 */}
-                <path d="M10 3.5 5 8l5 4.5" />
-              </svg>
-              <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">
-                {subTitle}
-              </span>
-            </button>
-          )}
 
-          {sub !== null && sub.length === 0 && (
-            <div className="px-3 py-2 text-nav text-ink-4">载入中…</div>
-          )}
-
-          {(sub ?? items).map((it, idx) => {
+          {items.map((it, idx) => {
             const cls = [
-              'flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-nav transition-colors',
+              'flex w-full items-center gap-3 px-3 py-2 text-left text-nav transition-colors',
               it.disabled ? 'cursor-not-allowed text-ink-4' : 'hover:bg-surface-hover',
-              !it.disabled && it.danger ? 'text-accent' : !it.disabled ? 'text-ink-2' : '',
+              !it.disabled && it.danger ? 'text-danger' : !it.disabled ? 'text-ink-2' : '',
             ].join(' ');
             const inner = (
               <>
@@ -243,21 +176,7 @@ export function MenuButton({
                 </span>
                 <span className="flex shrink-0 items-center gap-1.5">
                   {it.hint && <span className="text-cap text-ink-4">{it.hint}</span>}
-                  {it.submenu && (
-                    <svg
-                      className="ico-xs text-ink-4"
-                      viewBox="0 0 16 16"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth={1.5}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      {/* 二级菜单指示器指向**右**（还有一层可以展开）。
-                          之前和上面的「返回」写反了 —— 用户反馈「怎么是箭头呢」。 */}
-                      <path d="M6 3.5 11 8l-5 4.5" />
-                    </svg>
-                  )}
+
                 </span>
               </>
             );
@@ -283,17 +202,8 @@ export function MenuButton({
                 disabled={it.disabled}
                 onClick={(e) => {
                   e.stopPropagation();
-                  // 有二级就先展开，别关菜单 —— 关了就没地方显示列表了
-                  if (it.submenu) {
-                    void openSub(it.label, it.submenu);
-                    return;
-                  }
-                  if (!it.keepOpen) setOpen(false);
-                  void Promise.resolve(it.onClick?.()).finally(() => {
-                    // 不关菜单的操作，等它做完重新拉一遍二级列表，状态才更新得上
-                    const load = subLoaderRef.current;
-                    if (it.keepOpen && load) void openSub(subTitle, load);
-                  });
+                  setOpen(false);
+                  void it.onClick?.();
                 }}
                 className={cls}
               >

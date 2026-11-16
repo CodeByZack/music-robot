@@ -29,7 +29,7 @@ export function Act({
         primary
           ? 'bg-accent-soft font-medium text-accent hover:brightness-125'
           : danger
-            ? 'text-accent hover:bg-accent-soft'
+            ? 'text-danger hover:bg-danger/10'
             : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
       ].join(' ')}
     >
