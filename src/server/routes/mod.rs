@@ -18,6 +18,7 @@
 //! 受保护子 Router；去重键归一化、合并投票、权限口径与状态机见 routes::requests 头注释。
 //! 管理端其余路由属于 S19–S23 中尚未落地的部分，不要提前塞进来。
 
+use axum::body::Body;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{header, HeaderValue, Method, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
@@ -329,8 +330,8 @@ pub fn build_router(state: AppState) -> AppRouter {
         .merge(protected)
         .merge(tags_router)
         .merge(media)
-        // 未知路径与不支持的方法都回统一错误形状，而不是 axum 默认的空 body。
-        .fallback(not_found)
+        // 未知路径：先当静态资源找（前端产物已经打进二进制），找不到再回统一 404。
+        .fallback(serve_static_or_not_found)
         .method_not_allowed_fallback(method_not_allowed)
         .layer(build_cors())
         .with_state(state)
@@ -430,7 +431,44 @@ async fn healthz(State(state): State<AppState>) -> Response {
     }
 }
 
-/// 未知路径：统一 404 形状。
+/// 未知路径：先找打进二进制的前端产物，再回统一 404。
+///
+/// 三档（顺序有语义）：
+/// 1. `/api/*` 一律走 JSON 404 —— 接口写错时回一个 HTML 壳子最难排查；
+/// 2. 文件命中 → 原样返回（`/assets/*` 带哈希，长缓存）；
+/// 3. 其余（前端路由）→ index.html，交给 React Router。
+async fn serve_static_or_not_found(uri: Uri) -> Response {
+    let path = uri.path();
+    if path.starts_with("/api/") {
+        return not_found(uri).await.into_response();
+    }
+
+    let cache = if path.starts_with("/assets/") {
+        // Vite 产物名里带内容哈希：同一个 URL 永远不会变，可以缓存一年
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-store"
+    };
+
+    if let Some((bytes, mime)) = crate::server::web::lookup(path) {
+        return static_response(bytes, mime, cache);
+    }
+    if let Some(index) = crate::server::web::index() {
+        // 前端路由（/settings/requests、/songs/3/edit）刷新时也要能打开
+        return static_response(index, "text/html; charset=utf-8", "no-store");
+    }
+    not_found(uri).await.into_response()
+}
+
+fn static_response(bytes: &'static [u8], mime: &'static str, cache: &'static str) -> Response {
+    let mut response = Response::new(Body::from(bytes));
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(mime));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    response
+}
+
+/// 未知接口：统一 404 形状。
 async fn not_found(uri: Uri) -> ApiError {
     ApiError::not_found(format!("请求的接口不存在: {}", uri.path()))
 }

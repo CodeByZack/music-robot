@@ -38,6 +38,7 @@ pub mod library_roots;
 pub mod plugins;
 pub mod routes;
 pub mod state;
+pub mod web;
 
 #[cfg(test)]
 mod tests;

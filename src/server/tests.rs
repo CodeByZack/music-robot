@@ -147,8 +147,10 @@ async fn healthz_reports_503_when_db_unavailable() {
 #[tokio::test]
 async fn unknown_route_returns_unified_404() {
     let (state, _temp) = test_state();
+    // 用 /api/ 前缀：非 API 路径现在会落到前端产物（打进二进制时回 index.html），
+    // 只有 API 才是「未知接口 = 404」。
     let resp = build_router(state)
-        .oneshot(get("/no/such/route"))
+        .oneshot(get("/api/no/such/route"))
         .await
         .expect("oneshot");
     assert_eq!(resp.status(), StatusCode::NOT_FOUND);

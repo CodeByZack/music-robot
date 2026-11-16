@@ -1,9 +1,10 @@
-# AGENT-HANDOFF.md —— 接手 music-robot 剩余工作
+# 接手 music-robot（唯一一份 handoff）
 
-> **这份是给「下一个 agent」的**：边界、现状、剩下什么、不能破的规矩、我踩过的坑。
-> 深度设计文档是 [`HANDOFF.md`](HANDOFF.md)（1200 行，含移植史与设计推演），
-> 需要「为什么这么设计」时再翻它。**这份里的所有数字都是 2026-11-06 晚上重新实测的**，
-> 不是抄的 —— 过期数字在这个项目里算 bug。
+> **这份是给「下一个 agent / 下一个接手的人」的**：怎么跑、现状、剩什么、不能破的规矩、踩过的坑。
+> 原来的 HANDOFF.md（1200 行设计推演）已经并进来 —— 测试数据与 WAV 配方见附录 A，
+> 生产路径的 unwrap 复核口径见附录 B，TS→Rust 的完整移植史留在 git 历史里（附录 C）。
+>
+> **所有数字都是重测的**，不是抄的 —— 过期数字在这个项目里算 bug。
 
 ---
 
@@ -468,7 +469,7 @@ packages/core/            ★ 两端共用：api / types / player-queue / resume
                           零依赖零构建；**不碰任何宿主 API**（判据：这段代码在 Node 里能跑吗）
 docs/design.md            从飞牛音乐抽的设计系统（色板/字阶/间距/圆角/7 个手法/§9 令牌）
 docs/expo-rn-ui-libs-research.md   RN 组件库调研（含「读文档 vs 实际用」的差异记录）
-HANDOFF.md                ★ 深度设计文档（1200 行）
+docs/handoff.md            ★ 你正在读的这份（含附录）
 music-server-architecture.excalidraw  ★ 28 步计划与进度（区块 ⑫）
 plugins/musicbrainz.js    唯一的生产插件（真实刮削）；plugins/examples/ 是示例
 scripts/api_test.mjs      端到端 API 脚本（起真服务；会拒绝跑陈旧二进制）
@@ -483,7 +484,7 @@ apps/<app>/src/adapters/   宿主能力：token 存储、音频播放
 
 将来做移动端时，**只需要新写 `token-store.native.ts` / `audio.native.ts` 两个文件**，
 core 一行不用改。这是当初选「Expo 壳 + Web 写 React DOM」的直接原因
-（取舍过程见 `HANDOFF.md` §6.6）。
+（取舍过程见 git 历史里的旧 HANDOFF.md §6.6）。
 
 ---
 
@@ -492,7 +493,7 @@ core 一行不用改。这是当初选「Expo 壳 + Web 写 React DOM」的直�
 ### 5.1 硬性
 
 1. **生产路径（`src/`）不写 `unwrap` / `expect` / `panic!`**。测试里随便用。
-   复核命令在 `HANDOFF.md` §7.5。
+   复核命令在附录 B。
 2. **中文**。注释、日志、界面文案、提交信息全是中文。
 3. **`cargo` 一律套 `timeout`**（`timeout 600 cargo build`）。这台是 ARM NAS，卡住会很难看。
 4. **加依赖前先问用户**。Cargo.toml 里每条依赖都写了引入理由，别绕过。
@@ -507,7 +508,7 @@ core 一行不用改。这是当初选「Expo 壳 + Web 写 React DOM」的直�
 | MusicBrainz 插件的 `album` 几乎永远为空 | **刻意留空**。搜索接口返回的 releases 是截断的，补 lookup 会把「别人的再版」当用户的原专辑写进库 |
 | MusicBrainz 的 `score` / 返回顺序 | 中文曲库里**没有区分度**（实测同一查询连打 4 次，正确歌手一会儿第 1 一会儿掉出前 3，候选全是 score=100）。真正能区分的是**本地歌手 + 时长**，插件的 `rankKey` 就是按它们排的 |
 | 刮削**直接写原文件**、没有备份 | 但已加了「只入库不写文件」档位（`write_files`，**默认 false**）。逐曲日志（before→after）是覆盖后唯一的痕迹，**别删** |
-| 媒体端点收 cookie | 只挂 `require_auth_media` 的媒体子路由、**且只认 GET**；其余接口只认 Authorization 头（CSRF 面 = 0）。有变异测试锁死，见 `HANDOFF.md` §3「媒体端点鉴权」 |
+| 媒体端点收 cookie | 只挂 `require_auth_media` 的媒体子路由、**且只认 GET**；其余接口只认 Authorization 头（CSRF 面 = 0）。有变异测试锁死，见旧 HANDOFF.md §3「媒体端点鉴权」 |
 
 ---
 
@@ -626,3 +627,96 @@ gh api repos/CodeByZack/music-robot/commits/<远端SHA> --jq '.commit.tree.sha,.
 **建议的第一步**：先跑 §1 的命令把服务起起来，用 `fixtures/` 当曲库（9 个真音频，
 扫进去 8 首），把 14 个页面点一遍。**亲眼看过再动手** —— 这个项目里
 「看着能跑」和「真能跑」差得挺远的。
+
+---
+
+## 附录 A · 测试数据（fixtures/）与 WAV 配方
+
+### 8.3 测试数据（`fixtures/`）
+
+`fixtures/`（65M，9 个文件）**不入库**（`.gitignore` 忽略）。内容是：
+
+| 文件 | 用途 |
+|---|---|
+| 6 × mp3/flac | 真实脏数据样本（广告词 / GBK 乱码 / ID3v1 垃圾尾），scan / read 告警检测素材 |
+| `tagged.wav` / `plain.wav` / `oddpad.wav` | WAV 读写用例（有标签 / 无标签 / **奇数 padding**）|
+
+**重建方式**（仅当文件丢失时；依赖 TS 仓库的 `samples/`，所以删 TS 前务必先备份 `fixtures/`）：
+
+```bash
+cd /vol1/@appshare/dsh/data/music-robot
+rm -rf fixtures && mkdir fixtures
+cp -a /vol1/@appshare/dsh/data/tagwash-test/samples/*            fixtures/   # 6 个音乐样本，64M
+cp -a /vol1/@appshare/dsh/data/tagwash-test/tests/fixtures/*.wav fixtures/   # 3 个小 WAV，712K
+chmod 755 fixtures && chmod 644 fixtures/*
+```
+
+WAV 样本的原始配方（**可复现，勿手工摆字节**）：
+
+```bash
+cd /vol1/@appshare/dsh/data/tagwash-test && mkdir -p tests/fixtures
+# 无标签：验证「空」与「解析失败」可区分（占位实现曾对此假成功）
+ffmpeg -y -i "samples/华夏传说 - 凤凰传奇.mp3" -t 2 -map_metadata -1 -c:a pcm_s16le -ar 44100 -ac 2 tests/fixtures/plain.wav
+# 全字段 LIST INFO：INAM/IART/IPRD/ICRD/IGNR/ICMT 映射
+ffmpeg -y -i "samples/华夏传说 - 凤凰传奇.mp3" -t 2 -c:a pcm_s16le -ar 44100 -ac 2 \
+  -metadata title="测试标题" -metadata artist="测试歌手" -metadata album="测试专辑" \
+  -metadata date="2019" -metadata genre="Rock" -metadata comment="测试备注" tests/fixtures/tagged.wav
+# 奇数长度 INFO 子项（单字符标题 + 8kHz 单声道）：专门踩 RIFF 偶对齐 pad
+ffmpeg -y -i "samples/华夏传说 - 凤凰传奇.mp3" -t 1 -c:a pcm_s16le -ar 8000 -ac 1 \
+  -metadata title="奇" -metadata artist="短名A" tests/fixtures/oddpad.wav
+```
+
+Ground truth（ffprobe）：plain/tagged = 2.000s / 44100Hz / 16bit / 2ch；oddpad = 1.000s / 8000Hz / 16bit / 1ch。
+
+⚠️ **不要在 `fixtures/` 上直接跑 `wash --apply`** —— 那是**对照基线**，改坏了得重拷。
+测试代码都自己 `cp` 到 `target/` 下再折腾。
+
+---
+
+---
+
+## 附录 B · 生产路径「零 unwrap」复核口径
+
+### B.1 错误类型分离
+
+- **IO 错误 ≠ 路径越权**。`FsError::Escape` 和 `FsError::Io` 必须分开、可观测 ——
+  服务端要能区分「用户传了坏路径」和「磁盘出问题了」。
+- **生产路径零 `unwrap` / `expect` / `panic!`**；测试里随便用。
+  ⚠️ **2026-09 复核口径：这条指「生产路径无可达 panic」，不是字面零命中。**
+  按下方的命令剔掉 `#[cfg(test)]` 后，`src/` 里仍有 **15 处**常编命中，逐条确认**全部不可失败**：
+  - **11 处是构造上不可失败的惯用法** —— `tag/read/flac.rs`×3、`tag/read/probe.rs`×3 是
+    `slice[..4].try_into().unwrap()`（上一行刚做过长度守卫）；`tag/read/dispatch.rs`×2、
+    `tag/write/flac_writer.rs`×1、`tag/write/intent.rs`×1 是 `is_some()` 守卫之后的解包；
+    `logger.rs`×1 是对 `json!({...})` 字面量取 `as_object_mut()`。
+  - **4 处是 `cli/io.rs` 里 `CollectingIO` 的 `Mutex::lock().unwrap()`** —— **唯一真正可失败**的一类
+    （Mutex 中毒即 panic），且该类型**没有 `#[cfg(test)]` 门控**，是 `pub` 且常编的「测试用」辅助类型。
+    与 §1 警告的「std Mutex 不可重入」同源，动它前先想清楚影响面。
+  - 另有两个文件计数很高但**不算**：`src/server/tests.rs`（39 处）和 `src/watcher/inotify_poc.rs`（6 处）——
+    它们的门控写在**父模块**里（`src/server/mod.rs` 的 `#[cfg(test)] mod tests;`、
+    `src/watcher/mod.rs` 的 `#[cfg(test)] mod inotify_poc;`）。
+    **只在文件内部搜 `#[cfg(test)]` 会把这两个文件误判成生产代码。**
+
+  ```bash
+  # 复核：剔掉每个文件从 #[cfg(test)] 起至文件尾的测试代码，再统计
+  python3 -c "
+  import re,pathlib
+  pat=re.compile(r'\.unwrap\(\)|\.expect\(|panic!\(|unreachable!\(')
+  for p in sorted(pathlib.Path('src').rglob('*.rs')):
+      s=p.read_text(encoding='utf-8',errors='replace'); i=s.find('#[cfg(test)]')
+      n=len(pat.findall(s if i<0 else s[:i]))
+      if n: print(n,p)
+  "
+  # 期望 60 命中 = 真实 15 + server/tests.rs 39 + watcher/inotify_poc.rs 6（后两者即上面的误报）
+  ```
+  （`examples/` 目录已于 2026-11-15 删除：两个 cargo run --example 的排查小工具，没人用。）
+- 面向用户 / 客户端的错误文案**一律中文**；内部细节（服务器路径、SQL、stderr）只进日志。
+
+---
+
+## 附录 C · TS → Rust 移植史
+
+早期 HANDOFF.md 有 300 行逐模块的移植对照表（哪个 TS 文件对应哪个 Rust 模块、
+哪些行为是刻意保持一致的）。只有在「怀疑某个行为被移植错了」时才用得上，已归档在 git 历史：
+
+     git log --follow -- HANDOFF.md        # 找删除前的提交
+     git show <那个提交>:HANDOFF.md        # 第 11 节就是移植史

@@ -1,10 +1,10 @@
 //! WAV 读侧测试。
-//! ⚠️ fixture 由 ffmpeg 从样本现场生成（配方见 HANDOFF.md §8.3），**非手工摆字节**。
+//! ⚠️ fixture 由 ffmpeg 从样本现场生成（配方见 docs/handoff.md 附录 A），**非手工摆字节**。
 use music_robot::tag::read::read_tags;
 
 fn fx(name: &str) -> std::path::PathBuf {
     let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures").join(name);
-    assert!(p.exists(), "fixture 缺失：{}（重建方式见 HANDOFF.md §8.3）", p.display());
+    assert!(p.exists(), "fixture 缺失：{}（重建方式见 docs/handoff.md 附录 A）", p.display());
     p
 }
 
