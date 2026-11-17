@@ -25,7 +25,7 @@
 
 use std::path::Path;
 
-use crate::config::{split_roots, Config, LIBRARY_ROOTS_ENV};
+use crate::config::{split_roots, Config, MUSIC_DIR_ENV};
 use crate::db::pool::DbPool;
 use crate::db::repos::server_settings;
 use crate::serverlog;
@@ -142,10 +142,10 @@ pub fn validate(paths: &[String]) -> Result<Vec<String>, RootsError> {
 
 /// 提醒：数据库权威之后，环境变量不再生效。启动时只喊一次（在这里，不在每请求的路径上）。
 pub fn warn_if_env_ignored(source: RootsSource) {
-    if source == RootsSource::Database && std::env::var(LIBRARY_ROOTS_ENV).is_ok() {
+    if source == RootsSource::Database && std::env::var(MUSIC_DIR_ENV).is_ok() {
         serverlog::warn(
             "library",
-            format!("库根以数据库为准；环境变量 {LIBRARY_ROOTS_ENV} 已不再生效（要改请在设置页里改）"),
+            format!("库根以数据库为准；环境变量 {MUSIC_DIR_ENV} 已不再生效（要改请在设置页里改）"),
         );
     }
 }

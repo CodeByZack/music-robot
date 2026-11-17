@@ -7,7 +7,7 @@ import { ensureAdmin, ensureScanned, login, snapshotLibrary, token, waitForScrap
  * 最有价值的一条：点「用这条」只是**填表单**，不能改列表。
  * 接口测试看不出这个区别（它只验 dry_run 返回的 diff），只有走界面才知道。
  *
- * 已知前提：E2E 后端会用仓库的 plugins/（脚本传了 MR_PLUGINS_DIR），
+ * 已知前提：E2E 后端会把仓库的 plugins/examples 拷进 <数据目录>/plugins，
  * 所以「让插件查一下」会有真实候选 —— 但它会联网（QQ/网易云等），可能慢或不稳。
  * 想彻底离线的话，给脚本指向一个只含假插件的目录。
  */

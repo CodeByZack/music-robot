@@ -111,7 +111,7 @@ pub fn log_load_report(dir: &std::path::Path, registry: &PluginRegistry) {
                 "plugin",
                 format!(
                     "插件目录「{}」里一个可用的刮削插件都没有，POST /api/scrape 会把所有歌标记为 failed。\
-                     请放入 scraper 单文件插件（可参考 plugins/examples/example.js），或改 plugins.dir / MR_PLUGINS_DIR。",
+                     请放入 scraper 单文件插件（可参考仓库里的 plugins/examples/example.js）。",
                     dir.display()
                 ),
             );
@@ -120,7 +120,7 @@ pub fn log_load_report(dir: &std::path::Path, registry: &PluginRegistry) {
                 "plugin",
                 format!(
                     "插件目录「{}」不存在，没有任何刮削插件，POST /api/scrape 会把所有歌标记为 failed。\
-                     请把插件放进去，或改 plugins.dir / MR_PLUGINS_DIR 指向正确目录。",
+                     把插件放进去就行（目录会在启动时自动建好）。",
                     dir.display()
                 ),
             );

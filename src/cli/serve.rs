@@ -35,6 +35,74 @@ fn flag_value(parsed: &ParsedArgs, name: &str) -> Result<Option<String>, UsageEr
     }
 }
 
+/// 首次启动生成 JWT 密钥并落盘（`<数据根>/jwt.secret`，权限 0600）。
+///
+/// 为什么要有这一段：单二进制交付时，让用户先去 export MR_JWT_SECRET 才能注册账号，
+/// 等于「能下载、不能使用」。所以环境变量没给就自己生成一个，之后一直复用。
+/// 返回 `None` = 用户显式给了密钥，没碰磁盘；`Some(path)` = 读的或新写的那个文件。
+fn ensure_jwt_secret(cfg: &mut Config) -> Result<Option<std::path::PathBuf>, String> {
+    if !cfg.server.jwt_secret.trim().is_empty() {
+        return Ok(None);
+    }
+    // 密钥跟数据库同一个目录：数据根搬走时它一起走。
+    let dir = Path::new(&cfg.database.path)
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    let path = dir.join("jwt.secret");
+
+    if let Ok(existing) = std::fs::read_to_string(&path) {
+        let trimmed = existing.trim();
+        if !trimmed.is_empty() {
+            cfg.server.jwt_secret = trimmed.to_string();
+            return Ok(Some(path));
+        }
+    }
+
+    let secret = random_secret();
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("数据目录建不出来（{}）：{e}", dir.display()))?;
+    std::fs::write(&path, format!("{secret}\n"))
+        .map_err(|e| format!("写不了密钥文件（{}）：{e}", path.display()))?;
+    // 只有本用户能读。失败不致命，继续启动。
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    cfg.server.jwt_secret = secret;
+    Ok(Some(path))
+}
+
+/// 32 字节随机数转 hex。优先 `/dev/urandom`；读不到就退回 sha256(时间 + pid)。
+///
+/// 不用 rand 是为了不新增依赖：`/dev/urandom` 在 macOS / Linux 上都有，
+/// 而退路用的 sha2 本来就是依赖（口令哈希那条线）。
+fn random_secret() -> String {
+    use sha2::{Digest, Sha256};
+    use std::io::Read;
+
+    let mut bytes = [0u8; 32];
+    let from_os = std::fs::File::open("/dev/urandom")
+        .and_then(|mut f| f.read_exact(&mut bytes))
+        .is_ok();
+    if !from_os {
+        let mut hasher = Sha256::new();
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        hasher.update(now.to_le_bytes());
+        hasher.update(std::process::id().to_le_bytes());
+        hasher.update(bytes);
+        bytes.copy_from_slice(&hasher.finalize());
+    }
+    let mut out = String::with_capacity(64);
+    for b in bytes {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
 pub fn run_serve(argv: &[&str], io: &dyn CommandIO) -> Result<i32, UsageError> {
     if wants_help(argv) {
         io.log(SERVE_USAGE);
@@ -115,6 +183,48 @@ pub fn run_serve(argv: &[&str], io: &dyn CommandIO) -> Result<i32, UsageError> {
             cfg.log.level
         ),
     );
+
+    // ── 2.5) 零配置兜底：JWT 密钥（没给就生成）+ ffmpeg 探测（没有就降级）──
+    match ensure_jwt_secret(&mut cfg) {
+        Ok(Some(path)) => crate::serverlog::info(
+            "server",
+            format!("JWT 密钥：{}（自动生成 / 复用，仅本用户可读）", path.display()),
+        ),
+        Ok(None) => {}
+        Err(e) => {
+            io.error(&format!("JWT 密钥准备失败：{e}"));
+            return Ok(1);
+        }
+    }
+
+    // 插件目录：不存在就建好 —— 用户拿到单二进制后，第一件事是把插件丢进去。
+    if !Path::new(&cfg.plugins.dir).is_dir() {
+        match std::fs::create_dir_all(&cfg.plugins.dir) {
+            Ok(()) => crate::serverlog::info(
+                "plugin",
+                format!("已建插件目录 {}（把插件丢进去，重启或点重新加载即可）", cfg.plugins.dir),
+            ),
+            Err(e) => crate::serverlog::warn(
+                "plugin",
+                format!("建不了插件目录 {}：{e}", cfg.plugins.dir),
+            ),
+        }
+    }
+
+    // ffmpeg 是**可选**的：没有它只是不能转码 / 探测时长，库和服务照常。
+    let ffmpeg_ok = std::process::Command::new(&cfg.audio.ffmpeg_path)
+        .arg("-version")
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ffmpeg_ok {
+        crate::serverlog::warn(
+            "audio",
+            "没找到 ffmpeg：转码与时长探测不可用（其余功能正常；装上后重启即可）".to_string(),
+        );
+    }
 
     // 库根不存在**不算错**（外接盘没挂上时还得能启动），但必须吼一声。
     // 否则用户看到的是「scan 完成：遍历 0」、库永远空的，而日志里一个字都没有 ——
@@ -210,5 +320,79 @@ pub fn run_serve(argv: &[&str], io: &dyn CommandIO) -> Result<i32, UsageError> {
             io.error(&format!("服务运行失败：{e}"));
             Ok(1)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("mr-jwt-{tag}-{}-{nanos}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("建临时目录");
+        dir
+    }
+
+    #[test]
+    fn jwt_secret_is_generated_once_and_reused() {
+        let dir = temp_dir("reuse");
+        let mut cfg = Config::defaults();
+        cfg.database.path = dir.join("music.db").to_string_lossy().into_owned();
+        cfg.server.jwt_secret = String::new();
+
+        let first = ensure_jwt_secret(&mut cfg).expect("应能生成");
+        let path = first.expect("应该是新生成的文件");
+        assert!(path.exists(), "密钥文件必须落盘");
+        assert_eq!(cfg.server.jwt_secret.len(), 64, "32 字节 → 64 位 hex");
+        assert!(
+            cfg.server.jwt_secret.chars().all(|c| c.is_ascii_hexdigit()),
+            "必须是 hex"
+        );
+
+        let written = std::fs::read_to_string(&path).expect("读回密钥");
+        assert_eq!(
+            written.trim(),
+            cfg.server.jwt_secret,
+            "磁盘上的内容必须和内存里的一致"
+        );
+
+        // 重启一次：复用同一个密钥（否则每次重启所有 token 都失效）
+        let mut again = Config::defaults();
+        again.database.path = cfg.database.path.clone();
+        again.server.jwt_secret = String::new();
+        ensure_jwt_secret(&mut again).expect("应能复用");
+        assert_eq!(again.server.jwt_secret, cfg.server.jwt_secret);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn explicit_secret_wins_and_touches_nothing() {
+        let dir = temp_dir("explicit");
+        let mut cfg = Config::defaults();
+        cfg.database.path = dir.join("music.db").to_string_lossy().into_owned();
+        cfg.server.jwt_secret = "already-set".to_string();
+
+        let got = ensure_jwt_secret(&mut cfg).expect("显式设置时不该报错");
+        assert!(got.is_none(), "显式密钥不该生成文件");
+        assert_eq!(cfg.server.jwt_secret, "already-set");
+        assert!(
+            !dir.join("jwt.secret").exists(),
+            "显式密钥不该顺带写盘"
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn random_secrets_differ() {
+        let a = random_secret();
+        let b = random_secret();
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, b, "两次生成必须不同");
     }
 }

@@ -125,32 +125,42 @@ $B wash   ./music --unset comment --bak --apply # 批量清洗，写前备份
 ### 起服务
 
 ```bash
-export MR_DATABASE_PATH=/tmp/music.db
-export MR_LIBRARY_ROOTS=/path/to/music        # 多个根用 : 或 , 分隔
-export MR_JWT_SECRET=$(head -c32 /dev/urandom | base64)
-export MR_PLUGINS_DIR=$PWD/plugins
+# 一个变量都不用设也能起来：自动建数据目录、生成 JWT 密钥、监听 8080
+./target/release/music-robot serve --host 127.0.0.1 --port 18099
 
-$B serve --host 127.0.0.1 --port 18099
+# 想指定数据放哪 / 曲库在哪时：
+#   MR_DATA_DIR=/srv/music-robot ./target/release/music-robot serve
+#   MR_MUSIC_DIR=/volume1/Music ./target/release/music-robot serve
 
 curl -s localhost:18099/healthz               # 顺带看插件加载情况
 ```
 
-配置加载顺序：**内置默认值 → 配置文件 → `.env` → `MR_*` 环境变量 → 命令行**。变量未设置 = 不动；设置成空白串会**直接报错**（早失败好过静默用半截配置）。
+配置加载顺序：**内置默认值 → 配置文件 → `.env` → `MR_*` 环境变量 → 命令行**。变量未设置 = 不动；设置成空白串会**直接报错**（早失败好过静默用半截配置）—— 唯一的例外是 `MR_MUSIC_DIR`，空串按「没设」处理。
 
 `.env` 由 [`dotenvy`](https://crates.io/crates/dotenvy) 在 `serve` 启动时读取（当前目录及父目录），且**不覆盖已存在的变量** —— 所以真环境变量总能压过 `.env`，临时覆盖不用改文件。
 
-| 环境变量 | 作用 |
-|---|---|
-| `MR_JWT_SECRET` | JWT 签名密钥 |
-| `MR_LIBRARY_ROOTS` | 曲库根目录（`:` 或 `,` 分隔） |
-| `MR_DATA_DIR` | 数据根：一个变量管住数据库 / 转码缓存 / 日志（默认 `~/.local/share/music-robot`） |
-| `MR_DATABASE_PATH` / `MR_CACHE_DIR` | 单独挪走数据库或缓存（优先于 `MR_DATA_DIR`） |
-| `MR_FFMPEG_PATH` | ffmpeg 可执行文件（走 PATH） |
-| `MR_PLUGINS_DIR` / `MR_SANDBOX` / `MR_PLUGIN_USER` | 插件目录与沙箱（⚠️ 后两者目前**能读能校验，但尚未真正接进沙箱行为**，沙箱用的是固定默认值） |
-| `MR_LOG_LEVEL` | 日志级别 `error`/`warn`/`info`/`debug`/`trace`（写错启动即报错）|
+| 环境变量 | 作用 | 默认值 |
+|---|---|---|
+| `MR_DATA_DIR` | 全部数据（数据库 / 缓存 / 封面 / 日志 / 插件 / 密钥）都在这一个目录下 | `~/.local/share/music-robot`（无 `HOME` 时 `./.data`） |
+| `MR_MUSIC_DIR` | 音乐文件夹。只种一次初值，之后以设置页为准 | 空（启动后到设置页加） |
+| `MR_JWT_SECRET` | JWT 签名密钥 | 空 → 首次启动自动生成到 `<MR_DATA_DIR>/jwt.secret`（0600） |
+| `MR_LOG_LEVEL` | 日志级别 `error`/`warn`/`info`/`debug`/`trace`（写错启动即报错） | `info` |
+
+数据目录内部固定分层（不再各给一个变量）：
+
+```
+<MR_DATA_DIR>/
+├── music.db        # 数据库
+├── covers/         # 封面缓存
+├── transcode/      # 转码缓存
+├── logs/           # 日志
+├── plugins/        # 刮削 / 下载源插件（启动时自动建好）
+└── jwt.secret      # 自动生成的签名密钥
+```
+
+**v0.1 之后移除的变量**（设了也会被忽略）：`MR_DATABASE_PATH`、`MR_CACHE_DIR`、`MR_COVER_DIR`、`MR_PLUGINS_DIR`、`MR_LIBRARY_ROOTS`、`MR_FFMPEG_PATH`、`MR_SANDBOX`、`MR_PLUGIN_USER`、`MR_NO_FFPROBE`。ffmpeg 现在直接在 PATH 里找，找不到只影响转码 / 时长探测。
 
 完整带注释的模板见 [`env.example`](env.example)。
-
 ### 起前端（PC 页面）
 
 后端跑起来**只**提供 API，界面在 `apps/web`（Vite + React）。两个进程，两个端口：
@@ -158,7 +168,7 @@ curl -s localhost:18099/healthz               # 顺带看插件加载情况
 ```bash
 # ① 后端 —— 必须在 8080，前端 dev 代理写死了这个地址
 cp env.example .env          # serve 会自动读当前目录的 .env，不用 source
-vi .env                      # 至少改 MR_JWT_SECRET 和 MR_LIBRARY_ROOTS
+vi .env                      # 可选：想换数据目录 / 曲库位置才需要改
 ./target/release/music-robot serve --host 127.0.0.1 --port 8080
 
 # ② 前端（另开一个终端，仓库根）
@@ -177,14 +187,14 @@ curl -X POST localhost:8080/api/auth/register -H 'content-type: application/json
 
 （之后再加人走 `POST /api/admin/users`，带 admin 的 token。登录后到**设置页点「重新扫描」**才会入库。）
 
-手边没有音乐也能看界面：把 `MR_LIBRARY_ROOTS` 指到仓库自带的 `fixtures/`（9 个真音频文件，扫进去 8 首），扫一下就有内容了。
+手边没有音乐也能看界面：把 `MR_MUSIC_DIR` 指到仓库自带的 `fixtures/`（9 个真音频文件，扫进去 8 首），扫一下就有内容了。
 
 **踩坑速查**
 
 | 现象 | 原因 |
 |---|---|
-| 注册返回 **500 `AUTH_NOT_CONFIGURED`** | 没设 `MR_JWT_SECRET`。服务照常启动、`/healthz` 也 200，只有注册会挂 |
-| 扫描「完成：遍历 0」，库是空的 | `MR_LIBRARY_ROOTS` 指错了。**目录不存在不会启动失败**，启动日志里搜「曲库根不存在」 |
+| 注册返回 **500 `AUTH_NOT_CONFIGURED`** | 数据目录不可写（密钥落不了盘）。日志里搜「JWT 密钥」 |
+| 扫描「完成：遍历 0」，库是空的 | 设置页里的曲库根指错了。**目录不存在不会启动失败**，启动日志里搜「曲库根不存在」 |
 | 前端 404 / 请求全挂 | 后端不在 **8080**（`apps/web/vite.config.ts` 的代理目标写死了；改那一行也行） |
 | `pnpm install` 报 `workspace:*` | 用了 npm/yarn。这个仓库只支持 pnpm |
 | `http://127.0.0.1:5173` 连不上但 `localhost:5173` 能开 | 没加 `--host`。Vite 默认只绑 `localhost`，这台机器上解析成了 `[::1]`，IPv4 就没监听 |

@@ -292,9 +292,9 @@ async function main() {
   // 而本脚本用的是**假 ffmpeg**（产物是垃圾字节）。不隔离就会把用户真实的
   // 缓存目录写脏 —— 而且因为缓存键只有 song_id+audio_hash，
   // 之后用真 ffmpeg 也只会命中那份脏缓存。这条踩过一次，务必保留。
-  // config.rs 目前没有 MR_CACHE_DIR 环境变量，只能用配置文件覆盖。
+  // 缓存目录与 ffmpeg 路径都走配置文件 —— 2026-11-17 起它们不再有环境变量。
+  // 假 ffmpeg 在下面才创建，所以配置文件也等到那时再写。
   const cfgFile = path.join(work, 'config.json');
-  fs.writeFileSync(cfgFile, JSON.stringify({ audio: { cache_dir: cacheDir } }), 'utf-8');
 
   // 拷真实样本进临时曲库（扫描出真实标签）
   const copied = [];
@@ -319,6 +319,9 @@ async function main() {
   fs.writeFileSync(
     fakeFfmpeg,
     `#!/bin/sh\n` +
+      `# 启动探测会调 ffmpeg -version：必须像真 ffmpeg 一样只打印版本、不产出文件，\n` +
+      `# 否则它会把下面那个「最后一个参数当输出文件」的逻辑写成 ./ -version。\n` +
+      `if [ "$1" = "-version" ]; then echo 'ffmpeg version 0.0-fake'; exit 0; fi\n` +
       `echo call >> ${ffmpegCalls}\n` +
       `# 最后一个参数是输出文件；直接写点字节冒充转码结果\n` +
       `for last; do :; done\n` +
@@ -326,6 +329,13 @@ async function main() {
     'utf-8',
   );
   fs.chmodSync(fakeFfmpeg, 0o755);
+
+  // 现在才写配置文件：ffmpeg 路径指向上面这个假脚本。
+  fs.writeFileSync(
+    cfgFile,
+    JSON.stringify({ audio: { cache_dir: cacheDir, ffmpeg_path: fakeFfmpeg } }),
+    'utf-8',
+  );
 
   const countFfmpegCalls = () => {
     try {
@@ -354,23 +364,14 @@ async function main() {
 
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
+  // 2026-11-17 环境变量收敛后只剩 4 个：数据根 / 曲库根 / 密钥 / 日志级别。
+  // 数据库、转码缓存、封面、日志、插件目录全部挂在 MR_DATA_DIR 下面，
+  // 所以只隔离一个目录就能把这些写操作全部关在临时目录里。
   const env = {
     ...process.env,
-    MR_DATABASE_PATH: dbPath,
-    MR_LIBRARY_ROOTS: music,
-    MR_JWT_SECRET: 'api-test-secret',
-    MR_FFMPEG_PATH: fakeFfmpeg,
-    // ⚠️ 必须用 MR_CACHE_DIR，不能只靠上面 config.json 的 audio.cache_dir：
-    // 环境变量优先级高于配置文件，而仓库的 .env 里有 MR_DATA_DIR=./tmp，
-    // 它会**盖掉** config.json 的 cache_dir，把假 ffmpeg 的垃圾字节写进 <repo>/tmp/transcode。
-    // 这条踩过两次（2026-10-02 与 2026-10-16），别再删。
-    MR_CACHE_DIR: cacheDir,
-    // ⚠️ 数据根也必须指向临时目录。数据库 / 转码缓存 / **封面缓存** / 日志
-    // 这四样都挂在它下面：不设的话，扫描抽出来的封面会写进
-    // ~/.local/share/music-robot/covers（用户真实目录），日志也一样。
-    // 上面那几个更具体的变量优先于它，所以覆盖行为不变。
     MR_DATA_DIR: work,
-    MR_PLUGINS_DIR: pluginsDir,
+    MR_MUSIC_DIR: music,
+    MR_JWT_SECRET: 'api-test-secret',
     MR_LOG_LEVEL: process.env.MR_LOG_LEVEL ?? 'warn',
   };
 

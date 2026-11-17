@@ -12,6 +12,12 @@ WORK="$(mktemp -d /tmp/mr-e2e-XXXXXX)"
 
 mkdir -p "$WORK/music" "$WORK/covers"
 
+# 插件目录：**新的固定布局**是 <MR_DATA_DIR>/plugins（2026-11-17 起没有 MR_PLUGINS_DIR）。
+# 这里把仓库自带的假插件（3 个，不联网、confidence 固定 0.95）拷进去 ——
+# 用真插件的话刮削那条会去打 QQ / 网易云 / 酷狗：慢、会抖、CI 里必然翻车。
+mkdir -p "$WORK/plugins"
+cp "$ROOT"/plugins/examples/*.js "$WORK/plugins/" 2>/dev/null || true
+
 # 拷两三首样本当曲库（fixtures 是只读夹具，只拷不改）。
 for f in "老男孩-筷子兄弟.mp3" "华夏传说 - 凤凰传奇.mp3"; do
   [ -f "$ROOT/fixtures/$f" ] && cp "$ROOT/fixtures/$f" "$WORK/music/"
@@ -20,7 +26,7 @@ done
 echo "E2E 隔离目录: $WORK" >&2
 
 # 把「供测试用的音乐目录」写到固定位置，让用例能读到它。
-# 用例会像真用户一样，**在设置页把这条路径加进去** —— 而不是靠 MR_LIBRARY_ROOTS 预埋。
+# 用例会像真用户一样，**在设置页把这条路径加进去** —— 而不是靠 MR_MUSIC_DIR 预埋。
 # 这样既符合真实流程，也顺带覆盖了 PUT /api/library/roots 的成功路径。
 printf '%s' "$WORK/music" > /tmp/mr-e2e-library-path
 
@@ -32,19 +38,14 @@ printf '%s' "$WORK/music" > /tmp/mr-e2e-library-path
 #
 # 其它用例需要登录态的话，在各自的 beforeAll 里走同一个注册入口。
 
-# 插件目录：**指向 plugins/examples，而不是 plugins/**。
-#
-# 那里是仓库自带的假插件（3 个，不联网、confidence 固定 0.95）。
-# 用真插件的话，刮削那条会去打 QQ / 网易云 / 酷狗 —— 慢、会抖、CI 里必然翻车。
-# 测试要的是**确定性**：候选数量、置信度、返回字段都该是固定的。
 # ⚠️ 注释不能夹在 `exec env \` 的续行里：反斜杠换行后 `#` 会把整行截断，
 #    结果 `env` 没有命令参数，只打印一遍环境变量就退出（实测踩过）。
-# ⚠️ **不传 MR_LIBRARY_ROOTS**：那是给 Docker/NAS 部署用的种子。
+# ⚠️ **不传 MR_MUSIC_DIR**：那是给 Docker/NAS 部署用的种子。
 # 传了的话，设置页一进来就有个「不是你填的」路径 —— 正是用户反馈的那个困惑。
 # 测试要让用户从零开始加路径（流程 1 就是这么做的）。
 # ⚠️ **必须在临时目录里启动**。
 #
-# 后端会自动读「当前目录的 .env」，而仓库根的 .env 里有 MR_LIBRARY_ROOTS=./fixtures。
+# 后端会自动读「当前目录的 .env」，而仓库根的 .env 里有 MR_MUSIC_DIR=./fixtures。
 # 那会绕过我们「不预埋库根」的意图：设置页一进来就又有一条「不是你填的」路径，
 # 而且 ./fixtures 是相对路径，CWD 一变就解析不到（日志里那条「曲库根不存在」）。
 # 换到 $WORK 启动，那里没有 .env，库根就是真的空的。
@@ -53,6 +54,5 @@ cd "$WORK"
 exec env \
   MR_DATA_DIR="$WORK" \
   MR_JWT_SECRET=e2e-secret \
-  MR_PLUGINS_DIR="$ROOT/plugins/examples" \
   MR_LOG_LEVEL=warn \
   "$ROOT/target/debug/music-robot" serve --host 127.0.0.1 --port "$PORT"

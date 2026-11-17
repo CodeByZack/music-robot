@@ -28,8 +28,13 @@
 //!   不需要调用方再展开。
 //!   `HOME` 取不到时原样保留 `~`，不报错、不 panic。
 //!
-//! * **敏感项不落配置文件**：`server.jwt_secret` 只从环境变量 `MR_JWT_SECRET`
-//!   或 CLI 来；配置文件里写了也会被接受（便于本地调试），但默认值是空串。
+//! * **零配置能跑**：整个进程只认 4 个环境变量 —— `MR_DATA_DIR`（全部数据）、
+//!   `MR_MUSIC_DIR`（曲库根，可空）、`MR_JWT_SECRET`（空则首次启动自动生成并落盘）、
+//!   `MR_LOG_LEVEL`。数据库 / 缓存 / 封面 / 日志 / 插件目录都是数据根下的**固定子路径**，
+//!   不再各给一个变量（2026-11-17 用户要求收敛）。
+//!
+//! * **敏感项不落配置文件**：`server.jwt_secret` 只从环境变量 `MR_JWT_SECRET` 或 CLI 来；
+//!   两者都没给时，`serve` 会生成一个随机密钥写到 `<数据根>/jwt.secret`（0600）。
 
 use std::collections::HashMap;
 use std::fmt;
@@ -48,12 +53,24 @@ pub const SANDBOX_MODES: [&str; 7] =
 /// 就能把这三样一起搬家，不必分别设三个变量。
 const DEFAULT_DATA_DIR: &str = "~/.local/share/music-robot";
 
-/// 数据根下的某一项（`~` 已展开）。`leaf` 是相对路径，如 `music.db` / `transcode`。
-fn data_dir_path(leaf: &str) -> String {
-    format!("{}/{}", expand_tilde(DEFAULT_DATA_DIR), leaf)
+/// `HOME` 取不到时的数据根（相对进程 cwd）。
+///
+/// ⚠️ 绝不把字面量 `~` 拼进路径 —— 那会在 cwd 下建出一个名叫 `~` 的目录
+/// （2026-11-17 实测：`env -i ./music-robot serve` 就是这么干的）。
+const FALLBACK_DATA_DIR: &str = ".data";
+
+/// 数据根（已展开）。数据库 / 缓存 / 封面 / 日志 / 插件 / 暂存都在它下面。
+fn default_data_root() -> String {
+    match std::env::var("HOME") {
+        Ok(h) if !h.trim().is_empty() => expand_tilde_with(DEFAULT_DATA_DIR, Some(&h)),
+        _ => FALLBACK_DATA_DIR.to_string(),
+    }
 }
-/// 插件目录缺省值。**相对进程 cwd**，所以不做 `~` 展开（也允许用户显式写 `~/plugins`）。
-const DEFAULT_PLUGINS_DIR: &str = "plugins";
+
+/// 数据根下的某一项。`leaf` 是相对路径，如 `music.db` / `transcode`。
+fn data_dir_path(leaf: &str) -> String {
+    format!("{}/{}", default_data_root(), leaf)
+}
 
 /// 库根的环境变量名。
 ///
@@ -62,7 +79,7 @@ const DEFAULT_PLUGINS_DIR: &str = "plugins";
 /// CLI > 环境变量 > config.json > 默认值，而 `serve` 是「先读文件、再
 /// apply_env()」。所以环境变量一旦设了，用户改 config.json 就是白改。
 /// 界面上要显示变量名，两处写死的字符串迟早会漂，引用同一个常量才是单一口径。
-pub const LIBRARY_ROOTS_ENV: &str = "MR_LIBRARY_ROOTS";
+pub const MUSIC_DIR_ENV: &str = "MR_MUSIC_DIR";
 
 /// 服务端配置总入口。
 ///
@@ -340,8 +357,9 @@ impl Config {
             },
             storage: StorageConfig {
                 kind: "local".to_string(),
-                // 曲库根不能为空（validate 会拒绝），默认给容器里最常见的挂载点
-                library_roots: vec!["/music".to_string()],
+                // 默认**不种任何曲库根**：单二进制零配置启动时，机器上的音乐目录因环境而异，
+                // 猜一个错的路径只会让用户以为「扫不到歌」是 bug。启动后到设置页加。
+                library_roots: Vec::new(),
             },
             database: DatabaseConfig {
                 path: data_dir_path("music.db"),
@@ -378,8 +396,8 @@ impl Config {
                 ]),
             },
             plugins: PluginsConfig {
-                // 相对进程 cwd；不展开 ~，因为默认值里根本没有 ~
-                dir: DEFAULT_PLUGINS_DIR.to_string(),
+                // 插件目录跟着数据根走：<数据根>/plugins。用户把插件丢进去即可。
+                dir: data_dir_path("plugins"),
                 sandbox: "auto".to_string(),
                 plugin_user: "music-plugin".to_string(),
                 limits: PluginLimits {
@@ -571,75 +589,41 @@ impl Config {
 
     /// 用环境变量覆盖当前配置（优先级：环境变量 > 配置文件/默认值）。
     ///
+    /// **只认 4 个变量**（2026-11-17 收敛）：
+    ///
+    /// | 环境变量 | 改的是 | 空值语义 |
+    /// |---|---|---|
+    /// | `MR_DATA_DIR` | 数据根：数据库 / 转码缓存 / 封面 / 日志 / 插件全部跟着搬 | 报错 |
+    /// | `MR_MUSIC_DIR` | `storage.library_roots`（单根） | **当作没设**（曲库根留给设置页） |
+    /// | `MR_JWT_SECRET` | `server.jwt_secret` | 报错 |
+    /// | `MR_LOG_LEVEL` | `log.level` | 报错 |
+    ///
     /// `get` 是注入进来的 getter，测试可以传假环境，**不污染进程环境**；
-    /// 生产里传 `&|k| std::env::var(k).ok()`。
-    ///
-    /// | 环境变量 | 字段 |
-    /// |---|---|
-    /// | `MR_JWT_SECRET` | `server.jwt_secret` |
-    /// | `MR_LIBRARY_ROOTS` | `storage.library_roots`（`:` 或 `,` 分隔） |
-    /// | `MR_DATABASE_PATH` | `database.path`（支持 `~`） |
-    /// | `MR_FFMPEG_PATH` | `audio.ffmpeg_path` |
-    /// | `MR_CACHE_DIR` | `audio.cache_dir`（支持 `~`） |
-    /// | `MR_COVER_DIR` | `audio.cover_dir`（支持 `~`） |
-    /// | `MR_LOG_LEVEL` | `log.level` |
-    /// | `MR_SANDBOX` | `plugins.sandbox` |
-    /// | `MR_PLUGIN_USER` | `plugins.plugin_user` |
-    /// | `MR_PLUGINS_DIR` | `plugins.dir`（支持 `~`） |
-    ///
-    /// 变量**未设置**（`None`）= 不动；设置成空白串 = `Empty` 错误（几乎必然是
-    /// 部署脚本漏填，早失败好过静默用半截配置）。`~` 展开用的 `HOME` 也从这个 getter 取。
+    /// `~` 展开用的 `HOME` 也从它取。
     pub fn apply_env(&mut self, get: &dyn Fn(&str) -> Option<String>) -> Result<(), ConfigError> {
         let home = get("HOME");
 
         if let Some(x) = env_string(get, "MR_JWT_SECRET", "server.jwt_secret")? {
             self.server.jwt_secret = x;
         }
-        if let Some(x) = env_string(get, LIBRARY_ROOTS_ENV, "storage.library_roots")? {
-            let roots = split_roots(&x);
-            if roots.is_empty() {
-                return Err(ConfigError::Empty {
-                    field: "storage.library_roots",
-                });
+        // 曲库根：单根，默认空（空 = 「还没有曲库，去设置页加」）。
+        // 空串按「没设」处理 —— 这里区分不了「忘了填」和「明确清空」，而后一种是合法状态。
+        if let Some(raw) = get(MUSIC_DIR_ENV) {
+            if !raw.trim().is_empty() {
+                self.storage.library_roots = vec![raw.trim().to_string()];
             }
-            self.storage.library_roots = roots;
         }
-        // MR_DATA_DIR：一次把数据库 / 转码缓存 / 封面缓存 / 日志都挪到同一个目录下。
-        // ⚠️ 必须**排在**下面几个更具体的路径变量之前 —— 后处理的会覆盖它。
         if let Some(x) = env_string(get, "MR_DATA_DIR", "MR_DATA_DIR")? {
             let base = expand_tilde_with(&x, home.as_deref());
+            // ⚠️ 数据根下的每个成员都必须在这里列全，否则它会留在默认位置。
             self.database.path = format!("{base}/music.db");
             self.audio.cache_dir = format!("{base}/transcode");
-            // ⚠️ 新增数据目录成员时**必须**在这里也加一行，否则它会一直留在
-            // `~/.local/share/music-robot` 下 —— 2026-10-20 就漏过一次（封面缓存）。
             self.audio.cover_dir = format!("{base}/covers");
             self.log.dir = format!("{base}/logs");
-        }
-        if let Some(x) = env_string(get, "MR_DATABASE_PATH", "database.path")? {
-            self.database.path = expand_tilde_with(&x, home.as_deref());
-        }
-        if let Some(x) = env_string(get, "MR_FFMPEG_PATH", "audio.ffmpeg_path")? {
-            self.audio.ffmpeg_path = x;
-        }
-        // 转码缓存目录此前只能靠配置文件改，这里补上环境变量，口径与 database.path 一致（~ 展开）。
-        if let Some(x) = env_string(get, "MR_CACHE_DIR", "audio.cache_dir")? {
-            self.audio.cache_dir = expand_tilde_with(&x, home.as_deref());
-        }
-        if let Some(x) = env_string(get, "MR_COVER_DIR", "audio.cover_dir")? {
-            self.audio.cover_dir = expand_tilde_with(&x, home.as_deref());
+            self.plugins.dir = format!("{base}/plugins");
         }
         if let Some(x) = env_string(get, "MR_LOG_LEVEL", "log.level")? {
             self.log.level = x;
-        }
-        if let Some(x) = env_string(get, "MR_SANDBOX", "plugins.sandbox")? {
-            self.plugins.sandbox = x;
-        }
-        if let Some(x) = env_string(get, "MR_PLUGIN_USER", "plugins.plugin_user")? {
-            self.plugins.plugin_user = x;
-        }
-        // 插件目录：默认 "plugins" 是相对 cwd 的；用户也可以显式写 ~/plugins。
-        if let Some(x) = env_string(get, "MR_PLUGINS_DIR", "plugins.dir")? {
-            self.plugins.dir = expand_tilde_with(&x, home.as_deref());
         }
 
         Ok(())
@@ -649,17 +633,14 @@ impl Config {
     ///
     /// 未知字段不算错（在 `from_value` 里就忽略了），这里只管取值是否可用。
     pub fn validate(&self) -> Result<(), ConfigError> {
-        // 空数组也走这里：Iterator::all 对空集返回 true
-        if self
-            .storage
-            .library_roots
-            .iter()
-            .all(|r| r.trim().is_empty())
-        {
+        // 曲库根**允许为空**：零配置启动时还没有曲库，用户在设置页里加。
+        // 单个根里的空白项仍然算错（多半是环境变量拼错了）。
+        if self.storage.library_roots.iter().any(|r| r.trim().is_empty()) {
             return Err(ConfigError::Empty {
                 field: "storage.library_roots",
             });
         }
+
         if self.server.port == 0 {
             return Err(ConfigError::BadValue {
                 field: "server.port",
@@ -1003,12 +984,15 @@ mod tests {
         assert_eq!(c.server.token_expiry_hours, 24);
 
         assert_eq!(c.storage.kind, "local");
-        assert_eq!(c.storage.library_roots, vec!["/music"]);
+        assert!(
+            c.storage.library_roots.is_empty(),
+            "默认不种曲库根：零配置启动时让用户在设置页里加"
+        );
 
         // 数据库 / 缓存 / 日志必须同处一个数据根下 —— 这正是「一个 MR_DATA_DIR 就能搬家」的前提
         let want_data = match real_home() {
             Some(h) => format!("{h}/.local/share/music-robot"),
-            None => DEFAULT_DATA_DIR.to_string(),
+            None => FALLBACK_DATA_DIR.to_string(),
         };
         assert_eq!(c.database.path, format!("{want_data}/music.db"));
 
@@ -1030,7 +1014,7 @@ mod tests {
         assert_eq!(c.scrape.per_plugin_max.get("musicbrainz"), Some(&2));
         assert_eq!(c.scrape.per_plugin_max.len(), 3);
 
-        assert_eq!(c.plugins.dir, "plugins", "插件目录默认值必须是相对 cwd 的 plugins");
+        assert_eq!(c.plugins.dir, format!("{want_data}/plugins"), "插件目录跟着数据根走");
         assert_eq!(c.plugins.sandbox, "auto");
         assert_eq!(c.plugins.plugin_user, "music-plugin");
 
@@ -1038,7 +1022,7 @@ mod tests {
         assert_eq!(c.log.dir, format!("{want_data}/logs"));
 
         // 三条路径都落在同一个数据根下（改数据根 = 三者一起搬）
-        for p in [&c.database.path, &c.audio.cache_dir, &c.log.dir] {
+        for p in [&c.database.path, &c.audio.cache_dir, &c.audio.cover_dir, &c.plugins.dir, &c.log.dir] {
             assert!(p.starts_with(&want_data), "{p} 不在数据根 {want_data} 下");
         }
 
@@ -1172,88 +1156,93 @@ mod tests {
         let mut c = Config::defaults();
         let e = env(&[
             ("MR_JWT_SECRET", "env-secret"),
-            ("MR_LIBRARY_ROOTS", "/a:/b"),
-            ("MR_DATABASE_PATH", "/env/db.sqlite"),
-            ("MR_FFMPEG_PATH", "/opt/ffmpeg"),
-            ("MR_CACHE_DIR", "/env/cache"),
+            ("MR_MUSIC_DIR", "/a"),
+            ("MR_DATA_DIR", "/env/data"),
             ("MR_LOG_LEVEL", "warn"),
-            ("MR_SANDBOX", "systemd"),
-            ("MR_PLUGIN_USER", "envplug"),
-            ("MR_PLUGINS_DIR", "/env/plugins"),
         ]);
         c.apply_env(&e).expect("环境变量覆盖应成功");
 
         assert_eq!(c.server.jwt_secret, "env-secret");
-        assert_eq!(c.storage.library_roots, vec!["/a", "/b"]);
-        assert_eq!(c.database.path, "/env/db.sqlite");
-        assert_eq!(c.audio.ffmpeg_path, "/opt/ffmpeg");
-        assert_eq!(c.audio.cache_dir, "/env/cache", "MR_CACHE_DIR 覆盖 audio.cache_dir");
+        assert_eq!(c.storage.library_roots, vec!["/a"]);
+        assert_eq!(c.database.path, "/env/data/music.db");
+        assert_eq!(c.audio.cache_dir, "/env/data/transcode");
+        assert_eq!(c.audio.cover_dir, "/env/data/covers");
+        assert_eq!(c.log.dir, "/env/data/logs");
+        assert_eq!(c.plugins.dir, "/env/data/plugins");
         assert_eq!(c.log.level, "warn");
-        assert_eq!(c.plugins.sandbox, "systemd");
-        assert_eq!(c.plugins.plugin_user, "envplug");
-        assert_eq!(c.plugins.dir, "/env/plugins", "MR_PLUGINS_DIR 覆盖 plugins.dir");
 
-        // 没设置的变量不动
+        // 没设置的东西一律不动
         let d = Config::defaults();
         assert_eq!(c.server.port, d.server.port);
         assert_eq!(c.server.host, d.server.host);
+        assert_eq!(c.audio.ffmpeg_path, d.audio.ffmpeg_path);
+        assert_eq!(c.plugins.sandbox, d.plugins.sandbox);
+        assert_eq!(c.plugins.plugin_user, d.plugins.plugin_user);
         assert_eq!(c.scrape, d.scrape);
         assert_eq!(c.watcher, d.watcher);
     }
 
     #[test]
-    fn library_roots_accept_colon_and_comma() {
+    fn music_dir_env_is_single_root_and_empty_means_unset() {
         let mut c = Config::defaults();
-        c.apply_env(&env(&[("MR_LIBRARY_ROOTS", "/a:/b,/c")]))
-            .expect("混合分隔符");
-        assert_eq!(c.storage.library_roots, vec!["/a", "/b", "/c"]);
+        c.apply_env(&env(&[("MR_MUSIC_DIR", "/only")]))
+            .expect("单根");
+        assert_eq!(c.storage.library_roots, vec!["/only"]);
 
         let mut c = Config::defaults();
-        c.apply_env(&env(&[("MR_LIBRARY_ROOTS", "/only,  with space ,,")]))
-            .expect("逗号 + 空白");
-        assert_eq!(c.storage.library_roots, vec!["/only", "with space"]);
+        c.apply_env(&env(&[("MR_MUSIC_DIR", "  /trimmed  ")]))
+            .expect("去首尾空白");
+        assert_eq!(c.storage.library_roots, vec!["/trimmed"]);
 
+        // 空串 = 没设：曲库根留给设置页，启动不报错
         let mut c = Config::defaults();
-        let err = c
-            .apply_env(&env(&[("MR_LIBRARY_ROOTS", ":,")]))
-            .expect_err("全是空段应报错");
-        assert!(
-            matches!(
-                err,
-                ConfigError::Empty {
-                    field: "storage.library_roots"
-                }
-            ),
-            "实际 {err:?}"
-        );
+        c.apply_env(&env(&[("MR_MUSIC_DIR", "   ")]))
+            .expect("空值不报错");
+        assert!(c.storage.library_roots.is_empty());
+
+        // 多根不再支持：冒号 / 逗号原样当成路径的一部分
+        let mut c = Config::defaults();
+        c.apply_env(&env(&[("MR_MUSIC_DIR", "/a:/b")]))
+            .expect("不拆多根");
+        assert_eq!(c.storage.library_roots, vec!["/a:/b"]);
     }
 
     #[test]
-    fn data_dir_moves_all_three_paths_together() {
+    fn removed_path_vars_are_ignored() {
+        // 2026-11-17 收敛：数据库 / 缓存 / 封面 / 插件目录都不再有单独变量。
+        // 旧部署脚本里残留的它们必须被忽略，而不是又偷偷生效。
+        let mut c = Config::defaults();
+        c.apply_env(&env(&[
+            ("MR_CACHE_DIR", "/elsewhere"),
+            ("MR_DATABASE_PATH", "/x.db"),
+            ("MR_COVER_DIR", "/covers"),
+            ("MR_PLUGINS_DIR", "/plugins"),
+            ("MR_FFMPEG_PATH", "/opt/ffmpeg"),
+            ("MR_SANDBOX", "systemd"),
+            ("MR_PLUGIN_USER", "envplug"),
+        ]))
+        .expect("旧变量应被忽略");
+        let d = Config::defaults();
+        assert_eq!(c.audio.cache_dir, d.audio.cache_dir);
+        assert_eq!(c.database.path, d.database.path);
+        assert_eq!(c.audio.cover_dir, d.audio.cover_dir);
+        assert_eq!(c.plugins.dir, d.plugins.dir);
+        assert_eq!(c.audio.ffmpeg_path, d.audio.ffmpeg_path);
+        assert_eq!(c.plugins.sandbox, d.plugins.sandbox);
+        assert_eq!(c.plugins.plugin_user, d.plugins.plugin_user);
+    }
+
+    #[test]
+    fn data_dir_moves_all_paths_together() {
         let mut c = Config::defaults();
         c.apply_env(&env(&[("HOME", "/home/u"), ("MR_DATA_DIR", "~/mr")]))
             .expect("MR_DATA_DIR 应成功");
         assert_eq!(c.database.path, "/home/u/mr/music.db");
         assert_eq!(c.audio.cache_dir, "/home/u/mr/transcode");
+        assert_eq!(c.audio.cover_dir, "/home/u/mr/covers");
+        assert_eq!(c.plugins.dir, "/home/u/mr/plugins");
         assert_eq!(c.log.dir, "/home/u/mr/logs");
     }
-
-    #[test]
-    fn specific_path_vars_still_override_data_dir() {
-        let mut c = Config::defaults();
-        c.apply_env(&env(&[
-            ("MR_DATA_DIR", "/base"),
-            ("MR_CACHE_DIR", "/elsewhere"),
-        ]))
-        .expect("应成功");
-        assert_eq!(c.database.path, "/base/music.db");
-        assert_eq!(c.log.dir, "/base/logs");
-        assert_eq!(
-            c.audio.cache_dir, "/elsewhere",
-            "更具体的 MR_CACHE_DIR 应压过 MR_DATA_DIR"
-        );
-    }
-
     #[test]
     fn apply_env_rejects_empty_value() {
         let mut c = Config::defaults();
@@ -1292,28 +1281,14 @@ mod tests {
 
         // apply_env 的 HOME 也走注入闭包 → 不碰进程环境
         let mut c = Config::defaults();
-        c.apply_env(&env(&[
-            ("HOME", "/home/tester"),
-            ("MR_DATABASE_PATH", "~/db.sqlite"),
-            ("MR_CACHE_DIR", "~/cache"),
-            ("MR_PLUGINS_DIR", "~/plugins"),
-        ]))
-        .expect("带 HOME 的覆盖");
-        assert_eq!(c.database.path, "/home/tester/db.sqlite");
-        assert_eq!(c.audio.cache_dir, "/home/tester/cache");
-        assert_eq!(c.plugins.dir, "/home/tester/plugins");
+        let e = env(&[("HOME", "/home/tester"), ("MR_DATA_DIR", "~/mr")]);
+        c.apply_env(&e).expect("带 HOME 的覆盖");
+        assert_eq!(c.database.path, "/home/tester/mr/music.db");
+        assert_eq!(c.audio.cache_dir, "/home/tester/mr/transcode");
+        assert_eq!(c.plugins.dir, "/home/tester/mr/plugins");
 
-        let mut c = Config::defaults();
-        c.apply_env(&env(&[
-            ("MR_DATABASE_PATH", "~/db.sqlite"),
-            ("MR_CACHE_DIR", "~/cache"),
-            ("MR_PLUGINS_DIR", "~/plugins"),
-        ]))
-        .expect("HOME 缺失也要成功");
-        assert_eq!(c.database.path, "~/db.sqlite", "HOME 缺失时保留原样");
-        assert_eq!(c.audio.cache_dir, "~/cache", "HOME 缺失时保留原样");
-        assert_eq!(c.plugins.dir, "~/plugins", "HOME 缺失时保留原样");
-
+        // 没有 HOME 时 ~ 原样保留（配置文件里的路径不做猜测）
+        assert_eq!(expand_tilde_with("~/x", None), "~/x");
         // from_value（文件层）用进程 HOME：只断言与 HOME 一致，不硬编码路径
         let json = parse(
             r#"{"database":{"path":"~/x.db"},"audio":{"cache_dir":"~/c"},"plugins":{"dir":"~/p"},"log":{"dir":"~/l"}}"#,
@@ -1480,17 +1455,10 @@ mod tests {
     fn validate_rejects_each_bad_field() {
         let base = Config::defaults();
 
+        // 空曲库根现在是**合法状态**：零配置启动时还没有曲库。
         let mut c = base.clone();
         c.storage.library_roots = Vec::new();
-        assert!(
-            matches!(
-                c.validate(),
-                Err(ConfigError::Empty {
-                    field: "storage.library_roots"
-                })
-            ),
-            "空曲库根必须报 Empty"
-        );
+        c.validate().expect("还没有曲库时必须能启动");
 
         let mut c = base.clone();
         c.storage.library_roots = vec!["   ".to_string()];
@@ -1501,7 +1469,7 @@ mod tests {
                     field: "storage.library_roots"
                 })
             ),
-            "全空白曲库根也算空"
+            "列表里夹着空白项仍然算错"
         );
 
         let mut c = base.clone();

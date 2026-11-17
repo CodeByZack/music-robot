@@ -26,11 +26,7 @@
 git clone https://github.com/CodeByZack/music-robot && cd music-robot
 cargo build --release            # 首次慢：rusqlite 从 C 源码编 SQLite 静态库
 
-cp env.example .env              # serve 会自动读**当前目录**的 .env，不用 source
-# 编辑 .env，至少这两行：
-#   MR_JWT_SECRET=<随便一串长的>
-#   MR_LIBRARY_ROOTS=<绝对路径>   ← 手边没音乐就写 <仓库>/fixtures（9 个真音频，扫进去 8 首）
-
+# 一个变量都不用设就能起来：自动建数据目录、生成 JWT 密钥、监听 8080
 ./target/release/music-robot serve --host 127.0.0.1 --port 8080
 
 # 另开一个终端
@@ -39,11 +35,19 @@ pnpm --filter @music-robot/web dev --host 127.0.0.1
 # → http://127.0.0.1:5173
 ```
 
+想指定数据放哪 / 曲库在哪，才需要 `.env`：
+
+```bash
+cp env.example .env              # serve 会自动读**当前目录**的 .env，不用 source
+# MR_DATA_DIR=<数据目录>        # 默认 ~/.local/share/music-robot（无 HOME 时 ./.data）
+# MR_MUSIC_DIR=<曲库根>         # 不设也行：启动后到设置页里加
+```
+
 **第一次登录前必须先建号**（`/api/auth/register` 只在库空时可用，第一个用户自动是 admin）：
 
 ```bash
-curl -X POST localhost:8080/api/auth/register -H 'content-type: application/json' \
-  -d '{"username":"me","password":"至少八位"}'      # → 201
+curl -X POST localhost:8080/api/auth/register -H "content-type: application/json" \
+  -d "{\"username\":\"me\",\"password\":\"至少八位\"}"      # → 201
 ```
 
 登录后到**设置页点「重新扫描」**才会入库。前端 dev 代理写死指向 `127.0.0.1:8080`。
@@ -52,8 +56,8 @@ curl -X POST localhost:8080/api/auth/register -H 'content-type: application/json
 
 | 现象 | 真相 |
 |---|---|
-| 注册返回 **500 `AUTH_NOT_CONFIGURED`**，而 `/healthz` 是 200 | 没设 `MR_JWT_SECRET`。服务照常启动，只有注册挂，**日志里一个字不提** |
-| 扫描「完成：遍历 0」、库是空的 | `MR_LIBRARY_ROOTS` 指错了。**目录不存在不会启动失败**（外接盘没挂上时还得能起来），启动日志搜「曲库根不存在」 |
+| 注册返回 **500 `AUTH_NOT_CONFIGURED`**，而 `/healthz` 是 200 | 数据目录不可写，密钥落不了盘。启动日志里搜「JWT 密钥」 |
+| 扫描「完成：遍历 0」、库是空的 | 设置页里的曲库根指错了。**目录不存在不会启动失败**（外接盘没挂上时还得能起来），启动日志搜「曲库根不存在」 |
 | `127.0.0.1:5173` 连不上但 `localhost:5173` 能开 | Vite 默认只绑 `localhost`（本机解析成 `[::1]`）。加 `--host 127.0.0.1` |
 | `ERR_PNPM_MINIMUM_RELEASE_AGE_VIOLATION` | 你机器上开了 pnpm 24h 供应链策略，而 lockfile 里有当天发的包。见 §6.3 |
 | `pnpm <任意命令>` 都被这个策略拦 | `pnpm <script>` 前会跑一次隐式 install 检查，**只给 `install` 加参数不管用** |

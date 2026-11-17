@@ -66,7 +66,7 @@ test.describe('流程 1 · 管理员首次开张', () => {
     await page.getByRole('button', { name: '音乐库', exact: true }).click();
     await expect(page.getByText('曲库路径')).toBeVisible();
 
-    // ⑤ **像真用户一样把路径加进去**（不再靠 MR_LIBRARY_ROOTS 预埋）。
+    // ⑤ **像真用户一样把路径加进去**（不再靠 MR_MUSIC_DIR 预埋）。
     //    脚本把供测试用的音乐目录写进了 /tmp/mr-e2e-library-path。
     await page.getByPlaceholder('/Volumes/外接盘/Music').fill(MUSIC_DIR);
     await page.getByRole('button', { name: '添加' }).click();

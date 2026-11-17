@@ -33,7 +33,7 @@ export async function token(request: APIRequestContext): Promise<string> {
  * 都要自己把状态准备好（幂等：已有歌就跳过）。
  *
  * 两件事，顺序不能反：
- *   1. **先加库根**（如果一条都没有）—— 脚本刻意不预埋 MR_LIBRARY_ROOTS，
+ *   1. **先加库根**（如果一条都没有）—— 脚本刻意不预埋 MR_MUSIC_DIR，
  *      因为那会让设置页出现一条「不是你填的」路径；
  *   2. 再触发扫描并等它跑完。
  *

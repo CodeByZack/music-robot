@@ -105,7 +105,8 @@ impl std::fmt::Display for AuthError {
         match self {
             AuthError::MissingSecret => write!(
                 f,
-                "服务端未配置 JWT 密钥：请设置环境变量 {JWT_SECRET_ENV} 后再启用认证"
+                "服务端没有可用的 JWT 密钥：启动时自动生成失败（数据目录不可写），\
+                 请检查数据目录权限，或显式设置环境变量 {JWT_SECRET_ENV}"
             ),
             AuthError::Malformed => write!(f, "令牌格式不正确"),
             AuthError::UnsupportedAlgorithm => write!(f, "令牌签名算法不受支持（仅接受 HS256）"),
@@ -127,7 +128,9 @@ impl From<AuthError> for ApiError {
             AuthError::MissingSecret => ApiError::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "AUTH_NOT_CONFIGURED",
-                format!("服务端未配置 JWT 密钥（环境变量 {JWT_SECRET_ENV}），已拒绝签发 / 校验令牌"),
+                format!(
+                    "服务端没有可用的 JWT 密钥（启动时自动生成失败且未设置 {JWT_SECRET_ENV}），已拒绝签发 / 校验令牌"
+                ),
             ),
             // 内部失败：原因只进服务端日志，响应体是通用中文。
             AuthError::Internal(detail) => ApiError::internal(detail),
