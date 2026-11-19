@@ -27,6 +27,7 @@ use serde_json::{json, Value};
 
 use crate::server::auth::AdminUser;
 use crate::server::error::{ApiError, ApiResult};
+use crate::server::plugin_admin::PluginEditError;
 use crate::server::plugins::{self, PluginAdminError, PluginInventory};
 use crate::server::state::AppState;
 
@@ -64,6 +65,168 @@ pub async fn set_enabled(
     Ok(Json(inventory_json(&inventory)))
 }
 
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 上传 / 删除 / 试跑（2026-11-17）
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// 把插件管理面（[`crate::server::plugin_admin`]）的错误翻成 HTTP。
+///
+/// 映射刻意保持「一件事一个码」：400 = 你给的东西有问题（清单 / 文件名 / 协议），
+/// 409 = 同名已存在（要用户确认替换），404 = 文件不在，500 = 磁盘或数据库出事。
+fn edit_error(e: PluginEditError) -> ApiError {
+    match e {
+        PluginEditError::BadRequest(m) => ApiError::bad_request(m),
+        PluginEditError::Exists { file } => {
+            ApiError::conflict(format!("已存在 {file}；要替换请带 overwrite=true 再提交"))
+        }
+        PluginEditError::NotFound { file } => ApiError::not_found(format!("插件目录里没有 {file}")),
+        PluginEditError::Io(m) => ApiError::internal(m),
+    }
+}
+
+/// 上传 / 校验用的请求体：`{ content, file?, prefix?, overwrite? }`。
+fn parse_upload(body: &Value) -> Result<(String, Option<String>, Option<String>, bool), ApiError> {
+    let content = body
+        .get("content")
+        .and_then(Value::as_str)
+        .ok_or_else(|| ApiError::bad_request("请求体要有 content（插件文件内容）"))?;
+    let file = body.get("file").and_then(Value::as_str).map(str::to_string);
+    let prefix = body.get("prefix").and_then(Value::as_str).map(str::to_string);
+    let overwrite = body.get("overwrite").and_then(Value::as_bool).unwrap_or(false);
+    Ok((content.to_string(), file, prefix, overwrite))
+}
+
+/// POST /api/plugins/validate —— 只解析，不落盘。
+///
+/// 界面先用它把「将要装的是什么」摆出来（名称 / 类型 / 协议 / 能力 / 是否同名），
+/// 用户确认之后才走安装。这样「传上去才发现装错地方」不会发生。
+pub async fn validate(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    body: Option<Json<Value>>,
+) -> ApiResult<Json<Value>> {
+    let Some(Json(body)) = body else {
+        return Err(ApiError::bad_request("需要一个 JSON 请求体"));
+    };
+    let (content, file, prefix, _) = parse_upload(&body)?;
+    let dir = std::path::PathBuf::from(&state.config.plugins.dir);
+    let preview = blocking_edit("校验插件", move || {
+        crate::server::plugin_admin::preview_upload(&dir, file.as_deref(), prefix.as_deref(), &content)
+    })
+    .await?;
+
+    Ok(Json(json!({
+        "plugin": {
+            "file": preview.file,
+            "name": preview.name,
+            "kind": preview.kind,
+            "protocol": preview.protocol,
+            "capabilities": preview.capabilities,
+            "timeout_ms": preview.timeout_ms,
+            "max_concurrency": preview.max_concurrency,
+            "bytes": preview.bytes,
+            "exists": preview.exists,
+        }
+    })))
+}
+
+/// POST /api/plugins —— 校验 + 落盘 + 热重载。
+pub async fn install(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    body: Option<Json<Value>>,
+) -> ApiResult<Json<Value>> {
+    let Some(Json(body)) = body else {
+        return Err(ApiError::bad_request("需要一个 JSON 请求体"));
+    };
+    let (content, file, prefix, overwrite) = parse_upload(&body)?;
+    let state_for_install = state.clone();
+    let preview = blocking_edit("安装插件", move || {
+        crate::server::plugin_admin::install_upload(
+            &state_for_install,
+            &content,
+            file.as_deref(),
+            prefix.as_deref(),
+            overwrite,
+        )
+    })
+    .await?;
+
+    let inventory = blocking("读取插件清单", move || crate::server::plugins::inventory(&state)).await?;
+    Ok(Json(json!({
+        "installed": preview.file,
+        "plugins": inventory_json(&inventory),
+    })))
+}
+
+/// DELETE /api/plugins/{file} —— 删文件 + 清开关 + 热重载。
+pub async fn remove(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(file): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let state_for_delete = state.clone();
+    blocking_edit("删除插件", move || {
+        crate::server::plugin_admin::delete_plugin(&state_for_delete, &file)
+    })
+    .await?;
+    let inventory = blocking("读取插件清单", move || crate::server::plugins::inventory(&state)).await?;
+    Ok(Json(inventory_json(&inventory)))
+}
+
+/// POST /api/plugins/{file}/probe —— 用一条真实的刮削请求试跑一次。
+///
+/// 只跑这一次：不写库、不动曲库、结果直接回给界面。
+pub async fn probe(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(file): Path<String>,
+    body: Option<Json<Value>>,
+) -> ApiResult<Json<Value>> {
+    let Some(Json(body)) = body else {
+        return Err(ApiError::bad_request("请求体要有 title"));
+    };
+    let title = body
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let artist = body.get("artist").and_then(Value::as_str).map(str::to_string);
+    let album = body.get("album").and_then(Value::as_str).map(str::to_string);
+
+    let outcome = blocking_edit("试跑插件", move || {
+        crate::server::plugin_admin::probe_scraper(
+            &state,
+            &file,
+            &title,
+            artist.as_deref(),
+            album.as_deref(),
+        )
+    })
+    .await?;
+
+    let candidates: Vec<Value> = outcome
+        .candidates
+        .iter()
+        .map(|c| {
+            json!({
+                "title": c.title,
+                "artist": c.artist,
+                "album": c.album,
+                "confidence": c.confidence,
+                "source": c.source,
+            })
+        })
+        .collect();
+    Ok(Json(json!({
+        "file": outcome.file,
+        "ok": outcome.ok,
+        "ms": outcome.ms,
+        "candidates": candidates,
+        "error": outcome.error,
+    })))
+}
 /// 解析并校验请求体：只接受 `{"enabled": true|false}`。
 ///
 /// 拒绝缺字段、非布尔、null：这三种都更可能是调用方写错了（而不是想「保持原状」），
@@ -91,6 +254,23 @@ where
         Ok(Ok(value)) => Ok(value),
         Ok(Err(e)) => Err(admin_error(e)),
         // 只有阻塞任务 panic 才会走到这里（生产路径没有 panic，但 join 错误必须处理）
+        Err(join) => Err(ApiError::internal(format!("{what}任务异常退出：{join}"))),
+    }
+}
+
+/// 上传 / 删除 / 试跑用的阻塞桥：错误类型是 PluginEditError。
+///
+/// 和上面那个 blocking 分开写，是为了让两套错误各自映射成自己的 HTTP 码，
+/// 而不是把两种错误揉进一个枚举里再到处 match。
+async fn blocking_edit<T, F>(what: &'static str, work: F) -> ApiResult<T>
+where
+    F: FnOnce() -> Result<T, PluginEditError> + Send + 'static,
+    T: Send + 'static,
+{
+    let joined = tokio::task::spawn_blocking(work).await;
+    match joined {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(e)) => Err(edit_error(e)),
         Err(join) => Err(ApiError::internal(format!("{what}任务异常退出：{join}"))),
     }
 }
@@ -443,4 +623,146 @@ mod tests {
         assert_eq!(value["skipped"][0]["file"], "20-bad.js");
         assert_eq!(value["skipped"][0]["reason"], "清单缺失");
     }
+
+    // ── 上传 / 删除 / 试跑（2026-11-17）───────────────────────────────
+
+    fn scraper_text(name: &str) -> String {
+        format!(
+            "// @music-robot\n// {{\"name\":\"{name}\",\"kind\":\"scraper\",\"protocol\":1,\"capabilities\":[\"metadata\"]}}\n// @end\n"
+        )
+    }
+
+    #[tokio::test]
+    async fn validate_reports_manifest_and_rejects_bad_ones() {
+        let tmp = TempDir::new("plugin-upload-validate");
+        let (state, _db) = test_state("plugin-upload-validate", tmp.path());
+        let token = issue_token(&state, "upload-admin", Role::Admin);
+
+        let body = json!({ "content": scraper_text("demo"), "prefix": "10-" });
+        let (st, resp) = call(
+            &state,
+            request("POST", "/api/plugins/validate", Some(&token), Some(&body)),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{resp}");
+        assert_eq!(resp["plugin"]["file"], "10-demo.js");
+        assert_eq!(resp["plugin"]["kind"], "scraper");
+        assert_eq!(resp["plugin"]["protocol"], 1);
+        assert_eq!(resp["plugin"]["exists"], false);
+
+        // 没有清单
+        let body = json!({ "content": "console.log(1)" });
+        let (st, _) = call(
+            &state,
+            request("POST", "/api/plugins/validate", Some(&token), Some(&body)),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+
+        // 协议版本不对
+        let bad = "// @music-robot\n// {\"name\":\"x\",\"kind\":\"scraper\",\"protocol\":9}\n// @end\n";
+        let body = json!({ "content": bad });
+        let (st, _) = call(
+            &state,
+            request("POST", "/api/plugins/validate", Some(&token), Some(&body)),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn install_writes_file_reloads_and_refuses_silent_overwrite() {
+        let tmp = TempDir::new("plugin-upload-install");
+        let (state, _db) = test_state("plugin-upload-install", tmp.path());
+        let token = issue_token(&state, "upload-admin", Role::Admin);
+
+        let body = json!({ "content": scraper_text("installed") });
+        let (st, resp) = call(&state, request("POST", "/api/plugins", Some(&token), Some(&body))).await;
+        assert_eq!(st, StatusCode::OK, "{resp}");
+        assert_eq!(resp["installed"], "installed.js");
+        assert!(tmp.path().join("installed.js").is_file(), "文件必须落盘");
+        let files: Vec<&str> = resp["plugins"]["plugins"]
+            .as_array()
+            .map(|a| a.iter().filter_map(|p| p["file"].as_str()).collect())
+            .unwrap_or_default();
+        assert!(files.contains(&"installed.js"), "重载后清单里要有它：{files:?}");
+
+        // 同名再来一次：409
+        let body = json!({ "content": scraper_text("installed") });
+        let (st, _) = call(&state, request("POST", "/api/plugins", Some(&token), Some(&body))).await;
+        assert_eq!(st, StatusCode::CONFLICT);
+
+        // 显式 overwrite：成功
+        let body = json!({ "content": scraper_text("installed"), "overwrite": true });
+        let (st, _) = call(&state, request("POST", "/api/plugins", Some(&token), Some(&body))).await;
+        assert_eq!(st, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn delete_removes_file_and_is_admin_only() {
+        let tmp = TempDir::new("plugin-upload-delete");
+        let (state, _db) = test_state("plugin-upload-delete", tmp.path());
+        let token = issue_token(&state, "upload-admin", Role::Admin);
+        write_scraper(tmp.path(), "gone.js", "gone");
+
+        let (st, _) = call(
+            &state,
+            request("DELETE", "/api/plugins/gone.js", None, None),
+        )
+        .await;
+        assert_eq!(st, StatusCode::UNAUTHORIZED);
+
+        let (st, resp) = call(
+            &state,
+            request("DELETE", "/api/plugins/gone.js", Some(&token), None),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{resp}");
+        assert!(!tmp.path().join("gone.js").exists(), "文件应被删掉");
+
+        let (st, _) = call(
+            &state,
+            request("DELETE", "/api/plugins/gone.js", Some(&token), None),
+        )
+        .await;
+        assert_eq!(st, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn probe_runs_the_plugin_once_and_reports_candidates() {
+        let tmp = TempDir::new("plugin-probe");
+        let (state, _db) = test_state("plugin-probe", tmp.path());
+        let token = issue_token(&state, "upload-admin", Role::Admin);
+
+        // 用 sh 写一个最小的刮削插件：读一行请求，回一行响应（不依赖 node）。
+        let script = concat!(
+            "#!/bin/sh\n",
+            "read -r line\n",
+            "echo '{\"id\":\"p\",\"protocol\":1,\"action\":\"scrape\",\"ok\":true,\"candidates\":[",
+            "{\"confidence\":0.93,\"tags\":{\"title\":\"T\",\"artist\":\"A\"}}]}'\n",
+        );
+        let manifest = concat!(
+            "#!/bin/sh\n",
+            "// @music-robot\n",
+            "// {\"name\":\"probe\",\"kind\":\"scraper\",\"protocol\":1}\n",
+            "// @end\n",
+        );
+        std::fs::write(
+            tmp.path().join("probe.sh"),
+            format!("{manifest}{script}"),
+        )
+        .expect("写测试插件（带清单）");
+
+        let body = json!({ "title": "如愿", "artist": "王菲" });
+        let (st, resp) = call(
+            &state,
+            request("POST", "/api/plugins/probe.sh/probe", Some(&token), Some(&body)),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{resp}");
+        assert_eq!(resp["ok"], true, "{resp}");
+        assert_eq!(resp["candidates"][0]["title"], "T");
+        assert_eq!(resp["candidates"][0]["artist"], "A");
+    }
+
 }
