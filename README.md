@@ -158,9 +158,9 @@ curl -s localhost:18099/healthz               # 顺带看插件加载情况
 └── jwt.secret      # 自动生成的签名密钥
 ```
 
-**v0.1 之后移除的变量**（设了也会被忽略）：`MR_DATABASE_PATH`、`MR_CACHE_DIR`、`MR_COVER_DIR`、`MR_PLUGINS_DIR`、`MR_LIBRARY_ROOTS`、`MR_FFMPEG_PATH`、`MR_SANDBOX`、`MR_PLUGIN_USER`、`MR_NO_FFPROBE`。ffmpeg 现在直接在 PATH 里找，找不到只影响转码 / 时长探测。
-
 完整带注释的模板见 [`env.example`](env.example)。
+
+
 ### 起前端（PC 页面）
 
 后端跑起来**只**提供 API，界面在 `apps/web`（Vite + React）。两个进程，两个端口：

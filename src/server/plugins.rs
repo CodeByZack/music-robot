@@ -39,6 +39,12 @@ use super::state::AppState;
 /// 不需要任何操作就是生效的（这正是用户期待的默认行为）。
 pub const DISABLED_PREFIX: &str = "plugin.disabled.";
 
+/// 尝试顺序在 `server_settings` 里的键，值是 JSON 数组（文件名，含扩展名）。
+///
+/// **空 / 没这一行 = 用默认顺序**（偏好表 + 文件名）。只有用户拖过才会写它 ——
+/// 这样默认顺序将来调整（比如加一个更好的源）时，没拖过的人还能自动受益。
+pub const ORDER_KEY: &str = "plugin.order";
+
 /// 一个已经加载成功的插件（管理页面的一行）。
 #[derive(Debug, Clone)]
 pub struct LoadedPlugin {
@@ -70,11 +76,13 @@ impl PluginInventory {
     }
 }
 
-/// 管理面可能出的错（路由层据此转 404 / 500）。
+/// 管理面可能出的错（路由层据此转 400 / 404 / 500）。
 #[derive(Debug)]
 pub enum PluginAdminError {
     /// 指定的插件不在当前清单里（文件名写错 / 已被删掉）
     NotFound { file: String },
+    /// 请求本身不成立（顺序和当前清单对不上等）
+    BadRequest(String),
     /// 数据库读写失败
     Database(String),
 }
@@ -85,6 +93,7 @@ impl std::fmt::Display for PluginAdminError {
             PluginAdminError::NotFound { file } => {
                 write!(f, "插件目录里没有这个插件：{file}")
             }
+            PluginAdminError::BadRequest(m) => f.write_str(m),
             PluginAdminError::Database(e) => write!(f, "读写插件开关失败：{e}"),
         }
     }
@@ -94,10 +103,10 @@ impl std::fmt::Display for PluginAdminError {
 ///
 /// 日志不是可选装饰：目录不存在、插件全被跳过、kind 不是 scraper…… 这些都不会让
 /// 启动失败；不显式打出来，「刮削为什么没工作」就会变成排查噩梦。
-pub fn load(config: &Config) -> PluginRegistry {
+pub fn load(config: &Config, order: &[String]) -> PluginRegistry {
     let dir = PathBuf::from(&config.plugins.dir);
     let work_root = std::env::temp_dir().join(super::state::PLUGIN_WORK_ROOT);
-    let registry = PluginRegistry::load(&dir, config.plugins.sandbox_config(), work_root);
+    let registry = PluginRegistry::load(&dir, config.plugins.sandbox_config(), work_root, order);
     log_load_report(&dir, &registry);
     registry
 }
@@ -162,6 +171,63 @@ pub fn disabled_files(db: &DbPool) -> Result<BTreeSet<String>, PluginAdminError>
     Ok(rows.into_iter().map(|(file, _)| file).collect())
 }
 
+/// 读用户拖出来的顺序；坏了 / 没存过都当「没拖过」（空表），不让一行坏数据挡住启动。
+pub fn saved_order(db: &DbPool) -> Result<Vec<String>, PluginAdminError> {
+    let conn = db
+        .acquire()
+        .map_err(|e| PluginAdminError::Database(e.to_string()))?;
+    let raw = server_settings::value(&conn, ORDER_KEY)
+        .map_err(|e| PluginAdminError::Database(e.to_string()))?;
+    let Some(raw) = raw else {
+        return Ok(Vec::new());
+    };
+    match serde_json::from_str::<Vec<String>>(&raw) {
+        Ok(files) => Ok(files),
+        Err(e) => {
+            crate::serverlog::warn(
+                "plugin",
+                format!("插件顺序解析失败，按默认顺序处理（{ORDER_KEY}）：{e}"),
+            );
+            Ok(Vec::new())
+        }
+    }
+}
+
+/// 保存拖拽出来的顺序（**整份列表**，不是增量），然后重扫 + 重建。
+///
+/// 允许**只提交一部分**（界面只拖了刮削那一栏，下载源没在列表里）：没被记录的
+/// 文件按默认规则排在后面。但提交的文件名必须都真实存在 —— 不认识的名字多半是界面
+/// 拿着旧清单，悄悄收下会写进一份永远对不上的顺序。
+pub fn set_order(state: &AppState, files: Vec<String>) -> Result<PluginInventory, PluginAdminError> {
+    if files.is_empty() {
+        return Err(PluginAdminError::BadRequest("顺序不能是空列表".to_string()));
+    }
+    let registry = state.plugin_registry();
+    let known: std::collections::BTreeSet<String> = registry
+        .plugin_files()
+        .into_iter()
+        .chain(registry.provider_files())
+        .collect();
+    if let Some(unknown) = files.iter().find(|f| !known.contains(*f)) {
+        return Err(PluginAdminError::BadRequest(format!(
+            "插件目录里没有 {unknown}（清单刚变过？刷新后再拖一次）"
+        )));
+    }
+
+    let json = serde_json::to_string(&files)
+        .map_err(|e| PluginAdminError::Database(format!("序列化插件顺序失败：{e}")))?;
+    {
+        let conn = state
+            .db
+            .acquire()
+            .map_err(|e| PluginAdminError::Database(e.to_string()))?;
+        server_settings::set(&conn, ORDER_KEY, &json)
+            .map_err(|e| PluginAdminError::Database(e.to_string()))?;
+    }
+    reload(state)?;
+    inventory(state)
+}
+
 /// 当前清单快照（每个插件带上开关状态）。
 pub fn inventory(state: &AppState) -> Result<PluginInventory, PluginAdminError> {
     let disabled = disabled_files(&state.db)?;
@@ -193,7 +259,7 @@ pub fn inventory(state: &AppState) -> Result<PluginInventory, PluginAdminError> 
 /// 顺序有讲究：**先换登记表再重建** —— 若重建失败（理论上只有建不出插件工作目录
 /// 这类情况，都已折进 report.skipped 而不会失败），至少目录快照是新的、界面能看到真相。
 pub fn reload(state: &AppState) -> Result<LoadReport, PluginAdminError> {
-    let registry = load(&state.config);
+    let registry = load(&state.config, &saved_order(&state.db)?);
     let report = registry.report().clone();
     state.replace_plugin_registry(registry);
     rebuild(state)?;
@@ -304,7 +370,7 @@ mod tests {
         for (name, body) in files {
             std::fs::write(dir.join(name), body).expect("写插件文件");
         }
-        PluginRegistry::load(dir, SandboxConfig::default(), dir.join("work"))
+        PluginRegistry::load(dir, SandboxConfig::default(), dir.join("work"), &[])
     }
 
     /// 一份最小可用的 scraper 插件文件（清单 + 什么都不做的脚本体）。

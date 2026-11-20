@@ -491,6 +491,7 @@ mod tests {
             &plugin_dir,
             crate::plugin::sandbox::SandboxConfig::default(),
             work_root.clone(),
+            &[],
         );
         assert_eq!(reg.providers().len(), 1, "mock-provider 应当被识别成 provider");
 

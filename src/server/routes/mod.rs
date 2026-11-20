@@ -188,6 +188,8 @@ pub fn build_router(state: AppState) -> AppRouter {
         // 静态段与 /api/plugins/{file} 是兄弟节点：axum 0.8 里静态段优先，不冲突。
         .route("/api/plugins/reload", post(plugins::reload))
         .route("/api/plugins/validate", post(plugins::validate))
+        // 拖拽排序：整份顺序一次提交（静态段 "order" 优先于下面的 {file}，axum 0.8 认）。
+        .route("/api/plugins/order", put(plugins::set_order))
         .route("/api/plugins/{file}", put(plugins::set_enabled).delete(plugins::remove))
         .route("/api/plugins/{file}/probe", post(plugins::probe))
         // ── S22 播放列表 ──────────────────────────────────────────────────

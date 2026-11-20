@@ -303,6 +303,12 @@ export function createApi(http: Http) {
       /** 重扫插件目录（新丢进来的插件文件用它加载），返回重载后的清单。 */
       reload: () => http.post<PluginInventory>('/api/plugins/reload'),
       /**
+       * 保存拖出来的尝试顺序（整份列表，允许只发刮削那一栏），返回新清单。
+       *
+       * 顺序存在服务端，所以换台设备打开也是这个顺序。
+       */
+      reorder: (files: string[]) => http.put<PluginInventory>('/api/plugins/order', { files }),
+      /**
        * 只解析、不落盘：把「将要装的是什么」返回给界面预览。
        *
        * 清单不合法 / 协议版本不对 / 文件太大都在这一步 400，用户不会传完才发现装错。

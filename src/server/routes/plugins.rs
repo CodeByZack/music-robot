@@ -19,7 +19,8 @@
 //!
 //! 「关掉」= 从刮削尝试序列里摘掉这个插件（不删文件、不改插件）。落库在
 //! `server_settings` 的 `plugin.disabled.<文件名>`，所以重启后仍然是关的。
-//! 顺序仍然由文件名前缀决定（画布：顺序回退、命中即停），界面不提供拖拽排序。
+//! **顺序**（2026-11-20 起）：用户在界面上拖动决定，存在 `server_settings` 的
+//! `plugin.order`（JSON 数组）。没拖过时用默认顺序（偏好表 + 文件名）。
 
 use axum::extract::{Path, State};
 use axum::Json;
@@ -63,6 +64,42 @@ pub async fn set_enabled(
     })
     .await?;
     Ok(Json(inventory_json(&inventory)))
+}
+
+/// PUT /api/plugins/order —— 保存界面拖出来的尝试顺序（**整份列表**）。
+///
+/// 为什么整份而不是「把 a 插到 b 前面」：整份列表能和当前清单对一次账，
+/// 少一个文件立刻 400（界面拿的是旧清单），不会写进一份永远对不上的顺序。
+pub async fn set_order(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    body: Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let files = parse_order(&body)?;
+    let inventory = blocking("保存插件顺序", move || plugins::set_order(&state, files)).await?;
+    Ok(Json(inventory_json(&inventory)))
+}
+
+/// 解析 `{ "files": ["a.js", ...] }`：非空、全是字符串、不重复。
+fn parse_order(body: &Value) -> Result<Vec<String>, ApiError> {
+    let arr = body
+        .get("files")
+        .and_then(Value::as_array)
+        .ok_or_else(|| ApiError::bad_request("files 必须是字符串数组（按尝试顺序排列的文件名）"))?;
+    if arr.is_empty() {
+        return Err(ApiError::bad_request("files 不能是空数组"));
+    }
+    let mut out: Vec<String> = Vec::with_capacity(arr.len());
+    for item in arr {
+        let file = item
+            .as_str()
+            .ok_or_else(|| ApiError::bad_request("files 里必须全是字符串"))?;
+        if out.iter().any(|seen| seen == file) {
+            return Err(ApiError::bad_request(format!("files 里重复了：{file}")));
+        }
+        out.push(file.to_string());
+    }
+    Ok(out)
 }
 
 
@@ -281,6 +318,7 @@ fn admin_error(e: PluginAdminError) -> ApiError {
         PluginAdminError::NotFound { file } => {
             ApiError::not_found(format!("插件目录里没有这个插件：{file}"))
         }
+        PluginAdminError::BadRequest(m) => ApiError::bad_request(m),
         PluginAdminError::Database(detail) => {
             ApiError::internal(format!("插件管理操作失败：{detail}"))
         }
@@ -577,6 +615,54 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(live_plugins(&state), vec!["b"]);
         assert_eq!(body["plugins"][0]["file"], "20-b.js");
+    }
+
+    #[tokio::test]
+    async fn reordering_persists_and_changes_attempt_order() {
+        let dir = TempDir::new("s29-order");
+        write_scraper(dir.path(), "10-a.js", "a");
+        write_scraper(dir.path(), "20-b.js", "b");
+        let (state, _temp) = test_state("s29-order", dir.path());
+        let admin = issue_token(&state, "admin", Role::Admin);
+        assert_eq!(live_plugins(&state), vec!["a", "b"]);
+
+        let body = json!({ "files": ["20-b.js", "10-a.js"] });
+        let (status, resp) = call(
+            &state,
+            request("PUT", "/api/plugins/order", Some(&admin), Some(&body)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{resp}");
+        assert_eq!(live_plugins(&state), vec!["b", "a"], "执行器必须按新顺序");
+        let files: Vec<&str> = resp["plugins"]
+            .as_array()
+            .expect("plugins")
+            .iter()
+            .map(|p| p["file"].as_str().expect("file"))
+            .collect();
+        assert_eq!(files, vec!["20-b.js", "10-a.js"], "返回的清单也是新顺序");
+
+        // 落库：再重载一次，顺序不能回退到默认
+        let (status, _) = call(&state, request("POST", "/api/plugins/reload", Some(&admin), None)).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(live_plugins(&state), vec!["b", "a"], "顺序要持久化");
+
+        // 重复 / 非字符串 / 没字段 / 空数组 / 不存在的文件 → 400，且不改顺序
+        for bad in [
+            json!({ "files": ["10-a.js", "10-a.js"] }),
+            json!({ "files": [1] }),
+            json!({}),
+            json!({ "files": [] }),
+            json!({ "files": ["ghost.js"] }),
+        ] {
+            let (status, _) = call(
+                &state,
+                request("PUT", "/api/plugins/order", Some(&admin), Some(&bad)),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+        }
+        assert_eq!(live_plugins(&state), vec!["b", "a"], "坏请求不该改顺序");
     }
 
     #[test]

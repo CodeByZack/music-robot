@@ -3,7 +3,7 @@ import { Panel, PanelButton, PanelRow as Row, PanelAlert, PanelState, Tag } from
 import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf } from '@/lib/session.tsx';
-import { PluginChips } from '@/components/plugin-chips.tsx';
+import { PluginList } from '@/components/plugin-list.tsx';
 import { AddPluginDialog } from '@/components/add-plugin-dialog.tsx';
 import { ProbeDialog } from '@/components/probe-dialog.tsx';
 import { useConfirm } from '@/components/confirm.tsx';
@@ -59,6 +59,22 @@ export function PluginsSection() {
     }
   }
 
+  /**
+   * 拖完顺序 → 落库 → 重拉清单。
+   *
+   * 失败时不重排本地（组件已在松手时提交，服务端拒绝时只有 toast + 下次刷新回退）；
+   * 这是可接受的：拖动本身是低风险操作，为它加一套回滚状态不值得。
+   */
+  async function reorderPlugins(files: string[]) {
+    try {
+      await api.plugins.reorder(files);
+      reload();
+    } catch (e) {
+      toast(messageOf(e));
+      reload();
+    }
+  }
+
   async function reloadPlugins() {
     setBusy('__reload__');
     setErr(null);
@@ -98,7 +114,7 @@ export function PluginsSection() {
       {err && <PanelAlert>{err}</PanelAlert>}
       <Panel
         title="插件"
-        hint="按优先级依次尝试、命中即停 —— 标签从左到右就是实际顺序。"
+        hint="从上到下依次尝试、命中即停 —— 拖动行可以改顺序。"
         actions={
           <>
             <PanelButton onClick={() => setAdding(true)} title="上传一个单文件插件">
@@ -130,25 +146,19 @@ export function PluginsSection() {
         </div>
 
         {/*
-          插件是**一排标签按钮**，不是五行开关（用户 2026-11-06：「换成那种 tag button，
-          选中就高亮，现在这个太占位置了」）。五个插件原来要吃掉五行、每行 70px；
-          现在两行标签就装完，顺序仍然从左到右 = 实际尝试顺序。
-
-          每个标签仍然保留 role="switch" + aria-checked：语义就是「开 / 关」，
-          读屏会读成「netease，开关，开」，e2e（flow-04）也是按这个定位的。
-          文件 / 能力 / 超时塞进 title —— 需要时悬停看，不需要时不占版面。
+          行式列表（2026-11-20 从标签按钮改回来）。序号 = 尝试顺序，开关 = 是否参与，
+          悬停露出的「测试 / 删除」是这个插件的两个动作。理由见 plugin-list.tsx 文件头。
         */}
         {total === 0 ? (
           <PanelState>还没有加载到任何插件。</PanelState>
         ) : (
-          <div className="flex flex-wrap gap-2 py-3.5">
-            <PluginChips
-              plugins={scrapers}
-              onChanged={reload}
-              onProbe={setProbing}
-              onDelete={(f) => void removePlugin(f)}
-            />
-          </div>
+          <PluginList
+            plugins={scrapers}
+            onChanged={reload}
+            onProbe={setProbing}
+            onDelete={(f) => void removePlugin(f)}
+            onReorder={(files) => void reorderPlugins(files)}
+          />
         )}
 
         {/* 三种「一个都没有」要说清是哪一种：目录不在 / 目录是空的 / 全被跳过了。 */}

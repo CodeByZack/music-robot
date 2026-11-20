@@ -97,6 +97,9 @@ pub struct PluginRegistry {
 const PREFERRED_ORDER: &[&str] = &["netease", "qq", "kugou", "itunes", "musicbrainz"];
 
 impl PluginRegistry {
+    /// `order` 是**用户拖出来的顺序**（存 `server_settings` 的 `plugin.order`，按文件名）；
+    /// 空 = 还没人拖过，退回「偏好表 + 文件名」的默认顺序。
+    ///
     /// 扫 `dir`、逐个解析清单、组装有序插件表，并为每个插件建好独立工作目录。
     ///
     /// `work_root` 是工作目录的**根**：每个插件用 `<work_root>/<文件名>/`，由本方法
@@ -105,7 +108,12 @@ impl PluginRegistry {
     ///
     /// 任何单个文件的问题都只进 `report.skipped`，不影响其它插件继续加载。
     /// 目录不存在 / 不是目录 → 空表 + 空报告（不是错误）。
-    pub fn load(dir: &Path, sandbox: SandboxConfig, work_root: PathBuf) -> PluginRegistry {
+    pub fn load(
+        dir: &Path,
+        sandbox: SandboxConfig,
+        work_root: PathBuf,
+        order: &[String],
+    ) -> PluginRegistry {
         let mut report = LoadReport::default();
         let mut plugins: Vec<ScrapePlugin> = Vec::new();
         let mut providers: Vec<ScrapePlugin> = Vec::new();
@@ -159,19 +167,34 @@ impl PluginRegistry {
             }
             files.push((name, entry.path()));
         }
-        // 尝试顺序：**先按偏好表，表里没有的再按文件名**。
+        // 尝试顺序，两级：
+        //   1. 用户拖过（server_settings 里有 plugin.order）→ **完全按用户的**；
+        //      没被记录的文件（新装进来的）排后面，按文件名。
+        //   2. 没拖过 → 偏好表兜底：netease → qq → kugou → itunes → musicbrainz，
+        //      表里没有的按文件名。
         //
-        // 以前是纯文件名升序（itunes → kugou → musicbrainz → netease → qq），
-        // 结果中文歌大量被 kugou 抢先命中，而它的封面覆盖率不如 qq（2026-11 用户反馈）。
-        // 现在把「中文歌召回最好、封面稳定」的排在前面：netease → qq → kugou。
-        files.sort_by_key(|(name, _)| {
-            // `name` 是**文件名**（`netease.js`），不是清单里的 `netease` ——
-            // 先剥扩展名再比对，否则优先级表一个都匹配不上（踩过）。
-            let stem = name.to_string_lossy();
-            let stem = stem.trim_end_matches(".js").trim_end_matches(".py").trim_end_matches(".sh");
-            let rank = PREFERRED_ORDER.iter().position(|p| *p == stem);
-            (rank.unwrap_or(usize::MAX), name.clone())
-        });
+        // 为什么第 2 级是这个顺序：以前是纯文件名升序（itunes → kugou → musicbrainz
+        // → netease → qq），结果中文歌大量被 kugou 抢先命中，而它的封面覆盖率不如 qq
+        //（2026-11 用户反馈）。
+        //
+        // 2026-11-20：顺序改成用户可以在界面上拖（用户要求），默认顺序只负责「没拖过」
+        // 和「新插件」。
+        if order.is_empty() {
+            files.sort_by_key(|(name, _)| {
+                // `name` 是**文件名**（`netease.js`），不是清单里的 `netease` ——
+                // 先剥扩展名再比对，否则优先级表一个都匹配不上（踩过）。
+                let stem = name.to_string_lossy();
+                let stem = stem.trim_end_matches(".js").trim_end_matches(".py").trim_end_matches(".sh");
+                let rank = PREFERRED_ORDER.iter().position(|p| *p == stem);
+                (rank.unwrap_or(usize::MAX), name.clone())
+            });
+        } else {
+            files.sort_by_key(|(name, _)| {
+                let n = name.to_string_lossy().into_owned();
+                let rank = order.iter().position(|f| *f == n).unwrap_or(usize::MAX);
+                (rank, n)
+            });
+        }
 
         for (name, path) in files {
             let file = name.to_string_lossy().into_owned();
@@ -333,7 +356,7 @@ mod tests {
     }
 
     fn load(dir: &Path, work: &Path) -> PluginRegistry {
-        PluginRegistry::load(dir, SandboxConfig::default(), work.to_path_buf())
+        PluginRegistry::load(dir, SandboxConfig::default(), work.to_path_buf(), &[])
     }
 
     /// 从报告里取出某个文件被跳过的原因。
@@ -376,6 +399,33 @@ mod tests {
         assert!(!reg.report().is_empty());
         assert_eq!(reg.report().loaded_count(), 3);
         assert_eq!(reg.report().skipped_count(), 0);
+    }
+
+    /// 验证：用户拖过的顺序优先于默认规则，没被记录的文件排在后面（按文件名）。
+    #[test]
+    fn saved_order_wins_over_default_rules() {
+        let tmp = TempDir::new("order-custom");
+        let dir = tmp.path().join("plugins");
+        fs::create_dir_all(&dir).expect("建插件目录");
+        write_scraper(&dir, "netease.js", "netease");
+        write_scraper(&dir, "qq.js", "qq");
+        write_scraper(&dir, "new.js", "new");
+
+        // 用户把 qq 拖到 netease 前面；new.js 没被记录过
+        let order = vec!["qq.js".to_string(), "netease.js".to_string()];
+        let reg = PluginRegistry::load(
+            &dir,
+            SandboxConfig::default(),
+            work_root(&tmp),
+            &order,
+        );
+        assert_eq!(
+            reg.report().loaded,
+            vec!["qq.js", "netease.js", "new.js"],
+            "记录过的按用户的顺序，没记录的排最后"
+        );
+        let names: Vec<&str> = reg.plugins().iter().map(|p| p.meta.name.as_str()).collect();
+        assert_eq!(names, vec!["qq", "netease", "new"], "执行器顺序同报告");
     }
 
     /// 验证：坏插件（清单缺失 / JSON 非法 / 协议不认）只进 skipped，不影响同一目录里的好插件加载；

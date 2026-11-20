@@ -152,7 +152,12 @@ impl AppState {
             config.watcher.self_write_suppress_ms,
         )));
 
-        let registry = plugins::load(&config);
+        // 用户拖过的尝试顺序（没拖过 = 空，用默认顺序）。
+        let order = plugins::saved_order(&db).unwrap_or_else(|e| {
+            crate::serverlog::warn("plugin", format!("读插件顺序失败，按默认顺序处理：{e}"));
+            Default::default()
+        });
+        let registry = plugins::load(&config, &order);
         // 开机就按开关过滤：上次关掉的插件不该因为重启又活了。
         let disabled = plugins::disabled_files(&db).unwrap_or_else(|e| {
             crate::serverlog::warn("plugin", format!("读插件开关失败，按「全部启用」处理：{e}"));

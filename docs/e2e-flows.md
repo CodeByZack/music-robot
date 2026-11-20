@@ -77,7 +77,7 @@ playwright.config.ts 的 webServer
 ### 三个刻意的设计（都是踩出来的）
 
 1. **不预建用户** —— 流程 1 要测真实的注册界面。预建就把入口关了。
-2. **不传 `MR_LIBRARY_ROOTS`** —— 那是给 Docker/NAS 用的种子。传了之后设置页一进来
+2. **不传 `MR_MUSIC_DIR`** —— 那是给 Docker/NAS 用的种子。传了之后设置页一进来
    就有个"不是你填的"路径（用户反馈过）。现在流程 1 像真用户一样**在页面上加路径**。
 3. **脚本把音乐目录路径写到 `/tmp/mr-e2e-library-path`** —— 用例读它才知道该填什么。
 
@@ -170,7 +170,7 @@ Range / 206 / 转码缓存都留在 `api_test.mjs`。
 | 4 | 点某个插件开关 | `aria-checked` 翻转（`role="switch"`），再点复原 |
 | 5 | 点「开始刮削（只入库）」 | 出现刮削进度 |
 
-**完全离线**：`scripts/e2e-backend.sh` 把 `MR_PLUGINS_DIR` 指向 `plugins/examples/`
+**完全离线**：`scripts/e2e-backend.sh` 把插件目录（`<MR_DATA_DIR>/plugins`）指向 `plugins/examples/`
 （仓库自带的 3 个假插件，不联网、confidence 固定 0.95）。
 
 为什么不用真插件：那会去打 QQ / 网易云 / 酷狗 —— 慢、会抖、CI 里必然翻车。
@@ -248,7 +248,7 @@ Range 请求、转码缓存命中、429/409 并发锁、外部插件联网、数
 | Vite 探活一直失败 | Vite 8 默认绑 `localhost`（IPv6），必须 `--host 127.0.0.1` |
 | `webServer exited early` | shell 注释写进了 `exec env \` 的续行里，`#` 把整行截断 |
 | 加库根永远 400 | 种子把不存在的 `/music` 也塞进来了，整表校验被它连累（已修） |
-| 设置页总有一条「不是你填的」路径 | 后端读了仓库根的 `.env`，里面的 `MR_LIBRARY_ROOTS=./fixtures` 被当种子。已改成从临时目录启动 |
+| 设置页总有一条「不是你填的」路径 | 后端读了仓库根的 `.env`，里面的库根种子被当成了设置页那条。已改成从临时目录启动 |
 | 扫描报「没有配置任何曲库根」 | `ensureScanned` 只扫不加根。现在 helper 会先 `PUT /api/library/roots` |
 | 单跑一条 `Test timeout` | 前置（注册+加根+扫描）就吃掉了 30s 预算。全局已提到 60s、flow-04 提到 120s |
 | 页面停在「载入中…」然后点击超时 | 数据没加载（多半是扫描失败），`click` 在等一个永远不会出现的按钮。flow-03 现在先等「共 N 首」 |
