@@ -4,6 +4,9 @@ import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf } from '@/lib/session.tsx';
 import { PluginChips } from '@/components/plugin-chips.tsx';
+import { AddPluginDialog } from '@/components/add-plugin-dialog.tsx';
+import { ProbeDialog } from '@/components/probe-dialog.tsx';
+import { useConfirm } from '@/components/confirm.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
 
 /**
@@ -35,7 +38,26 @@ export function PluginsSection() {
   const { data, error, loading, reload } = useAsync(load, []);
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [probing, setProbing] = useState<string | null>(null);
   const toast = useToast();
+  const confirm = useConfirm();
+
+  async function removePlugin(file: string) {
+    const ok = await confirm({
+      title: '删除插件 ' + file,
+      body: '会删掉插件目录里的这个文件，并清掉它的开关记录。此操作不可撤销。',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.plugins.remove(file);
+      toast('已删除 ' + file);
+      reload();
+    } catch (e) {
+      toast(messageOf(e));
+    }
+  }
 
   async function reloadPlugins() {
     setBusy('__reload__');
@@ -76,15 +98,20 @@ export function PluginsSection() {
       {err && <PanelAlert>{err}</PanelAlert>}
       <Panel
         title="插件"
-        hint="按文件名升序依次尝试、命中即停 —— 标签的顺序就是实际顺序。"
+        hint="按优先级依次尝试、命中即停 —— 标签从左到右就是实际顺序。"
         actions={
-          <PanelButton
-            onClick={reloadPlugins}
-            disabled={reloading}
-            title="重新扫描插件目录（新丢进去的插件不用重启服务就能生效）"
-          >
-            {reloading ? '重新加载中…' : '重新加载'}
-          </PanelButton>
+          <>
+            <PanelButton onClick={() => setAdding(true)} title="上传一个单文件插件">
+              添加插件
+            </PanelButton>
+            <PanelButton
+              onClick={reloadPlugins}
+              disabled={reloading}
+              title="重新扫描插件目录（新丢进去的插件不用重启服务就能生效）"
+            >
+              {reloading ? '重新加载中…' : '重新加载'}
+            </PanelButton>
+          </>
         }
       >
         {/* 目录这一行就是这一节的前提条件：路径不存在时，下面「没有插件」不是空列表，是错的。 */}
@@ -115,16 +142,21 @@ export function PluginsSection() {
           <PanelState>还没有加载到任何插件。</PanelState>
         ) : (
           <div className="flex flex-wrap gap-2 py-3.5">
-            <PluginChips plugins={scrapers} onChanged={reload} />
+            <PluginChips
+              plugins={scrapers}
+              onChanged={reload}
+              onProbe={setProbing}
+              onDelete={(f) => void removePlugin(f)}
+            />
           </div>
         )}
 
         {/* 三种「一个都没有」要说清是哪一种：目录不在 / 目录是空的 / 全被跳过了。 */}
         {!data.dir_exists && (
           <p className="py-3 text-note leading-5 text-accent">
-            服务端看不到这个目录：刮削会把每首歌都标成<b>失败</b>（不是崩溃）。改{' '}
+            服务端看不到这个目录：刮削会把每首歌都标成<b>失败</b>（不是崩溃）。改配置里的{' '}
             <code className="font-mono">plugins.dir</code> 或环境变量{' '}
-            <code className="font-mono">MR_PLUGINS_DIR</code> 后重启服务。
+            <code className="font-mono">MR_DATA_DIR</code>（插件目录跟着数据根走）后重启服务。
           </p>
         )}
         {data.dir_exists && total === 0 && data.skipped.length === 0 && (
@@ -149,6 +181,11 @@ export function PluginsSection() {
           ))}
         </Panel>
       )}
+
+      {adding && (
+        <AddPluginDialog onClose={() => setAdding(false)} onDone={reload} />
+      )}
+      {probing !== null && <ProbeDialog file={probing} onClose={() => setProbing(null)} />}
     </>
   );
 }

@@ -689,6 +689,38 @@ export interface PluginInventory {
   skipped: SkippedPlugin[];
 }
 
+/** 上传预览（POST /api/plugins/validate 的结果）。 */
+export interface PluginPreview {
+  /** 最终文件名：前缀 + 清单里的 name + 扩展名 */
+  file: string;
+  name: string;
+  kind: 'scraper' | 'provider' | 'mv_provider';
+  protocol: number;
+  capabilities: string[];
+  timeout_ms: number;
+  max_concurrency: number;
+  bytes: number;
+  /** 目录里已有同名文件（界面把「安装」改成「替换」） */
+  exists: boolean;
+}
+
+/** 试跑结果（POST /api/plugins/{file}/probe）。 */
+export interface PluginProbeResult {
+  file: string;
+  ok: boolean;
+  /** 这一趟花掉的毫秒数 */
+  ms: number;
+  candidates: {
+    title: string | null;
+    artist: string | null;
+    album: string | null;
+    confidence: number;
+    source: string | null;
+  }[];
+  /** ok = false 时的中文原因 */
+  error: string | null;
+}
+
 /**
  * 定时刷新（自动扫描）的状态。
  *

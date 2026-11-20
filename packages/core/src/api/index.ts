@@ -26,6 +26,8 @@ import type {
   PlayStats,
   RootsSource,
   PluginInventory,
+  PluginPreview,
+  PluginProbeResult,
   Playlist,
   PlaylistDetail,
   RequestStatus,
@@ -300,6 +302,29 @@ export function createApi(http: Http) {
         http.put<PluginInventory>(`/api/plugins/${encodeURIComponent(file)}`, { enabled }),
       /** 重扫插件目录（新丢进来的插件文件用它加载），返回重载后的清单。 */
       reload: () => http.post<PluginInventory>('/api/plugins/reload'),
+      /**
+       * 只解析、不落盘：把「将要装的是什么」返回给界面预览。
+       *
+       * 清单不合法 / 协议版本不对 / 文件太大都在这一步 400，用户不会传完才发现装错。
+       */
+      validate: (body: { content: string; file?: string; prefix?: string }) =>
+        http.post<{ plugin: PluginPreview }>('/api/plugins/validate', body),
+      /** 安装（overwrite=true 才允许覆盖同名），返回新清单。 */
+      install: (body: {
+        content: string;
+        file?: string;
+        prefix?: string;
+        overwrite?: boolean;
+      }) => http.post<{ installed: string; plugins: PluginInventory }>('/api/plugins', body),
+      /** 删除插件文件（会顺手清掉它的开关记录），返回新清单。 */
+      remove: (file: string) =>
+        http.del<PluginInventory>(`/api/plugins/${encodeURIComponent(file)}`),
+      /** 用一条真实请求试跑一次刮削插件（不写库、不动曲库）。 */
+      probe: (file: string, body: { title: string; artist?: string; album?: string }) =>
+        http.post<PluginProbeResult>(
+          `/api/plugins/${encodeURIComponent(file)}/probe`,
+          body,
+        ),
     },
 
     /**

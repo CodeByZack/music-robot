@@ -184,10 +184,12 @@ pub fn build_router(state: AppState) -> AppRouter {
             get(jobs::get_auto_scan).put(jobs::put_auto_scan),
         )
         // 插件管理：清单 / 单个开关 / 重载。开关落库后**立即重建**刮削执行器。
-        .route("/api/plugins", get(plugins::list))
+        .route("/api/plugins", get(plugins::list).post(plugins::install))
         // 静态段与 /api/plugins/{file} 是兄弟节点：axum 0.8 里静态段优先，不冲突。
         .route("/api/plugins/reload", post(plugins::reload))
-        .route("/api/plugins/{file}", put(plugins::set_enabled))
+        .route("/api/plugins/validate", post(plugins::validate))
+        .route("/api/plugins/{file}", put(plugins::set_enabled).delete(plugins::remove))
+        .route("/api/plugins/{file}/probe", post(plugins::probe))
         // ── S22 播放列表 ──────────────────────────────────────────────────
         // 画布：GET/POST /api/playlists、GET/PUT/DELETE /api/playlists/:id、
         // POST/DELETE/PUT /api/playlists/:id/items[/:song_id]。8 条一律放在受保护
