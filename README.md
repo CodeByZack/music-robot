@@ -67,13 +67,14 @@ HTTP ─┘        ↑
 
 ### 插件子系统
 
-插件是**单文件脚本**（`plugins/*.js|.py|.sh`），运行时为**不可信子进程** —— 不做嵌入式 JS / WASM / .so。
+插件默认是**单文件脚本**（`plugins/<kind>/<名字>.js|.py|.sh`）；需要带附属文件时做成**目录形式**（`plugins/<kind>/<名字>/plugin.js`，入口由清单自动识别，`yt-dlp` 就自带 `bin/yt-dlp` 这个 34 MB 的二进制）。运行时为**不可信子进程** —— 不做嵌入式 JS / WASM / .so。
 
 - 命令由扩展名推断（`.js → node`、`.py → python3`、`.sh → sh`），**零外部依赖**，无声明式 YAML
+- 上传：**刮削只收单文件**；**下载源两种都行**（单文件，或整文件夹——带 `bin/` 的 yt-dlp 用后者）。目录上传是浏览器逐文件传到 `<plugins>/.drafts/`，确认后整体 `rename` 成 `<kind>/<id>/`，不用 zip、不会留下半个插件
 - 协议：stdin/stdout 一行一个 JSON（`protocol: 1`），响应必须原样回显 `action`，诊断信息一律走 stderr
 - 沙箱：`setsid` + 6×`setrlimit` + `NO_NEW_PRIVS` + `PDEATHSIG` + 降权
-- 插件按**文件名升序**尝试、命中即停
-- 开箱即用的真插件是 `plugins/musicbrainz.js`；`plugins/examples/` 里那三个是**假数据示例**
+- 尝试顺序在界面上**拖动**决定（存数据库），默认 `netease → qq → kugou → itunes → musicbrainz`、命中即停
+- 开箱即用的真插件是 `plugins/scraper/musicbrainz.js`；`plugins/examples/` 里那三个是**假数据示例**
   （写死「示例歌手」），只给测试当夹具，不参与你的刮削
 - **`musicbrainz.js` 优先从文件名解析「歌名-歌手」**，解析不出来才用标签 ——
   盗版资源的标签常被塞广告（`公众号：阿乐资源库`），拿它去查必然查不到，文件名反而干净。
@@ -154,7 +155,9 @@ curl -s localhost:18099/healthz               # 顺带看插件加载情况
 ├── covers/         # 封面缓存
 ├── transcode/      # 转码缓存
 ├── logs/           # 日志
-├── plugins/        # 刮削 / 下载源插件（启动时自动建好）
+├── plugins/        # 插件（启动时自动建好）
+│   ├── scraper/    #   刮削插件（单文件 *.js，kind = scraper）
+│   └── provider/   #   下载源插件（yt-dlp/ 是目录形式，带 bin/）
 └── jwt.secret      # 自动生成的签名密钥
 ```
 

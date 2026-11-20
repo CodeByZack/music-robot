@@ -46,7 +46,7 @@ export function PluginsSection() {
   async function removePlugin(file: string) {
     const ok = await confirm({
       title: '删除插件 ' + file,
-      body: '会删掉插件目录里的这个文件，并清掉它的开关记录。此操作不可撤销。',
+      body: '单文件插件会删掉那个脚本；目录形式的插件（带 bin/ 的）会连整个目录一起删。开关记录一并清掉，不可撤销。',
       danger: true,
     });
     if (!ok) return;
@@ -65,9 +65,14 @@ export function PluginsSection() {
    * 失败时不重排本地（组件已在松手时提交，服务端拒绝时只有 toast + 下次刷新回退）；
    * 这是可接受的：拖动本身是低风险操作，为它加一套回滚状态不值得。
    */
-  async function reorderPlugins(files: string[]) {
+  async function reorderPlugins(scrapersOrder: string[]) {
+    // 服务端存的是**一份全局顺序**（刮削 + 下载源）：只发刮削这一段的话，
+    // 没列出的下载源会被当成「新插件」排到最后、彼此回到文件名顺序。
+    const providers = (data?.plugins ?? [])
+      .filter((p) => p.kind !== 'scraper')
+      .map((p) => p.file);
     try {
-      await api.plugins.reorder(files);
+      await api.plugins.reorder([...scrapersOrder, ...providers]);
       reload();
     } catch (e) {
       toast(messageOf(e));
@@ -114,7 +119,7 @@ export function PluginsSection() {
       {err && <PanelAlert>{err}</PanelAlert>}
       <Panel
         title="插件"
-        hint="从上到下依次尝试、命中即停 —— 拖动行可以改顺序。"
+        hint="从上到下依次尝试、命中即停 —— 拖动行可以改顺序。单文件插件直接放 scraper/ 下。"
         actions={
           <>
             <PanelButton onClick={() => setAdding(true)} title="上传一个单文件插件">
@@ -134,9 +139,9 @@ export function PluginsSection() {
         <div className="flex flex-wrap items-center gap-2.5 border-b border-line-weak py-3.5">
           <code
             className="min-w-0 flex-1 truncate font-mono text-note text-ink"
-            title={data.dir}
+            title={data.dirs.scraper}
           >
-            {data.dir}
+            {data.dirs.scraper}
           </code>
           {/* 只有「目录不存在」需要点出来 —— 正常时这一行就是路径 + 启用数。 */}
           {!data.dir_exists && <Tag tone="accent">目录不存在</Tag>}
@@ -193,7 +198,7 @@ export function PluginsSection() {
       )}
 
       {adding && (
-        <AddPluginDialog onClose={() => setAdding(false)} onDone={reload} />
+        <AddPluginDialog kind="scraper" onClose={() => setAdding(false)} onDone={reload} />
       )}
       {probing !== null && <ProbeDialog file={probing} onClose={() => setProbing(null)} />}
     </>

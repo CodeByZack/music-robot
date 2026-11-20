@@ -6,8 +6,8 @@ import type {
   Song,
   SongRequest,
 } from '@music-robot/core';
-import { Button } from '@/components/button.tsx';
-import { Panel, PanelState, Tag } from '@/components/panel.tsx';
+import { Panel, PanelButton, PanelRow as Row, PanelState, Tag } from '@/components/panel.tsx';
+import { Toggle } from '@/components/toggle.tsx';
 import { Act } from '@/components/act.tsx';
 import { CandidateCard } from './requests/candidate-card.tsx';
 import { MetaEditor } from './requests/meta-editor.tsx';
@@ -208,8 +208,12 @@ export function RequestsSection() {
       setProgress((prev) => {
         const next = { ...prev };
         for (const it of res.items) {
-          if (it.progress && !it.progress.done) next[it.request_id] = it.progress;
-          else delete next[it.request_id];
+          // 失败也要**留在状态里**：它是最需要被看到的一条。
+          if (it.progress && (it.progress.stage === 'failed' || !it.progress.done)) {
+            next[it.request_id] = it.progress;
+          } else {
+            delete next[it.request_id];
+          }
         }
         return next;
       });
@@ -224,7 +228,11 @@ export function RequestsSection() {
           }
           if (it.review && watchRef.current.delete(it.request_id)) toast('下载完成，等你确认');
           if (!it.review && it.progress?.stage === 'failed' && watchRef.current.delete(it.request_id)) {
-            toast('获取失败，看看卡片里的原因');
+            toast(
+              it.progress.detail
+                ? '获取失败：' + it.progress.detail
+                : '获取失败，细节见卡片里的原因',
+            );
           }
         }
         return changed ? next : prev;
@@ -239,14 +247,63 @@ export function RequestsSection() {
     };
   }, [pendingIds, isAdmin]);
 
+  /** 自动获取开关：后端持久化；失败回滚视觉状态（不然开关和实际行为会脱节）。 */
+  async function toggleAutoFetch() {
+    if (autoFetch === null) return;
+    const next = !autoFetch;
+    setAutoFetch(next);
+    try {
+      await api.requests.setAutoFetch(next);
+      toast(next ? '新请求会自动搜索下载' : '已关闭自动获取');
+    } catch (e) {
+      setAutoFetch(!next);
+      toast(messageOf(e));
+    }
+  }
+
   return (
     <>
       {/* 下载源（provider）单独一张 Panel，结构对齐「刮削管理 → 插件」那块；
           以前它是请求卡片里的一条分隔行，看着像筛选条的附庸。 */}
       {isAdmin && <ProviderPlugins />}
 
-      <Panel>
-        {/* 工具条：筛选在左、主操作在右。放面板里而不是面板标题上 —— 这一节没有标题。 */}
+      {/* 版式对齐「刮削管理」：标题 + 说明 + 右上主操作，下面先是开关行、再是列表 */}
+      <Panel
+        title="请求"
+        hint="点歌收件箱 —— 处理完的留在「已添加 / 已拒绝」里，不会消失。"
+        actions={
+          <PanelButton onClick={() => setComposing(true)} title="点一首">
+            <svg
+              className="ico-sm"
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth={1.8}
+              strokeLinecap="round"
+            >
+              <path d="M8 3v10M3 8h10" />
+            </svg>
+            点一首
+          </PanelButton>
+        }
+      >
+        {isAdmin && (
+          <Row
+            label="新请求自动搜索下载"
+            hint="新请求一到就自动找音源；下完停在「待确认」等你点头。"
+            onClick={() => void toggleAutoFetch()}
+          >
+            <Toggle
+              checked={autoFetch === true}
+              disabled={autoFetch === null}
+              onChange={() => void toggleAutoFetch()}
+              label="新请求自动搜索下载"
+            />
+          </Row>
+        )}
+
+        {/* 状态筛选条：左筛选、右范围 */}
+        {isAdmin && (
         <div className="flex flex-wrap items-center gap-2 border-b border-line-weak py-3">
           {/* 状态筛选对普通用户无意义（后端只给他自己的、且拒绝全量筛选） */}
           {isAdmin && (
@@ -268,69 +325,25 @@ export function RequestsSection() {
               ))}
             </div>
           )}
-          {/* 这两颗是**开关 / 范围**，不是状态筛选 —— 放到右侧，和标签之间留白， */}
-          {/* 免得看起来像第五、第六个 tab（用户 2026-11-15 报的误会）。 */}
+          {/* 「只看我的」是**范围**不是状态，所以单独一颗、靠右放 —— 以前它占一整行。
+              自动获取已经挪到上面的开关行（和「刮削」那节的两个开关同一套写法）。 */}
           <span className="flex-1" />
-          {isAdmin && (
-            <div className="flex items-center gap-1 border-r border-line-weak pr-2">
-            {/* 「只看我的」是**范围**不是状态，所以不做成状态筛选之一，而是独立一颗开关标签，
-                放同一行 —— 以前它单独占一整行（PanelRow），白吃 60px 高度。 */}
-            <button
-              type="button"
-              onClick={() => setMineOnly((v) => !v)}
-                aria-pressed={mineOnly}
-                title={
-                  mineOnly ? '只显示你自己提交的请求' : '显示所有人提交的请求，按想要的人数排序'
-                }
-                className={[
-                  'rounded-md border px-3 py-1.5 text-cap transition-colors',
-                  mineOnly
-                    ? 'border-line bg-surface text-ink'
-                    : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
-                ].join(' ')}
-              >
-                只看我的
-            </button>
-            {autoFetch !== null && (
-              <button
-                type="button"
-                onClick={() => {
-                  const next = !autoFetch;
-                  setAutoFetch(next);
-                  void api.requests
-                    .setAutoFetch(next)
-                    .then(() => toast(next ? '新请求会自动搜索下载' : '已关闭自动获取'))
-                    .catch((e) => {
-                      setAutoFetch(!next);
-                      toast(messageOf(e));
-                    });
-                }}
-                aria-pressed={autoFetch}
-                title="新请求一到就自动搜索下载，下完停在「待确认」等你点头"
-                className={[
-                  'rounded-md border px-3 py-1.5 text-cap transition-colors',
-                  autoFetch
-                    ? 'border-line bg-surface text-ink'
-                    : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
-                ].join(' ')}
-              >
-                自动获取
-              </button>
-            )}
-            </div>
-          )}
-          <Button
-            size="icon-sm"
-            variant="primary"
-            onClick={() => setComposing(true)}
-            title="点一首"
-            aria-label="点一首"
+          <button
+            type="button"
+            onClick={() => setMineOnly((v) => !v)}
+            aria-pressed={mineOnly}
+            title={mineOnly ? '只显示你自己提交的请求' : '显示所有人提交的请求，按想要的人数排序'}
+            className={[
+              'rounded-md border px-3 py-1.5 text-cap transition-colors',
+              mineOnly
+                ? 'border-line bg-surface text-ink'
+                : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
+            ].join(' ')}
           >
-            <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round">
-              <path d="M8 3v10M3 8h10" />
-            </svg>
-          </Button>
+            只看我的
+          </button>
         </div>
+        )}
 
         {err && <p className="py-3 text-note text-accent">{err}</p>}
 
@@ -488,14 +501,23 @@ function RequestRow({
               : ''}
             {req.status === 'done' && req.song_id != null ? ` · 已入库` : ''}
           </div>
-          {progress && !progress.done && (
-            <div className="mt-1 flex items-center gap-1.5 text-cap text-accent">
-              {/* 一个很小的呼吸点：让人知道它真的在动，而不是卡死了 */}
-              <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
-              {progress.label}
-              {progress.detail ? `（${progress.detail}）` : ''}
-              <span className="text-ink-4">{Math.round(progress.elapsed_ms / 1000)}s</span>
-            </div>
+          {progress && (progress.stage === 'failed' || !progress.done) && (
+            progress.stage === 'failed' ? (
+              <div className="mt-1 text-cap leading-5 text-danger-ink">
+                获取失败：{progress.detail ?? '没有更多信息'}
+                {progress.elapsed_ms > 0
+                  ? `（${Math.round(progress.elapsed_ms / 1000)}s）`
+                  : ''}
+              </div>
+            ) : (
+              <div className="mt-1 flex items-center gap-1.5 text-cap text-accent">
+                {/* 一个很小的呼吸点：让人知道它真的在动，而不是卡死了 */}
+                <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+                {progress.label}
+                {progress.detail ? `（${progress.detail}）` : ''}
+                <span className="text-ink-4">{Math.round(progress.elapsed_ms / 1000)}s</span>
+              </div>
+            )
           )}
         </div>
 

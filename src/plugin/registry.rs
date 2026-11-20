@@ -40,7 +40,6 @@
 //! `src/service/`，无法把它下沉到 plugin 层；与其复制一个同形结构再由 state 转换，
 //! 不如直接复用它，避免两处定义漂移。
 
-use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -77,6 +76,18 @@ impl LoadReport {
     }
 }
 
+
+/// 旧版本把「文件名」当插件身份（`netease.js`），新布局是目录名（`netease`）。
+/// 查顺序时两种写法都认，免得升级后用户拖出来的顺序一夜回到默认值。
+fn strip_ext(name: &str) -> &str {
+    name.trim_end_matches(".js")
+        .trim_end_matches(".py")
+        .trim_end_matches(".sh")
+}
+
+fn order_rank(order: &[String], id: &str) -> Option<usize> {
+    order.iter().position(|f| f == id || strip_ext(f) == id)
+}
 /// 已加载的刮削插件表 + 本次加载报告。
 ///
 /// 为什么不是 `load` 直接返回 [`LoadReport`]：调用方同时需要**有序的插件表**
@@ -88,6 +99,13 @@ pub struct PluginRegistry {
     plugins: Vec<ScrapePlugin>,
     /// kind = provider（下载音源）。**与刮削是两条互不相干的线**，所以分开两张表。
     providers: Vec<ScrapePlugin>,
+    /// 刮削插件的**文件名**，与 plugins 同序等长。
+    ///
+    /// 单独存一份而不是「从 report.loaded 里切前 n 个」：那套切法默认「刮削一定排在
+    /// 下载源前面」，一旦某个 provider 的文件名排在前面（比如 a-provider.js），
+    /// 两边就会互相串位 —— 2026-11-20 按类型分目录后这个假设更站不住了。
+    scraper_file_names: Vec<String>,
+    provider_file_names: Vec<String>,
     report: LoadReport,
 }
 
@@ -95,6 +113,14 @@ pub struct PluginRegistry {
 ///
 /// 不在表里的插件排在后面、按文件名升序 —— 所以新加插件默认垫底，不会悄悄插队。
 const PREFERRED_ORDER: &[&str] = &["netease", "qq", "kugou", "itunes", "musicbrainz"];
+
+/// 按类型分的两个子目录名 —— **与清单里的 `kind` 一一对应**。
+///
+/// 2026-11-20 起插件不再平铺在根目录：根目录只留给「老布局 / 用户随手丢进来的文件」，
+/// 界面上传会按 kind 自动放进对应子目录。
+pub const SCRAPER_DIR: &str = "scraper";
+/// 下载源插件目录（kind = provider）。
+pub const PROVIDER_DIR: &str = "provider";
 
 impl PluginRegistry {
     /// `order` 是**用户拖出来的顺序**（存 `server_settings` 的 `plugin.order`，按文件名）；
@@ -117,56 +143,36 @@ impl PluginRegistry {
         let mut report = LoadReport::default();
         let mut plugins: Vec<ScrapePlugin> = Vec::new();
         let mut providers: Vec<ScrapePlugin> = Vec::new();
+        let mut scraper_file_names: Vec<String> = Vec::new();
+        let mut provider_file_names: Vec<String> = Vec::new();
 
         // 目录不存在 / 不是目录：全新安装的常态，空报告返回，不报错。
         if !dir.is_dir() {
-            return PluginRegistry { plugins, providers, report };
+            return PluginRegistry {
+                plugins,
+                providers,
+                scraper_file_names: Vec::new(),
+                provider_file_names: Vec::new(),
+                report,
+            };
         }
         let base = absolute_path(dir);
 
-        let entries = match fs::read_dir(&base) {
-            Ok(entries) => entries,
-            Err(e) => {
-                // 目录存在却读不了（权限等）：如实记一条，别静默当成「没插件」。
-                report
-                    .skipped
-                    .push((base.display().to_string(), format!("读取插件目录失败：{e}")));
-                return PluginRegistry { plugins, providers, report };
+        // 插件布局（2026-11-20 起）：**一个插件一个文件夹**
+        //   plugins/scraper/<id>/plugin.js
+        //   plugins/provider/<id>/plugin.js
+        // 目录名 = 插件身份（开关 / 顺序 / 接口路径都用它）。
+        // 根目录与 kind 目录下的**平铺单文件**是老布局，仍然认（serve 启动时迁移），
+        // 那时身份就是文件名本身。
+        let mut files: Vec<(String, PathBuf, Option<String>)> = Vec::new();
+        for sub in [SCRAPER_DIR, PROVIDER_DIR] {
+            let sub_dir = base.join(sub);
+            if sub_dir.is_dir() {
+                Self::collect_kind_dir(sub, &sub_dir, &mut files, &mut report);
             }
-        };
-
-        // 先收集再排序：read_dir 的原始顺序不可复现，尝试顺序必须由文件名决定。
-        let mut files: Vec<(OsString, PathBuf)> = Vec::new();
-        for entry in entries {
-            let entry = match entry {
-                Ok(entry) => entry,
-                Err(e) => {
-                    // 单个目录项读不了也要继续，不能因此丢掉整个目录。
-                    report
-                        .skipped
-                        .push(("<目录项>".to_string(), format!("读取目录项失败：{e}")));
-                    continue;
-                }
-            };
-            let name = entry.file_name();
-            // 隐藏文件（. 开头）忽略：.gitkeep / 编辑器临时文件都不该被当插件。
-            if name.to_string_lossy().starts_with('.') {
-                continue;
-            }
-            // 只收普通文件：子目录不递归，符号链接 / 设备文件一律不当插件。
-            match entry.file_type() {
-                Ok(ft) if ft.is_file() => {}
-                Ok(_) => continue,
-                Err(e) => {
-                    report.skipped.push((
-                        name.to_string_lossy().into_owned(),
-                        format!("读取文件类型失败：{e}"),
-                    ));
-                    continue;
-                }
-            }
-            files.push((name, entry.path()));
         }
+        Self::collect_root_files(&base, &mut files, &mut report);
+
         // 尝试顺序，两级：
         //   1. 用户拖过（server_settings 里有 plugin.order）→ **完全按用户的**；
         //      没被记录的文件（新装进来的）排后面，按文件名。
@@ -180,24 +186,35 @@ impl PluginRegistry {
         // 2026-11-20：顺序改成用户可以在界面上拖（用户要求），默认顺序只负责「没拖过」
         // 和「新插件」。
         if order.is_empty() {
-            files.sort_by_key(|(name, _)| {
+            files.sort_by_key(|(name, _, _)| {
                 // `name` 是**文件名**（`netease.js`），不是清单里的 `netease` ——
                 // 先剥扩展名再比对，否则优先级表一个都匹配不上（踩过）。
-                let stem = name.to_string_lossy();
-                let stem = stem.trim_end_matches(".js").trim_end_matches(".py").trim_end_matches(".sh");
+                let stem = name
+                    .trim_end_matches(".js")
+                    .trim_end_matches(".py")
+                    .trim_end_matches(".sh");
                 let rank = PREFERRED_ORDER.iter().position(|p| *p == stem);
                 (rank.unwrap_or(usize::MAX), name.clone())
             });
         } else {
-            files.sort_by_key(|(name, _)| {
-                let n = name.to_string_lossy().into_owned();
-                let rank = order.iter().position(|f| *f == n).unwrap_or(usize::MAX);
-                (rank, n)
+            files.sort_by_key(|(name, _, _)| {
+                let rank = order_rank(order, name).unwrap_or(usize::MAX);
+                (rank, name.clone())
             });
         }
 
-        for (name, path) in files {
-            let file = name.to_string_lossy().into_owned();
+        // 插件身份是**文件名**（开关、顺序、接口路径都用它）：
+        // 两个子目录里出现同名文件时，先排序靠前的那个生效，后来的明确记进 skipped。
+        let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+
+        for (file, path, expected_kind) in files {
+            if !seen.insert(file.clone()) {
+                report.skipped.push((
+                    file,
+                    "和另一个子目录里的插件同名（插件按文件名区分，后者已忽略）".to_string(),
+                ));
+                continue;
+            }
 
             let meta = match parse_manifest(&path) {
                 Ok(meta) => meta,
@@ -207,6 +224,20 @@ impl PluginRegistry {
                     continue;
                 }
             };
+
+            // 目录名 = kind：放进 scraper/ 却写着 provider 的，宁可跳过也别"从别的栏冒出来"。
+            if let Some(dir_kind) = expected_kind.as_deref() {
+                if dir_kind != meta.kind.as_str() {
+                    report.skipped.push((
+                        file,
+                        format!(
+                            "放在 {dir_kind}/ 里，但清单写的是 {}（目录名要和 kind 一致）",
+                            meta.kind.as_str()
+                        ),
+                    ));
+                    continue;
+                }
+            }
 
             // 目前接两种：scraper（刮削）与 provider（下载音源）。mv_provider 还没接。
             let is_provider = meta.kind == PluginKind::Provider;
@@ -222,7 +253,7 @@ impl PluginRegistry {
             }
 
             // 每个插件一个独立工作目录，且必须建得出来（建不出来这个插件就跑不了）。
-            let plugin_work_root = work_root.join(&name);
+            let plugin_work_root = work_root.join(&file);
             if let Err(e) = fs::create_dir_all(&plugin_work_root) {
                 report.skipped.push((
                     file,
@@ -231,20 +262,135 @@ impl PluginRegistry {
                 continue;
             }
 
-            report.loaded.push(file);
+            report.loaded.push(file.clone());
             let entry = ScrapePlugin {
                 meta,
                 sandbox: sandbox.clone(),
                 work_root: plugin_work_root,
             };
             if is_provider {
+                provider_file_names.push(file);
                 providers.push(entry);
             } else {
+                scraper_file_names.push(file);
                 plugins.push(entry);
             }
         }
 
-        PluginRegistry { plugins, providers, report }
+        PluginRegistry {
+            plugins,
+            providers,
+            scraper_file_names,
+            provider_file_names,
+            report,
+        }
+    }
+
+    /// 收一个**kind 子目录**下的插件：子目录 = 一个插件（目录名是身份），
+    /// 平铺文件 = 老布局（身份是文件名）。
+    fn collect_kind_dir(
+        kind: &str,
+        dir: &Path,
+        out: &mut Vec<(String, PathBuf, Option<String>)>,
+        report: &mut LoadReport,
+    ) {
+        let entries = match fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) => {
+                report
+                    .skipped
+                    .push((dir.display().to_string(), format!("读取插件目录失败：{e}")));
+                return;
+            }
+        };
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(e) => {
+                    report
+                        .skipped
+                        .push(("<目录项>".to_string(), format!("读取目录项失败：{e}")));
+                    continue;
+                }
+            };
+            let name = entry.file_name();
+            let label = name.to_string_lossy().into_owned();
+            if label.starts_with('.') {
+                continue;
+            }
+            match entry.file_type() {
+                Ok(ft) if ft.is_dir() => {
+                    match Self::find_entry(&entry.path()) {
+                        Some(entry_file) => out.push((label, entry_file, Some(kind.to_string()))),
+                        None => report.skipped.push((
+                            label,
+                            "目录里没有带清单的入口脚本（plugin.js / plugin.py / plugin.sh）"
+                                .to_string(),
+                        )),
+                    }
+                }
+                // 老布局：直接平铺在 kind 目录下的单文件插件（权限等异常会走这里）
+                Ok(ft) if ft.is_file() => {
+                    out.push((label, entry.path(), Some(kind.to_string())));
+                }
+                Ok(_) => {}
+                Err(e) => report.skipped.push((
+                    label,
+                    format!("读取文件类型失败：{e}"),
+                )),
+            }
+        }
+    }
+
+    /// 根目录只认**平铺的老布局文件**；子目录（scraper/、provider/、examples/ 之类）
+    /// 不在这里处理 —— 插件必须放进 kind 子目录。
+    fn collect_root_files(
+        dir: &Path,
+        out: &mut Vec<(String, PathBuf, Option<String>)>,
+        report: &mut LoadReport,
+    ) {
+        let entries = match fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(e) => {
+                report
+                    .skipped
+                    .push((dir.display().to_string(), format!("读取插件目录失败：{e}")));
+                return;
+            }
+        };
+        for entry in entries {
+            let Ok(entry) = entry else { continue };
+            let name = entry.file_name();
+            let label = name.to_string_lossy().into_owned();
+            if label.starts_with('.') {
+                continue;
+            }
+            match entry.file_type() {
+                Ok(ft) if ft.is_file() => out.push((label, entry.path(), None)),
+                _ => {}
+            }
+        }
+    }
+
+    /// 在插件目录里找入口脚本：按文件名排序，第一个**清单能解析**的普通文件。
+    pub(crate) fn find_entry(plugin_dir: &Path) -> Option<PathBuf> {
+        let mut candidates: Vec<PathBuf> = fs::read_dir(plugin_dir)
+            .ok()?
+            .flatten()
+            .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
+            .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+            .filter(|e| {
+                let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+                ["js", "py", "sh"]
+                    .iter()
+                    .any(|ext| name.ends_with(&format!(".{ext}")))
+            })
+            .map(|e| e.path())
+            .collect();
+        candidates.sort();
+        candidates
+            .into_iter()
+            .find(|path| parse_manifest(path).is_ok())
     }
 
     /// 按尝试顺序排列的插件表（交给 `ScrapeService::new`）。
@@ -263,15 +409,12 @@ impl PluginRegistry {
     /// `ScrapePlugin.meta.name` 是清单里的短名（`yt-dlp`）。没有这份映射，
     /// provider 的开关就没法落地 —— 实测界面上根本看不到 yt-dlp，关掉也不生效。
     pub fn provider_files(&self) -> Vec<String> {
-        let n = self.providers.len();
-        let total = self.report.loaded.len();
-        self.report.loaded[total - n..].to_vec()
+        self.provider_file_names.clone()
     }
 
     /// 刮削插件对应的文件名（与 [`Self::plugins`] 同序等长）。
     pub fn plugin_files(&self) -> Vec<String> {
-        let n = self.plugins.len();
-        self.report.loaded[..n].to_vec()
+        self.scraper_file_names.clone()
     }
 
     /// 取出插件表（消费 registry，省一次 clone）。
@@ -401,6 +544,61 @@ mod tests {
         assert_eq!(reg.report().skipped_count(), 0);
     }
 
+
+    /// 验证：按 kind 分的两个子目录都会被扫描，且放错栏的文件被跳过并给原因。
+    #[test]
+    fn kind_subdirectories_are_scanned_and_must_match_manifest() {
+        let tmp = TempDir::new("kind-dirs");
+        let dir = tmp.path().join("plugins");
+        fs::create_dir_all(dir.join("scraper")).expect("建 scraper 目录");
+        fs::create_dir_all(dir.join("provider")).expect("建 provider 目录");
+        write_scraper(&dir.join("scraper"), "netease.js", "netease");
+        write_scraper(&dir.join("scraper"), "typo.js", "typo");
+        write_manifest(
+            &dir.join("provider"),
+            "yt-dlp.js",
+            r#"{"name":"yt-dlp","kind":"provider","protocol":1}"#,
+        );
+        // 放错栏：provider 写进了 scraper/
+        write_manifest(
+            &dir.join("scraper"),
+            "wrong.js",
+            r#"{"name":"wrong","kind":"provider","protocol":1}"#,
+        );
+
+        let reg = load(&dir, &work_root(&tmp));
+        assert_eq!(
+            reg.report().loaded,
+            vec!["netease.js", "typo.js", "yt-dlp.js"],
+            "子目录里的插件都要加载，顺序仍按偏好表 + 文件名"
+        );
+        assert_eq!(reg.plugins().len(), 2, "wrong.js 不该进刮削表");
+        assert_eq!(reg.providers().len(), 1, "yt-dlp 必须进下载源表");
+        let reason = reason_of(reg.report(), "wrong.js");
+        assert!(reason.contains("目录名要和 kind 一致"), "{reason}");
+    }
+
+    /// 验证：刮削与下载源的文件名清单各自独立，不会因为文件名排序而互相串位。
+    #[test]
+    fn provider_and_scraper_file_lists_do_not_mix() {
+        let tmp = TempDir::new("kind-split");
+        let dir = tmp.path().join("plugins");
+        fs::create_dir_all(dir.join("scraper")).expect("建 scraper 目录");
+        fs::create_dir_all(dir.join("provider")).expect("建 provider 目录");
+        // provider 的文件名排在 scraper 前面：旧实现会把两份清单切串
+        write_manifest(
+            &dir.join("provider"),
+            "aaa.js",
+            r#"{"name":"aaa","kind":"provider","protocol":1}"#,
+        );
+        write_scraper(&dir.join("scraper"), "zzz.js", "zzz");
+
+        let reg = load(&dir, &work_root(&tmp));
+        assert_eq!(reg.plugin_files(), vec!["zzz.js"]);
+        assert_eq!(reg.provider_files(), vec!["aaa.js"]);
+        assert_eq!(reg.plugins().len(), 1);
+        assert_eq!(reg.providers().len(), 1);
+    }
     /// 验证：用户拖过的顺序优先于默认规则，没被记录的文件排在后面（按文件名）。
     #[test]
     fn saved_order_wins_over_default_rules() {

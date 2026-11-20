@@ -27,6 +27,7 @@ use std::sync::Arc;
 use crate::config::Config;
 use crate::db::pool::DbPool;
 use crate::db::repos::server_settings;
+use crate::plugin::registry::{PROVIDER_DIR, SCRAPER_DIR};
 use crate::plugin::{LoadReport, PluginMeta, PluginRegistry};
 use crate::service::{BatchRunner, ScrapePlugin, ScrapeService};
 use crate::watcher::SelfWriteRegistry;
@@ -111,6 +112,63 @@ pub fn load(config: &Config, order: &[String]) -> PluginRegistry {
     registry
 }
 
+/// 把**根目录里平铺的**老插件搬进 `scraper/` / `provider/`（2026-11-20 起按类型分目录）。
+///
+/// 两种形态都合法，这里只处理老布局：
+///   * 根目录 `<name>.js`             → `<kind>/<name>.js`（单文件插件，刮削基本都是这种）
+///   * `<kind>/<name>/plugin.js`      → 保持不动（带 bin/ 等附属文件的插件，比如 yt-dlp）
+///
+/// 只搬清单能解析、kind 是 scraper / provider 的普通文件；目标已存在就跳过（绝不覆盖）。
+/// 幂等：没有可搬的就是空转。只在 serve 启动时做 —— 一次性迁移，别混进「重新加载」。
+pub fn migrate_layout(dir: &str) {
+    let base = PathBuf::from(dir);
+    if !base.is_dir() {
+        return;
+    }
+    let Ok(entries) = std::fs::read_dir(&base) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(ft) = entry.file_type() else { continue };
+        if !ft.is_file() {
+            continue;
+        }
+        let name = entry.file_name();
+        let file = name.to_string_lossy().into_owned();
+        if file.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        let Ok(meta) = crate::plugin::manifest::parse_manifest(&path) else {
+            continue;
+        };
+        let kind = match meta.kind {
+            crate::plugin::manifest::PluginKind::Scraper => SCRAPER_DIR,
+            crate::plugin::manifest::PluginKind::Provider => PROVIDER_DIR,
+            _ => continue,
+        };
+        let kind_dir = base.join(kind);
+        if let Err(e) = std::fs::create_dir_all(&kind_dir) {
+            crate::serverlog::warn(
+                "plugin",
+                format!("建不了插件目录 {}：{e}", kind_dir.display()),
+            );
+            continue;
+        }
+        let target = kind_dir.join(&file);
+        if target.exists() {
+            crate::serverlog::warn(
+                "plugin",
+                format!("{kind}/{file} 已存在，根目录这份没搬（会被忽略）"),
+            );
+            continue;
+        }
+        match std::fs::rename(&path, &target) {
+            Ok(()) => crate::serverlog::info("plugin", format!("插件 {file} 已移入 {kind}/")),
+            Err(e) => crate::serverlog::warn("plugin", format!("搬不动插件 {file}：{e}")),
+        }
+    }
+}
 /// 把加载报告写日志：加载了哪些（含顺序）、跳过了哪些及原因；一个都没加载到时给醒目警告。
 pub fn log_load_report(dir: &std::path::Path, registry: &PluginRegistry) {
     let report = registry.report();
@@ -415,5 +473,35 @@ mod tests {
         // 关掉一个不存在的文件名不该影响任何东西
         let ghost: BTreeSet<String> = ["99-不存在.js".to_string()].into_iter().collect();
         assert_eq!(names(&enabled_plugins(&registry, &ghost)).len(), 3);
+    }
+
+    #[test]
+    fn migrate_layout_moves_flat_plugins_into_kind_dirs() {
+        let tmp = TempDir::new("plugin-migrate");
+        let dir = tmp.path().to_path_buf();
+        std::fs::write(dir.join("a.js"), scraper("a")).expect("写刮削插件");
+        std::fs::write(
+            dir.join("b.js"),
+            "#!/usr/bin/env node\n// @music-robot\n// {\"name\":\"b\",\"kind\":\"provider\",\"protocol\":1}\n// @end\n",
+        )
+        .expect("写下载源插件");
+        std::fs::write(dir.join("notes.txt"), "不是插件").expect("写杂文件");
+
+        migrate_layout(&dir.to_string_lossy());
+
+        assert!(
+            dir.join("scraper").join("a.js").is_file(),
+            "刮削插件要移进 scraper/a.js（单文件）"
+        );
+        assert!(
+            dir.join("provider").join("b.js").is_file(),
+            "下载源要移进 provider/b.js（单文件）"
+        );
+        assert!(!dir.join("a.js").exists(), "根目录不该再留一份");
+        assert!(dir.join("notes.txt").is_file(), "解析不了的文件别动");
+
+        // 幂等：再跑一次什么都不该变
+        migrate_layout(&dir.to_string_lossy());
+        assert!(dir.join("scraper").join("a.js").is_file());
     }
 }

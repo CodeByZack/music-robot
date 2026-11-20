@@ -15,16 +15,20 @@ env.local
 # 曲库可写，写脏了重新拷一份就行。
 /data
 
-# 运行时插件目录：用户放自己的单文件脚本，不进仓库。
-# registry 只扫这一层、**不递归**，所以 `*` 与 `*/*` 的放行都要写。
+# 运行时插件目录：**一个插件一个文件夹**（`<kind>/<插件名>/plugin.js`），不进仓库。
+# 仓库只保留下面几颗官方插件，其余（用户上传的）一律忽略。
 /plugins/*
 !/plugins/examples/
-!/plugins/musicbrainz.js
-!/plugins/netease.js
-!/plugins/itunes.js
-!/plugins/qq.js
-!/plugins/kugou.js
-!/plugins/kuwo.js
+!/plugins/scraper/
+!/plugins/provider/
+
+/plugins/scraper/*
+!/plugins/scraper/*.js
+
+/plugins/provider/*
+!/plugins/provider/yt-dlp/
+# 34 MB 的平台二进制不入库；本地部署时从 PATH 上的 yt-dlp 拷一份进 bin/
+/plugins/provider/yt-dlp/bin/
 
 # 仓库自带的示例插件（假数据）：既是插件作者照抄的模板，也是 tests/plugin_e2e.rs
 # 和 scripts/api_test.mjs 的测试夹具。**放在 examples/ 子目录里**，别挪到 plugins/ 顶层 ——

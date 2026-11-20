@@ -345,10 +345,11 @@ async function main() {
     }
   };
 
-  // 夹具插件目录：从 plugins/examples/example.js 复制一份到临时目录。
+  // 夹具插件目录：把 plugins/examples/example.js 复制成单文件插件
+  // （`plugins/scraper/example.js`；带 bin/ 的插件才用目录形式）。
   // 必须自带，不能直接用仓库 plugins/ —— 那个目录是给用户放真插件的，
-  // 里面有什么（musicbrainz.js 要联网）不该决定本脚本的成败。
-  const pluginsDir = path.join(work, 'plugins');
+  // 里面有什么（musicbrainz 要联网）不该决定本脚本的成败。
+  const pluginsDir = path.join(work, 'plugins', 'scraper');
   fs.mkdirSync(pluginsDir, { recursive: true });
   const fixturePlugin = path.join(REPO, 'plugins', 'examples', 'example.js');
   fs.copyFileSync(fixturePlugin, path.join(pluginsDir, 'example.js'));
@@ -527,7 +528,7 @@ async function main() {
     const doneSongs = (body?.items ?? []).filter((x) => x?.scrape_status === 'done');
     checkTrue('有歌被标记为 done', doneSongs.length > 0, `done=${doneSongs.length}`);
     checkTrue(
-      '标签真的写回（出现 example.js 的「示例歌手」）',
+      '标签真的写回（出现 example 插件的「示例歌手」）',
       (body?.items ?? []).some((x) => String(x?.artists ?? '').includes('示例歌手')),
       brief(body).slice(0, 200),
     );

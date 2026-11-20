@@ -22,7 +22,7 @@
 //! **顺序**（2026-11-20 起）：用户在界面上拖动决定，存在 `server_settings` 的
 //! `plugin.order`（JSON 数组）。没拖过时用默认顺序（偏好表 + 文件名）。
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::Json;
 use serde_json::{json, Value};
 
@@ -153,19 +153,23 @@ pub async fn validate(
     })
     .await?;
 
-    Ok(Json(json!({
-        "plugin": {
-            "file": preview.file,
-            "name": preview.name,
-            "kind": preview.kind,
-            "protocol": preview.protocol,
-            "capabilities": preview.capabilities,
-            "timeout_ms": preview.timeout_ms,
-            "max_concurrency": preview.max_concurrency,
-            "bytes": preview.bytes,
-            "exists": preview.exists,
-        }
-    })))
+    Ok(Json(json!({ "plugin": preview_json(&preview) })))
+}
+
+/// 上传预览 → 响应体（单文件上传和目录上传共用同一形状）。
+fn preview_json(preview: &crate::server::plugin_admin::PluginPreview) -> Value {
+    json!({
+        "file": preview.file,
+        "dest": preview.dest,
+        "name": preview.name,
+        "kind": preview.kind,
+        "protocol": preview.protocol,
+        "capabilities": preview.capabilities,
+        "timeout_ms": preview.timeout_ms,
+        "max_concurrency": preview.max_concurrency,
+        "bytes": preview.bytes,
+        "exists": preview.exists,
+    })
 }
 
 /// POST /api/plugins —— 校验 + 落盘 + 热重载。
@@ -195,6 +199,101 @@ pub async fn install(
         "installed": preview.file,
         "plugins": inventory_json(&inventory),
     })))
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 目录插件上传：草稿（2026-11-20）
+//
+// 浏览器「选择文件夹」会逐个文件 POST 上来，先落进 <plugins>/.drafts/<id>/，
+// 确认后再整体 rename 成 <kind>/<id>/。这样：
+//   * 不用解压 zip（不引依赖），大二进制也能传（单文件 64 MiB / 整包 128 MiB）；
+//   * 装的时候是原子 rename —— 不会出现"半个插件"被扫描器当成可用插件。
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// POST /api/plugins/draft —— 开一个上传会话，返回草稿 id。
+pub async fn draft_create(State(state): State<AppState>, _admin: AdminUser) -> ApiResult<Json<Value>> {
+    let dir = std::path::PathBuf::from(&state.config.plugins.dir);
+    let draft = blocking_edit("新建上传会话", move || {
+        crate::server::plugin_admin::create_draft(&dir)
+    })
+    .await?;
+    Ok(Json(json!({ "draft": draft })))
+}
+
+/// PUT /api/plugins/draft/{id}/file?path=bin/yt-dlp —— 写一个文件（原始字节）。
+pub async fn draft_file(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(id): Path<String>,
+    Query(query): Query<std::collections::HashMap<String, String>>,
+    body: axum::body::Bytes,
+) -> ApiResult<Json<Value>> {
+    let rel = query
+        .get("path")
+        .cloned()
+        .ok_or_else(|| ApiError::bad_request("缺少 path 查询参数（相对插件目录的路径）"))?;
+    let dir = std::path::PathBuf::from(&state.config.plugins.dir);
+    let bytes = body.to_vec();
+    let total = blocking_edit("上传插件文件", move || {
+        crate::server::plugin_admin::save_draft_file(&dir, &id, &rel, &bytes)
+    })
+    .await?;
+    Ok(Json(json!({ "bytes": total })))
+}
+
+/// POST /api/plugins/draft/{id}/preview —— 解析草稿里的入口脚本，返回预览。
+pub async fn draft_preview(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let dir = std::path::PathBuf::from(&state.config.plugins.dir);
+    let preview = blocking_edit("解析上传目录", move || {
+        crate::server::plugin_admin::preview_draft(&dir, &id)
+    })
+    .await?;
+    Ok(Json(json!({ "plugin": preview_json(&preview) })))
+}
+
+/// POST /api/plugins/draft/{id}/install —— 把草稿整体装成 <kind>/<id>/。
+pub async fn draft_install(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(id): Path<String>,
+    body: Option<Json<Value>>,
+) -> ApiResult<Json<Value>> {
+    let overwrite = body
+        .as_ref()
+        .and_then(|Json(value)| value.get("overwrite"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let state_for_install = state.clone();
+    let (installed, inventory) = blocking_edit("安装插件目录", move || {
+        let preview = crate::server::plugin_admin::install_draft(&state_for_install, &id, overwrite)?;
+        let inventory = crate::server::plugins::inventory(&state_for_install)
+            .map_err(|e| PluginEditError::Io(e.to_string()))?;
+        Ok((preview.file, inventory))
+    })
+    .await?;
+    Ok(Json(json!({
+        "installed": installed,
+        "plugins": inventory_json(&inventory),
+    })))
+}
+
+/// DELETE /api/plugins/draft/{id} —— 丢掉草稿（取消上传 / 装完清场）。
+pub async fn draft_discard(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Path(id): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let dir = std::path::PathBuf::from(&state.config.plugins.dir);
+    blocking_edit("丢弃上传会话", move || {
+        crate::server::plugin_admin::discard_draft(&dir, &id);
+        Ok(())
+    })
+    .await?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 /// DELETE /api/plugins/{file} —— 删文件 + 清开关 + 热重载。
@@ -352,6 +451,11 @@ fn inventory_json(inventory: &PluginInventory) -> Value {
         .collect();
     json!({
         "dir": inventory.dir.to_string_lossy(),
+        // 两个子目录的完整路径：界面上每一栏显示自己的落点，不要去前端拼字符串
+        "dirs": {
+            "scraper": inventory.dir.join(crate::plugin::registry::SCRAPER_DIR).to_string_lossy(),
+            "provider": inventory.dir.join(crate::plugin::registry::PROVIDER_DIR).to_string_lossy(),
+        },
         "dir_exists": inventory.dir_exists,
         "enabled_count": inventory.enabled_count(),
         "plugins": loaded,
@@ -437,6 +541,18 @@ mod tests {
         }
     }
 
+    /// 原始字节请求（目录插件上传用）。
+    fn request_raw(method: &str, uri: &str, token: Option<&str>, body: Vec<u8>) -> Request<Body> {
+        let mut builder = Request::builder()
+            .method(method)
+            .uri(uri)
+            .header(header::CONTENT_TYPE, "application/octet-stream");
+        if let Some(token) = token {
+            builder = builder.header(header::AUTHORIZATION, format!("Bearer {token}"));
+        }
+        builder.body(Body::from(body)).expect("构造请求")
+    }
+
     async fn call(state: &AppState, req: Request<Body>) -> (StatusCode, Value) {
         let response = build_router(state.clone())
             .oneshot(req)
@@ -481,6 +597,14 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["dir_exists"], true);
         assert_eq!(body["enabled_count"], 2);
+        assert!(
+            body["dirs"]["scraper"].as_str().is_some_and(|s| s.ends_with("scraper")),
+            "清单要给出 scraper/ 的完整路径：{body}"
+        );
+        assert!(
+            body["dirs"]["provider"].as_str().is_some_and(|s| s.ends_with("provider")),
+            "清单要给出 provider/ 的完整路径：{body}"
+        );
         let files: Vec<&str> = body["plugins"]
             .as_array()
             .expect("plugins")
@@ -731,7 +855,9 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::OK, "{resp}");
+        // 单文件插件：身份就是文件名，落在 scraper/ 下
         assert_eq!(resp["plugin"]["file"], "10-demo.js");
+        assert_eq!(resp["plugin"]["dest"], "scraper/10-demo.js");
         assert_eq!(resp["plugin"]["kind"], "scraper");
         assert_eq!(resp["plugin"]["protocol"], 1);
         assert_eq!(resp["plugin"]["exists"], false);
@@ -766,7 +892,11 @@ mod tests {
         let (st, resp) = call(&state, request("POST", "/api/plugins", Some(&token), Some(&body))).await;
         assert_eq!(st, StatusCode::OK, "{resp}");
         assert_eq!(resp["installed"], "installed.js");
-        assert!(tmp.path().join("installed.js").is_file(), "文件必须落盘");
+        // 单文件插件直接落在 scraper/ 下
+        assert!(
+            tmp.path().join("scraper").join("installed.js").is_file(),
+            "文件必须落进 scraper/installed.js"
+        );
         let files: Vec<&str> = resp["plugins"]["plugins"]
             .as_array()
             .map(|a| a.iter().filter_map(|p| p["file"].as_str()).collect())
@@ -782,6 +912,25 @@ mod tests {
         let body = json!({ "content": scraper_text("installed"), "overwrite": true });
         let (st, _) = call(&state, request("POST", "/api/plugins", Some(&token), Some(&body))).await;
         assert_eq!(st, StatusCode::OK);
+
+        // 下载源插件按 kind 落到 provider/，预览里也能看到落点
+        let provider =
+            "#!/usr/bin/env node\n// @music-robot\n// {\"name\":\"dl\",\"kind\":\"provider\",\"protocol\":1}\n// @end\n";
+        let body = json!({ "content": provider });
+        let (st, resp) = call(
+            &state,
+            request("POST", "/api/plugins/validate", Some(&token), Some(&body)),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{resp}");
+        assert_eq!(resp["plugin"]["dest"], "provider/dl.js");
+
+        let (st, resp) = call(&state, request("POST", "/api/plugins", Some(&token), Some(&body))).await;
+        assert_eq!(st, StatusCode::OK, "{resp}");
+        assert!(
+            tmp.path().join("provider").join("dl.js").is_file(),
+            "下载源插件必须落进 provider/dl.js"
+        );
     }
 
     #[tokio::test]
@@ -789,7 +938,10 @@ mod tests {
         let tmp = TempDir::new("plugin-upload-delete");
         let (state, _db) = test_state("plugin-upload-delete", tmp.path());
         let token = issue_token(&state, "upload-admin", Role::Admin);
-        write_scraper(tmp.path(), "gone.js", "gone");
+        // 文件放在子目录里，删除也要能找到（与上传落点一致）
+        let scraper_dir = tmp.path().join("scraper");
+        std::fs::create_dir_all(&scraper_dir).expect("建 scraper 目录");
+        write_scraper(&scraper_dir, "gone.js", "gone");
 
         let (st, _) = call(
             &state,
@@ -804,7 +956,7 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::OK, "{resp}");
-        assert!(!tmp.path().join("gone.js").exists(), "文件应被删掉");
+        assert!(!scraper_dir.join("gone.js").exists(), "文件应被删掉");
 
         let (st, _) = call(
             &state,
@@ -812,6 +964,110 @@ mod tests {
         )
         .await;
         assert_eq!(st, StatusCode::NOT_FOUND);
+    }
+
+    #[tokio::test]
+    async fn directory_upload_goes_through_draft_and_installs() {
+        let tmp = TempDir::new("plugin-dir-upload");
+        let (state, _db) = test_state("plugin-dir-upload", tmp.path());
+        let token = issue_token(&state, "dir-admin", Role::Admin);
+
+        let (st, body) = call(
+            &state,
+            request("POST", "/api/plugins/draft", Some(&token), Some(&json!({}))),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let draft = body["draft"].as_str().expect("draft").to_string();
+
+        let entry = b"#!/usr/bin/env node\n// @music-robot\n// {\"name\":\"dir-dl\",\"kind\":\"provider\",\"protocol\":1}\n// @end\n";
+        let (st, body) = call(
+            &state,
+            request_raw(
+                "PUT",
+                &format!("/api/plugins/draft/{draft}/file?path=plugin.js"),
+                Some(&token),
+                entry.to_vec(),
+            ),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        let (st, body) = call(
+            &state,
+            request_raw(
+                "PUT",
+                &format!("/api/plugins/draft/{draft}/file?path=bin/tool"),
+                Some(&token),
+                b"#!/bin/sh\n".to_vec(),
+            ),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+
+        // 路径穿越必须被挡
+        let (st, _) = call(
+            &state,
+            request_raw(
+                "PUT",
+                &format!("/api/plugins/draft/{draft}/file?path=../evil.js"),
+                Some(&token),
+                b"x".to_vec(),
+            ),
+        )
+        .await;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+
+        let (st, body) = call(
+            &state,
+            request(
+                "POST",
+                &format!("/api/plugins/draft/{draft}/preview"),
+                Some(&token),
+                Some(&json!({})),
+            ),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert_eq!(body["plugin"]["dest"], "provider/dir-dl/plugin.js");
+
+        let (st, body) = call(
+            &state,
+            request(
+                "POST",
+                &format!("/api/plugins/draft/{draft}/install"),
+                Some(&token),
+                Some(&json!({})),
+            ),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK, "{body}");
+        assert!(tmp.path().join("provider").join("dir-dl").join("plugin.js").is_file());
+        assert!(tmp.path().join("provider").join("dir-dl").join("bin").join("tool").is_file());
+        // 草稿已经 rename 走了，不该留空目录
+        assert!(!tmp.path().join(".drafts").join(&draft).exists());
+    }
+
+    #[tokio::test]
+    async fn delete_removes_a_directory_style_plugin_entirely() {
+        let tmp = TempDir::new("plugin-upload-del-dir");
+        let (state, _db) = test_state("plugin-upload-del-dir", tmp.path());
+        let token = issue_token(&state, "upload-admin", Role::Admin);
+        let plugin_dir = tmp.path().join("provider").join("dl");
+        std::fs::create_dir_all(plugin_dir.join("bin")).expect("建插件目录");
+        std::fs::write(
+            plugin_dir.join("plugin.js"),
+            "#!/usr/bin/env node\n// @music-robot\n// {\"name\":\"dl\",\"kind\":\"provider\",\"protocol\":1}\n// @end\n",
+        )
+        .expect("写入口脚本");
+        std::fs::write(plugin_dir.join("bin").join("tool"), "#!/bin/sh\n").expect("写附属文件");
+
+        let (st, _) = call(
+            &state,
+            request("DELETE", "/api/plugins/dl", Some(&token), None),
+        )
+        .await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(!plugin_dir.exists(), "目录形式的插件要连整个目录一起删掉");
     }
 
     #[tokio::test]
@@ -833,8 +1089,11 @@ mod tests {
             "// {\"name\":\"probe\",\"kind\":\"scraper\",\"protocol\":1}\n",
             "// @end\n",
         );
+        // 写进新的 scraper/ 子目录：试跑必须能按 kind 目录找到文件（locate 覆盖）
+        let scraper_dir = tmp.path().join("scraper");
+        std::fs::create_dir_all(&scraper_dir).expect("建 scraper 目录");
         std::fs::write(
-            tmp.path().join("probe.sh"),
+            scraper_dir.join("probe.sh"),
             format!("{manifest}{script}"),
         )
         .expect("写测试插件（带清单）");

@@ -13,13 +13,21 @@ import { messageOf } from '@/lib/session.tsx';
  * 自己要装的是什么。粘贴代码同理：停手 700ms 自动解析。
  *
  * 解析（validate）只读，不落盘；确认路径上唯一的写操作是最后的「安装」。
- * 为什么只认单文件：插件协议就是「起子进程按行读写 JSON」，一个文件足够；
- * 目录树会带来递归扫描、把资源包当插件、路径穿越这一串问题。
+ *
+ * 2026-11-20：支持**传整个文件夹**（provider 插件要带 bin/ 时就靠它）。
+ * 浏览器逐个文件 PUT 到服务端草稿目录，确认后服务端整体 rename 成
+ * <kind>/<id>/ —— 不用 zip、不引解压依赖，34 MB 的二进制也能传。
  */
 export function AddPluginDialog({
+  kind = 'scraper',
   onClose,
   onDone,
 }: {
+  /**
+   * 从哪一栏打开的：决定标题，以及**要不要给「选文件夹」**。
+   * 刮削插件目前只支持单文件；provider 两种都支持（yt-dlp 要带 bin/）。
+   */
+  kind?: 'scraper' | 'provider';
   /** 关掉弹窗（取消 / 装完） */
   onClose: () => void;
   /** 装成功后让调用方重拉清单 */
@@ -30,15 +38,27 @@ export function AddPluginDialog({
 
   const [preview, setPreview] = useState<PluginPreview | null>(null);
   const [overwrite, setOverwrite] = useState(false);
-  const [busy, setBusy] = useState<'validate' | 'install' | null>(null);
+  const [busy, setBusy] = useState<'validate' | 'install' | 'folder' | null>(null);
+  /** 目录上传的草稿 id（服务端会话）；安装成功或取消时清掉 */
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [folderName, setFolderName] = useState<string | null>(null);
+  const [uploadLabel, setUploadLabel] = useState('');
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
   /** 粘贴后的自动解析定时器（停手才发请求，避免每敲一个字打一次） */
   const timer = useRef<number | null>(null);
+  /** 草稿 id 的 ref：组件卸载时（点遮罩 / Esc）也要把服务端草稿删掉 */
+  const draftRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    draftRef.current = draftId;
+  }, [draftId]);
 
   useEffect(() => {
     return () => {
       if (timer.current !== null) window.clearTimeout(timer.current);
+      // 没装完就关掉：把服务端草稿清掉，别留半截目录
+      if (draftRef.current) void api.plugins.draftDiscard(draftRef.current).catch(() => {});
     };
   }, []);
 
@@ -87,16 +107,61 @@ export function AddPluginDialog({
     }
   }
 
+  /**
+   * 上传整个文件夹（webkitdirectory）。
+   *
+   * 先建草稿 → 逐个文件 PUT（大二进制也能传）→ 解析 → 交给同一套预览/安装界面。
+   * 任一步失败就把草稿删掉，别在服务端留半截目录。
+   */
+  async function pickFolder(list: FileList | null) {
+    const files = Array.from(list ?? []);
+    if (files.length === 0) return;
+    setError(null);
+    setPreview(null);
+    setBusy('folder');
+    setUploadLabel('');
+    const root = files[0]?.webkitRelativePath.split('/')[0] ?? '';
+    setFolderName(root);
+    let draft: string | null = null;
+    try {
+      draft = (await api.plugins.draftCreate()).draft;
+      setDraftId(draft);
+      for (const [i, file] of files.entries()) {
+        const rel = file.webkitRelativePath.split('/').slice(1).join('/');
+        if (!rel) continue;
+        setUploadLabel(`${i + 1}/${files.length} · ${rel}`);
+        await api.plugins.draftFile(draft, rel, file);
+      }
+      const r = await api.plugins.draftPreview(draft);
+      setPreview(r.plugin);
+      setOverwrite(!r.plugin.exists);
+    } catch (e) {
+      if (draft) void api.plugins.draftDiscard(draft).catch(() => {});
+      setDraftId(null);
+      setFolderName(null);
+      setError(messageOf(e));
+    } finally {
+      setBusy(null);
+      setUploadLabel('');
+    }
+  }
+
   async function doInstall() {
     setBusy('install');
     setError(null);
     try {
-      const r = await api.plugins.install({
-        content,
-        file: fileName ?? undefined,
-        overwrite,
-      });
-      toast(`已安装 ${r.installed}`);
+      if (draftId) {
+        const r = await api.plugins.draftInstall(draftId, overwrite);
+        toast(`已安装 ${r.installed}`);
+        setDraftId(null);
+      } else {
+        const r = await api.plugins.install({
+          content,
+          file: fileName ?? undefined,
+          overwrite,
+        });
+        toast(`已安装 ${r.installed}`);
+      }
       onDone();
       onClose();
     } catch (e) {
@@ -106,7 +171,16 @@ export function AddPluginDialog({
     }
   }
 
+  /** 关掉弹窗：有草稿就先删掉（服务端不留半截目录）。 */
+  function close() {
+    if (draftId) void api.plugins.draftDiscard(draftId).catch(() => {});
+    onClose();
+  }
+
   function reset() {
+    if (draftId) void api.plugins.draftDiscard(draftId).catch(() => {});
+    setDraftId(null);
+    setFolderName(null);
     setContent('');
     setFileName(null);
     setPreview(null);
@@ -115,7 +189,7 @@ export function AddPluginDialog({
   }
 
   return (
-    <Dialog title="添加插件" onClose={onClose} width={560}>
+    <Dialog title={kind === 'provider' ? '添加下载源插件' : '添加刮削插件'} onClose={close} width={560}>
       <div className="space-y-4 px-4 pb-4">
         {!preview ? (
           <>
@@ -129,6 +203,30 @@ export function AddPluginDialog({
                 onChange={(e) => void pickFile(e.target.files?.[0] ?? null)}
               />
             </label>
+
+            {/* 目录形式插件（要带 bin/ 的，比如 yt-dlp）：只有下载源这一栏需要 */}
+            {kind === 'provider' && (
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-cap text-ink-3 transition-colors hover:border-ink-4 hover:text-ink-2">
+              <span className="min-w-0">
+                或者选整个插件文件夹
+                <span className="ml-2 text-ink-4">
+                  {folderName ? folderName : '带 bin/ 等附属文件时用这个 · 最大 128 MB'}
+                </span>
+              </span>
+              <span className="shrink-0 rounded-md border border-line px-2 py-1 text-ink-2">
+                选择文件夹
+              </span>
+              <input
+                type="file"
+                multiple
+                className="hidden"
+                ref={(el) => {
+                  el?.setAttribute('webkitdirectory', '');
+                }}
+                onChange={(e) => void pickFolder(e.target.files)}
+              />
+            </label>
+            )}
 
             <div className="flex items-center gap-3">
               <span className="h-px flex-1 bg-line-weak" />
@@ -172,9 +270,16 @@ export function AddPluginDialog({
               </dd>
               <dt className="text-ink-4">文件</dt>
               <dd className="font-mono text-ink-2">
-                {preview.file}（{(preview.bytes / 1024).toFixed(1)} KB）
+                {preview.dest}（{(preview.bytes / 1024).toFixed(1)} KB）
               </dd>
             </dl>
+
+            {preview.kind !== kind && (
+              <p className="text-cap text-ink-3">
+                这是{preview.kind === 'provider' ? '下载源' : '刮削'}插件，装完会出现在「
+                {preview.kind === 'provider' ? '歌曲请求' : '刮削管理'}」那一栏。
+              </p>
+            )}
 
             {preview.exists && (
               <label className="flex items-start gap-2 rounded-md border border-line bg-surface px-3 py-2 text-cap text-ink-2">
@@ -195,6 +300,9 @@ export function AddPluginDialog({
         {!preview && busy === 'validate' && (
           <p className="text-cap text-ink-4">解析中…</p>
         )}
+        {busy === 'folder' && (
+          <p className="text-cap text-ink-3">上传中 {uploadLabel}</p>
+        )}
 
         <div className="flex items-center gap-2 pt-1">
           {preview ? (
@@ -203,7 +311,7 @@ export function AddPluginDialog({
                 换一个文件
               </Button>
               <span className="flex-1" />
-              <Button variant="secondary" onClick={onClose} disabled={busy !== null}>
+              <Button variant="secondary" onClick={close} disabled={busy !== null}>
                 取消
               </Button>
               <Button
@@ -216,7 +324,7 @@ export function AddPluginDialog({
           ) : (
             <>
               <span className="flex-1" />
-              <Button variant="secondary" onClick={onClose}>
+              <Button variant="secondary" onClick={close}>
                 取消
               </Button>
             </>

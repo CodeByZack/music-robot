@@ -322,6 +322,29 @@ export function createApi(http: Http) {
         prefix?: string;
         overwrite?: boolean;
       }) => http.post<{ installed: string; plugins: PluginInventory }>('/api/plugins', body),
+      /** 目录插件上传：开一个草稿会话（返回 id，取消时删掉）。 */
+      draftCreate: () => http.post<{ draft: string }>('/api/plugins/draft'),
+      /** 往草稿里写一个文件（原始字节）。`path` 是相对插件目录的路径，如 bin/yt-dlp。 */
+      draftFile: (draft: string, path: string, file: Blob) =>
+        http.upload<{ bytes: number }>(
+          `/api/plugins/draft/${encodeURIComponent(draft)}/file?path=${encodeURIComponent(path)}`,
+          file,
+        ),
+      /** 解析草稿里的入口脚本，返回与单文件上传同形的预览。 */
+      draftPreview: (draft: string) =>
+        http.post<{ plugin: PluginPreview }>(
+          `/api/plugins/draft/${encodeURIComponent(draft)}/preview`,
+        ),
+      /** 把草稿整体装成 <kind>/<id>/。 */
+      draftInstall: (draft: string, overwrite: boolean) =>
+        http.post<{ installed: string; plugins: PluginInventory }>(
+          `/api/plugins/draft/${encodeURIComponent(draft)}/install`,
+          { overwrite },
+        ),
+      /** 丢弃草稿。 */
+      draftDiscard: (draft: string) =>
+        http.del<{ ok: boolean }>(`/api/plugins/draft/${encodeURIComponent(draft)}`),
+
       /** 删除插件文件（会顺手清掉它的开关记录），返回新清单。 */
       remove: (file: string) =>
         http.del<PluginInventory>(`/api/plugins/${encodeURIComponent(file)}`),

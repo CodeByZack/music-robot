@@ -190,6 +190,16 @@ pub fn build_router(state: AppState) -> AppRouter {
         .route("/api/plugins/validate", post(plugins::validate))
         // 拖拽排序：整份顺序一次提交（静态段 "order" 优先于下面的 {file}，axum 0.8 认）。
         .route("/api/plugins/order", put(plugins::set_order))
+        // 目录插件上传：草稿 → 逐文件写 → 预览 → 整体安装（2026-11-20）
+        .route("/api/plugins/draft", post(plugins::draft_create))
+        // 单文件上限 64 MiB：yt-dlp 的二进制约 34 MB，默认 body limit 不够
+        .route(
+            "/api/plugins/draft/{id}/file",
+            put(plugins::draft_file).layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
+        )
+        .route("/api/plugins/draft/{id}/preview", post(plugins::draft_preview))
+        .route("/api/plugins/draft/{id}/install", post(plugins::draft_install))
+        .route("/api/plugins/draft/{id}", delete(plugins::draft_discard))
         .route("/api/plugins/{file}", put(plugins::set_enabled).delete(plugins::remove))
         .route("/api/plugins/{file}/probe", post(plugins::probe))
         // ── S22 播放列表 ──────────────────────────────────────────────────

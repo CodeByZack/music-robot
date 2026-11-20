@@ -54,8 +54,15 @@ export function PluginList({
 }) {
   const [busy, setBusy] = useState<string | null>(null);
   const toast = useToast();
-  /** 正在拖的文件名（用来给对方行让位、给自己压暗） */
+  /**
+   * 正在拖的文件名。
+   *
+   * **必须同时留一份 ref**：dragstart 里 setState 不一定赶得上第一次 dragover
+   * （实测 Playwright 的 dragAndDrop 就是这种情况，于是整次拖动毫无反应）。
+   * ref 管逻辑，state 只管样式。
+   */
   const [dragFile, setDragFile] = useState<string | null>(null);
+  const dragRef = useRef<string | null>(null);
   /** 拖到一半按 Esc 取消时用来还原（松手提交成功就不需要了） */
   const snapshot = useRef<string[] | null>(null);
 
@@ -96,12 +103,22 @@ export function PluginList({
   }
 
   /** 拖到谁头上就插到谁前面（视觉上边拖边让位，松手才落库） */
+  /**
+   * 拖到哪一行就把它让开：**往下拖插到目标之后，往上拖插到目标之前**。
+   *
+   * 之前一律「插到目标之前」，于是「把第一行拖到第二行」算出来的结果和原来一模一样
+   * ——看着就是拖了没反应（实测两行的列表怎么拖都不动）。
+   */
   function moveOver(target: string) {
-    if (!dragFile || dragFile === target) return;
+    const dragged = dragRef.current;
+    if (!dragged || dragged === target) return;
     setOrder((prev) => {
-      const next = prev.filter((f) => f !== dragFile);
+      const from = prev.indexOf(dragged);
+      const to = prev.indexOf(target);
+      if (from < 0 || to < 0 || from === to) return prev;
+      const next = prev.filter((f) => f !== dragged);
       const at = next.indexOf(target);
-      next.splice(at < 0 ? next.length : at, 0, dragFile);
+      next.splice(from < to ? at + 1 : at, 0, dragged);
       return next;
     });
   }
@@ -125,13 +142,14 @@ export function PluginList({
           draggable={onReorder ? true : undefined}
           onDragStart={(e) => {
             snapshot.current = order;
+            dragRef.current = p.file;
             setDragFile(p.file);
             e.dataTransfer.effectAllowed = 'move';
             // Firefox 不 setData 就不算拖拽
             e.dataTransfer.setData('text/plain', p.file);
           }}
           onDragOver={(e) => {
-            if (!dragFile) return;
+            if (!dragRef.current) return;
             e.preventDefault();
             e.dataTransfer.dropEffect = 'move';
             moveOver(p.file);
@@ -140,6 +158,7 @@ export function PluginList({
             e.preventDefault();
             snapshot.current = null;
             commit();
+            dragRef.current = null;
             setDragFile(null);
           }}
           onDragEnd={() => {
@@ -148,6 +167,7 @@ export function PluginList({
               setOrder(snapshot.current);
               snapshot.current = null;
             }
+            dragRef.current = null;
             setDragFile(null);
           }}
         >

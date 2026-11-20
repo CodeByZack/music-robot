@@ -12,11 +12,18 @@ WORK="$(mktemp -d /tmp/mr-e2e-XXXXXX)"
 
 mkdir -p "$WORK/music" "$WORK/covers"
 
-# 插件目录：**新的固定布局**是 <MR_DATA_DIR>/plugins（2026-11-17 起没有 MR_PLUGINS_DIR）。
-# 这里把仓库自带的假插件（3 个，不联网、confidence 固定 0.95）拷进去 ——
+# 插件目录：`plugins/<kind>/`（2026-11-20 起按类型分目录）；单文件插件直接放里面。
+# 这里把仓库自带的假插件（不联网、confidence 固定 0.95）拷进去 ——
 # 用真插件的话刮削那条会去打 QQ / 网易云 / 酷狗：慢、会抖、CI 里必然翻车。
-mkdir -p "$WORK/plugins"
-cp "$ROOT"/plugins/examples/*.js "$WORK/plugins/" 2>/dev/null || true
+mkdir -p "$WORK/plugins/scraper" "$WORK/plugins/provider"
+for f in "$ROOT"/plugins/examples/*.js; do
+  [ -f "$f" ] || continue
+  base="$(basename "$f")"
+  case "$base" in
+    *provider*) cp "$f" "$WORK/plugins/provider/$base" ;;
+    *) cp "$f" "$WORK/plugins/scraper/$base" ;;
+  esac
+done
 
 # 拷两三首样本当曲库（fixtures 是只读夹具，只拷不改）。
 for f in "老男孩-筷子兄弟.mp3" "华夏传说 - 凤凰传奇.mp3"; do

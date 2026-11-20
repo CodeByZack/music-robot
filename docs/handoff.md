@@ -400,7 +400,7 @@ history / song_requests 一串 CASCADE —— 没有需求就别动。
 | 确认页 | `apps/web/src/pages/candidate-review.tsx`（`/candidates/:id`） | 封面 + 8 字段可改 + 歌词 + 试听 |
 | 请求编辑 | `PATCH /api/requests/{id}/meta` | 只在 pending；改完自动作废旧候选；撞键 409 |
 | 自动模式 | 设置键 `requests.auto_fetch`（默认关） | 提交即后台下载 |
-| provider 插件 | `plugins/yt-dlp.js` | Chrome UA + 412 重试、前 3 条补详情、片段剔除、支持 exclude_urls |
+| provider 插件 | `plugins/provider/yt-dlp/plugin.js`（+ `bin/yt-dlp`） | Chrome UA + 412 重试、前 3 条补详情、片段剔除、支持 exclude_urls；二进制优先用自带的 |
 | mock provider | `plugins/examples/mock-provider.js` | 离线生成 2s WAV，单测用它跑通全链 |
 | 下载源开关 | 「歌曲请求」页底部一行 | provider 列表**不在刮削页**（用户明确要求分开） |
 
@@ -475,7 +475,7 @@ docs/design.md            从飞牛音乐抽的设计系统（色板/字阶/间�
 docs/expo-rn-ui-libs-research.md   RN 组件库调研（含「读文档 vs 实际用」的差异记录）
 docs/handoff.md            ★ 你正在读的这份（含附录）
 music-server-architecture.excalidraw  ★ 28 步计划与进度（区块 ⑫）
-plugins/musicbrainz.js    唯一的生产插件（真实刮削）；plugins/examples/ 是示例
+plugins/scraper/*.js      刮削插件（单文件）；plugins/provider/yt-dlp/ 是目录形式（plugin.js + bin/）；plugins/examples/ 是示例
 scripts/api_test.mjs      端到端 API 脚本（起真服务；会拒绝跑陈旧二进制）
 ```
 

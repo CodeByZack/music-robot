@@ -680,7 +680,10 @@ export interface SkippedPlugin {
  * `plugins` 的顺序**就是**刮削的尝试顺序（顺序回退、命中即停），由文件名升序决定。
  */
 export interface PluginInventory {
+  /** 插件根目录（`<数据目录>/plugins`） */
   dir: string;
+  /** 两个子目录的完整路径（目录名 = 清单里的 kind） */
+  dirs: { scraper: string; provider: string };
   /** 目录是否存在（不存在是全新安装的常态） */
   dir_exists: boolean;
   /** 真正参与刮削的数量（关掉的也算在 plugins 里，只是 enabled = false） */
@@ -691,8 +694,10 @@ export interface PluginInventory {
 
 /** 上传预览（POST /api/plugins/validate 的结果）。 */
 export interface PluginPreview {
-  /** 最终文件名：前缀 + 清单里的 name + 扩展名 */
+  /** 插件身份 = 目录名（老布局是文件名），开关 / 顺序 / 接口路径都用它 */
   file: string;
+  /** 相对插件目录的落点：`scraper/netease/plugin.js`（已有同名插件时是它现在的位置） */
+  dest: string;
   name: string;
   kind: 'scraper' | 'provider' | 'mv_provider';
   protocol: number;

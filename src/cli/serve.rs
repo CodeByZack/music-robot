@@ -211,6 +211,11 @@ pub fn run_serve(argv: &[&str], io: &dyn CommandIO) -> Result<i32, UsageError> {
         }
     }
 
+    // 老布局（插件平铺在根目录）一次性搬进 scraper/ 与 provider/。
+    crate::server::plugins::migrate_layout(&cfg.plugins.dir);
+    // 上次没传完的目录上传草稿：留着只会占磁盘。
+    crate::server::plugin_admin::purge_drafts(std::path::Path::new(&cfg.plugins.dir));
+
     // ffmpeg 是**可选**的：没有它只是不能转码 / 探测时长，库和服务照常。
     let ffmpeg_ok = std::process::Command::new(&cfg.audio.ffmpeg_path)
         .arg("-version")

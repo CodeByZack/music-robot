@@ -41,6 +41,13 @@ export interface HttpOptions {
 /** 有 body 时才算的响应；204 与空响应体返回 undefined。 */
 export type Http = {
   request<T>(method: string, path: string, body?: unknown): Promise<T>;
+  /** 原始字节上传（PUT）：目录插件上传用，默认超时 120s。 */
+  upload<T>(
+    path: string,
+    body: Blob | ArrayBuffer | Uint8Array,
+    contentType?: string,
+    timeoutMs?: number,
+  ): Promise<T>;
   get<T>(path: string): Promise<T>;
   post<T>(path: string, body?: unknown): Promise<T>;
   put<T>(path: string, body?: unknown): Promise<T>;
@@ -63,26 +70,35 @@ export function createHttp(options: HttpOptions): Http {
   const base = options.baseUrl.replace(/\/+$/, '');
   const doFetch = options.fetch ?? globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? 15_000;
-
-  async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  /**
+   * 底层发送：JSON 请求与原始字节上传共用这一份（超时、401、错误体解析只有一处）。
+   *
+   * `body` 直接交给 fetch，所以调用方给的是已经序列化好的东西。
+   */
+  async function send<T>(
+    method: string,
+    path: string,
+    body: BodyInit | undefined,
+    contentType: string | undefined,
+    timeout: number,
+  ): Promise<T> {
     const url = base + (path.startsWith('/') ? path : `/${path}`);
     const headers: Record<string, string> = { Accept: 'application/json' };
 
     const token = options.tokens.get();
     if (token) headers.Authorization = `Bearer ${token}`;
     // 只有真有 body 才带 Content-Type：GET 带上去有些代理会不高兴
-    const hasBody = body !== undefined;
-    if (hasBody) headers['Content-Type'] = 'application/json';
+    if (body !== undefined && contentType) headers['Content-Type'] = contentType;
 
     // AbortSignal.timeout 在 RN 上未必有；没有就不设超时，别为它引 polyfill
     const signal = typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
-      ? AbortSignal.timeout(timeoutMs)
+      ? AbortSignal.timeout(timeout)
       : undefined;
 
     const res = await doFetch(url, {
       method,
       headers,
-      body: hasBody ? JSON.stringify(body) : undefined,
+      body,
       ...(signal ? { signal } : {}),
     });
 
@@ -109,8 +125,33 @@ export function createHttp(options: HttpOptions): Http {
     return parsed as T;
   }
 
+  function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const hasBody = body !== undefined;
+    return send<T>(
+      method,
+      path,
+      hasBody ? JSON.stringify(body) : undefined,
+      hasBody ? 'application/json' : undefined,
+      timeoutMs,
+    );
+  }
+
+  /**
+   * 原始字节上传（PUT）。目录插件上传用：一个 34 MB 的二进制走 JSON 会膨胀 33%，
+   * 而且服务端还得 base64 解码 —— 直接发字节更省事，超时也给得长一些。
+   */
+  function upload<T>(
+    path: string,
+    body: Blob | ArrayBuffer | Uint8Array,
+    contentType = 'application/octet-stream',
+    timeout = 120_000,
+  ): Promise<T> {
+    return send<T>('PUT', path, body as BodyInit, contentType, timeout);
+  }
+
   return {
     request,
+    upload,
     get: (path) => request('GET', path),
     post: (path, body) => request('POST', path, body),
     put: (path, body) => request('PUT', path, body),
