@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 import type { Job, LibraryRoot, LibraryStats } from '@music-robot/core';
+import { Act } from '@/components/act.tsx';
 import { Progress, useJobPoll } from '@/components/job-progress.tsx';
 import { Panel, PanelAlert, PanelButton, PanelState, Tag } from '@/components/panel.tsx';
 import { Segmented } from '@/components/segmented.tsx';
@@ -56,9 +57,11 @@ function RootRow({
           {!root.readable && <Tag tone="accent">读不到</Tag>}
           {root.nested_in && <Tag tone="accent">嵌套</Tag>}
         </div>
-        <PanelButton onClick={onRemove} disabled={busy}>
+        {/* 2026-11-20：从描边按钮改成行内 danger 文字（和列表行里的「不要 / 删除」同一套），
+            红色的意思只有一条：按下去这一根根就没了。形状不跟描边按钮抢。 */}
+        <Act onClick={onRemove} disabled={busy} danger>
           移除
-        </PanelButton>
+        </Act>
       </div>
       {/* 只有出问题时才有第二行 —— 正常的一根就是一行，列表才读得快。 */}
       {damaged && (
@@ -136,6 +139,8 @@ function RootsPanel({ stats, onChanged }: { stats: LibraryStats; onChanged: () =
 
       {err && <PanelAlert>{err}</PanelAlert>}
 
+      {/* 2026-11-20：输入框底色从 black/30（在 #0a0a0b 上等于没有）换成 surface（8% 白）——
+          「有底的面 = 可以输入」才立得住；上面那些只读的路径没有底。 */}
       <div className="flex flex-wrap items-center gap-2 pt-3">
         <input
           value={extra}
@@ -143,7 +148,7 @@ function RootsPanel({ stats, onChanged }: { stats: LibraryStats; onChanged: () =
           placeholder="/Volumes/外接盘/Music"
           spellCheck={false}
           disabled={busy}
-          className="h-9 min-w-[220px] flex-1 rounded-md bg-black/30 px-3 font-mono text-note text-ink outline-none placeholder:text-ink-4 focus:ring-1 focus:ring-accent"
+          className="h-9 min-w-[220px] flex-1 rounded-md bg-surface px-3 font-mono text-note text-ink outline-none placeholder:text-ink-4 focus:ring-1 focus:ring-accent"
         />
         <PanelButton
           onClick={() => save([...paths, extra.trim()])}
@@ -242,7 +247,7 @@ export function LibrarySection() {
               )}
             </>
           ) : (
-            <span className="text-ink-4">还没扫过</span>
+            <span className="text-ink-3">还没扫过</span>
           )}
         </div>
         {scanJob && <Progress job={scanJob} />}
@@ -335,7 +340,7 @@ function AutoScanPanel({ auto }: { auto: AsyncState<Awaited<ReturnType<typeof ap
             <span className="text-ink-4"> · 每 {data.interval_minutes} 分钟</span>
           </span>
         ) : (
-          <span className="text-ink-4">已关闭 —— 只在手动点「开始扫描」时扫。</span>
+          <span className="text-ink-3">已关闭 —— 只在手动点「开始扫描」时扫。</span>
         )}
       </div>
     </Panel>
