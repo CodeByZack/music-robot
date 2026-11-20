@@ -43,7 +43,7 @@ export function Dialog({
   title,
   onClose,
   children,
-  width = 440,
+  width = 460,
 }: {
   title: string;
   onClose: () => void;
@@ -84,7 +84,7 @@ export function Dialog({
         setOpen(false);
         onClose();
       }}
-      className="fixed inset-0 z-60 overflow-y-auto bg-black/55 backdrop-blur-sm"
+      className="fixed inset-0 z-60 overflow-y-auto bg-scrim backdrop-blur-[7px]"
     >
       <div className="flex min-h-full items-center justify-center p-5">
         <div
@@ -95,11 +95,11 @@ export function Dialog({
           onClick={(e) => e.stopPropagation()}
           style={{ maxWidth: width }}
           className={[
-            'w-full rounded-2xl border border-line bg-panel shadow-[0_18px_60px_rgba(0,0,0,.6)]',
+            'w-full rounded-2xl border border-line bg-dialog shadow-[0_30px_90px_-20px_#000d]',
             open ? 'anim-overlay-in' : 'anim-overlay-out',
           ].join(' ')}
         >
-          <div className="flex items-center gap-2 border-b border-line-weak px-4 py-3">
+          <div className="flex items-center gap-2 px-4 pt-4 pb-3">
             <h3 className="text-nav font-medium">{title}</h3>
             <span className="flex-1" />
             <button

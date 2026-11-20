@@ -5,6 +5,18 @@
    DM Sans 是 OFL 授权，可以随仓库分发（见 public/fonts/）。
    之前用的是 -apple-system —— 那等于「没选字体」，界面会落在系统默认长相上。
    ────────────────────────────────────────────────────────────── */
+/* 2026-11-19 组件切片：Sora（拉丁）+ PingFang（中文）。
+   本地 woff2，不连 CDN。 */
+@font-face {
+  font-family: 'Sora';
+  font-style: normal;
+  font-weight: 300 600;
+  font-display: swap;
+  src: url('/fonts/sora-300-600.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @font-face {
   font-family: 'DM Sans';
   font-style: normal;
@@ -33,20 +45,21 @@
    ───────────────────────────────────────────────────────────── */
 @theme {
   /* 字体：界面里不要写 font-family，改这一行即全站生效 */
-  --font-sans: 'DM Sans', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-sans: 'Sora', 'DM Sans', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
   /* 文字：一个基色 + alpha 分级 */
-  --color-ink: #f5f5f6;
-  --color-ink-2: rgba(245, 245, 246, 0.78);
-  --color-ink-3: rgba(245, 245, 246, 0.58);
-  --color-ink-4: rgba(245, 245, 246, 0.44);
+  --color-ink: #efece5;
+  --color-ink-2: rgba(239, 236, 229, 0.68);
+  --color-ink-3: rgba(239, 236, 229, 0.58);
+  --color-ink-4: rgba(239, 236, 229, 0.40);
 
   /* 实底（不是白色透明度）：浮层 / 菜单 / 提示要盖住下面的内容，必须不透。
      以前这些地方各写各的 hex（#1b1922 / #1c1a22 / #2b2830 / #211e27），
      底色一改就全成了「跟主界面不一个色系」的补丁。 */
-  --color-canvas: #0f1013; /* 页面底色最深处（渐变的终点） */
-  --color-panel: #17171c; /* 对话框 / 菜单 */
-  --color-float: #1e1e24; /* 轻提示 / 下拉 / 队列抽屉 */
-  --color-scrim: rgba(8, 8, 10, 0.66); /* 遮罩 */
+  --color-canvas: #0a0a0b; /* 页面底色最深处（渐变的终点） */
+  --color-panel: #131316; /* 对话框 / 菜单 */
+  --color-float: #1a1a1e; /* 轻提示 / 下拉 / 队列抽屉 */
+  --color-scrim: rgba(4, 4, 5, 0.72);
+  --color-dialog: #151518; /* 对话框卡面（比 panel 亮一档） */ /* 遮罩 */
 
   /* 表面：白透明度三档 */
   --color-surface: rgba(255, 255, 255, 0.08);
@@ -55,8 +68,8 @@
   --color-glass: rgba(255, 255, 255, 0.07);
 
   /* 线 */
-  --color-line: rgba(255, 255, 255, 0.1);
-  --color-line-weak: rgba(255, 255, 255, 0.04);
+  --color-line: rgba(255, 255, 255, 0.08);
+  --color-line-weak: rgba(255, 255, 255, 0.045);
 
   /* ── 强调色：单色，不引入色相 ───────────────────────────────────────
      2026-11-16 换肤（用户：橙色偏黄、不喜欢，要更现代）。
@@ -67,12 +80,12 @@
        accent        = 深底上的文字 / 图标 / 进度条（与 #0f1013 对比度 13:1）
        accent-strong = 实心按钮底，上面是深色字（与 #121214 对比度 15:1）
      所以实心按钮写 bg-accent-strong + text-canvas，不要再写 text-white。 */
-  --color-accent: #f2f2f4;
-  --color-accent-hover: #ffffff;
+  --color-accent: #efece5;
+  --color-accent-hover: #fffdf7;
   /* 2026-11-16：纯白 #f0f0f2 在深底上太扎眼（用户反馈）。收到 #d8d8dd，
      仍然是「最亮的一颗」，但不刺眼。 */
-  --color-accent-strong: #d8d8dd;
-  --color-accent-soft: rgba(255, 255, 255, 0.1);
+  --color-accent-strong: #efece5;
+  --color-accent-soft: rgba(255, 255, 255, 0.08);
   /* 全站唯一的彩色语义：危险 / 删除（白字 4.6:1） */
   --color-danger: #c8443a;
   /* 收藏的红心：只给「已收藏」这一种状态用，不代表危险 */
@@ -172,7 +185,7 @@
   /* 2026-11 配色调整：底色从「冷紫 → 近黑」换成中性石墨。紫底会让白字发灰、
      也让橙色强调色变成「紫配橙」那种游戏配色；石墨底上白色和琥珀都更干净。 */
   /* 2026-11-16：跟着单色石墨调冷一档（原来是 #24242a → #121214 的偏紫灰） */
-  --app-bg: linear-gradient(180deg, #1b1c20 0%, #0f1013 62%) fixed, #0f1013;
+  --app-bg: radial-gradient(1200px 540px at 70% -10%, #17171b 0%, transparent 60%), #0b0b0d;
 }
 
 @layer base {
@@ -210,14 +223,7 @@
     color: var(--color-ink);
     /* 底色是渐变不是纯色 —— 纯黑会显得"死"（与全屏浮层页共用，见 :root 的 --app-bg） */
     background: var(--app-bg);
-    font:
-      14px/20px -apple-system,
-      BlinkMacSystemFont,
-      'Segoe UI',
-      Roboto,
-      'PingFang SC',
-      'Microsoft YaHei',
-      sans-serif;
+    font: 14px/20px var(--font-sans);
     -webkit-font-smoothing: antialiased;
   }
   /* 深色滚动条，默认的太亮 */
@@ -299,7 +305,7 @@
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(-10px);
+    transform: translateY(6px);
   }
 }
 /* 页面切换：内容淡入。120ms 足够让人感觉「换了」，又不至于每次都等。 */
@@ -426,3 +432,37 @@
 @utility app-bg {
   background: var(--app-bg);
 }
+@keyframes panel-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+.anim-panel { animation: panel-in .2s ease-out; }
+
+
+/* 设置页内容自己的滚动条：只在悬停时露出，平时不抢画面。
+   内容比视口高时仍能滚，但不是一条常驻的亮灰条。 */
+.settings-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.settings-scroll:hover {
+  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+}
+.settings-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.settings-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.settings-scroll::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+.settings-scroll:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+}
+.settings-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.26);
+}
+

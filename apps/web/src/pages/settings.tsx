@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { LibrarySection } from '@/pages/settings/library-section.tsx';
 import { PluginsSection } from '@/pages/settings/plugins-section.tsx';
@@ -131,6 +132,14 @@ export default function SettingsPage() {
   const active = visibleSections.some((s) => s.id === section)
     ? section
     : (visibleSections[0]?.id ?? section);
+  const activeSection = visibleSections.find((s) => s.id === active);
+  const navRef = useRef<HTMLElement | null>(null);
+
+  // 窄屏导航是横向滚动条：切节后把当前项滚进可视区，避免 active 停在屏幕外。
+  useEffect(() => {
+    const el = navRef.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    el?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [active]);
 
 
   function badgeOf(s: SettingsSection): number | null {
@@ -170,11 +179,12 @@ export default function SettingsPage() {
             </svg>
             返回
           </button>
-          {/* 只留「返回 + 设置」：分节名不写在这里 —— 页面自己的标题块
-              （图标 + 分节名 + 一句说明）已经说清了，再写一遍就是重复。
-              「设置」两个字保留，否则这条通栏空格子会显得没头没尾。 */}
+          {/* 2026-11-20：分节标题块已去掉，通栏补回「设置 / 当前分节」。
+              这不是重复大标题，只是一条稳定的定位；窄屏左栏会横向滚，通栏至少能告诉用户现在在哪。 */}
           <span className="mx-1 h-3.5 w-px shrink-0 bg-line" />
           <span className="shrink-0 text-nav text-ink-3">设置</span>
+          <span className="shrink-0 text-nav text-ink-4">/</span>
+          <span className="min-w-0 truncate text-nav text-ink-2">{activeSection?.label}</span>
           <span className="flex-1" />
           <button
             type="button"
@@ -200,7 +210,7 @@ export default function SettingsPage() {
           {/* 分节导航：窄屏横向 tab，桌面左栏。
               pt-4 与右边内容列的 pt-4 对齐 —— 否则第一个分节比第一张卡高 4px，
               两列的顶端看着不齐（2026-11-16 用户指出）。 */}
-          <nav className="flex shrink-0 items-center gap-1 overflow-x-auto px-0 py-2 max-[700px]:w-full max-[700px]:px-4 min-[701px]:w-[196px] min-[701px]:flex-col min-[701px]:items-stretch min-[701px]:gap-0.5 min-[701px]:overflow-visible min-[701px]:pt-4 min-[701px]:pr-5">
+          <nav ref={navRef} className="flex shrink-0 items-center gap-1 overflow-x-auto px-0 py-2 max-[700px]:w-full max-[700px]:px-4 min-[701px]:w-[196px] min-[701px]:flex-col min-[701px]:items-stretch min-[701px]:gap-0.5 min-[701px]:overflow-visible min-[701px]:pt-4 min-[701px]:pr-5">
             {visibleSections.map((s) => {
               const badge = badgeOf(s);
               const on = active === s.id;
@@ -211,12 +221,11 @@ export default function SettingsPage() {
                   onClick={() => setSection(s.id)}
                   aria-current={on ? 'page' : undefined}
                   className={[
-                    'flex shrink-0 items-center gap-2.5 rounded-lg px-3 py-2.5 text-left text-lead whitespace-nowrap transition-colors min-[701px]:w-full',
-                    // 选中态给一点强调色（参考图就是这么标的）：15% 橙底 + 橙字。
-                    // 比「8% 白底」更能一眼看出在哪一节。
+                    'flex shrink-0 items-center gap-2.5 rounded-md border-l-2 px-3 py-2.5 text-left text-sm whitespace-nowrap transition-colors min-[701px]:w-full',
+                    // 和主侧栏同一套选中态：2px 暖白左线 + 5.5% 白底，不再用强调色块。
                     on
-                      ? 'bg-accent-soft font-medium text-accent'
-                      : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+                      ? 'border-accent bg-[rgba(255,255,255,.055)] text-ink'
+                      : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
                   ].join(' ')}
                 >
                   <svg
@@ -242,7 +251,7 @@ export default function SettingsPage() {
             })}
           </nav>
 
-          <div className="min-h-0 flex-1 overflow-auto pt-4 pb-6 pr-0 pl-8 max-[1024px]:pl-6 max-[700px]:pl-4 max-[640px]:pr-4 min-[701px]:border-l min-[701px]:border-line-weak">
+          <div className="settings-scroll min-h-0 flex-1 overflow-auto pt-4 pb-6 pr-0 pl-8 max-[1024px]:pl-6 max-[700px]:pl-4 max-[640px]:pr-4 min-[701px]:border-l min-[701px]:border-line-weak">
             <div className="w-full pb-12">
               {/* 2026-11-16：分节标题块（图标 + 大标题 + 一句说明）整块去掉 ——
                   标题栏已经写着「设置」，左栏也高亮着当前分节，这里再写一遍只是把

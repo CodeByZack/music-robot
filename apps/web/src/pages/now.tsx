@@ -50,7 +50,7 @@ const MODE_LABEL: Record<PlayMode, string> = {
 function ModeIcon({ mode }: { mode: PlayMode }) {
   if (mode === 'shuffle') {
     return (
-      <svg className="ico-xl" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+      <svg className="ico-lg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
         <path d="M2 5h2.5l7 6H14" /><path d="M2 11h2.5l7-6H14" />
         <path d="M12 3.2 14 5l-2 1.8" /><path d="M12 9.2 14 11l-2 1.8" />
       </svg>
@@ -58,13 +58,13 @@ function ModeIcon({ mode }: { mode: PlayMode }) {
   }
   if (mode === 'order') {
     return (
-      <svg className="ico-xl" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">
+      <svg className="ico-lg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">
         <path d="M2 4h12M2 8h12M2 12h7" />
       </svg>
     );
   }
   return (
-    <svg className="ico-xl" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+    <svg className="ico-lg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
       <path d="M3 8a5 5 0 0 1 5-5h3.5" /><path d="M9.5 1.2 11.7 3 9.5 4.8" />
       <path d="M13 8a5 5 0 0 1-5 5H4.5" /><path d="M6.5 14.8 4.3 13l2.2-1.8" />
       {mode === 'repeat-one' && <path d="M8 6.6v3" />}
@@ -90,7 +90,7 @@ function IconBtn({
       title={title}
       aria-label={title}
       className={[
-        'flex size-11 items-center justify-center rounded-full transition-colors hover:bg-surface-hover',
+        'flex size-10 items-center justify-center rounded-full transition-colors hover:bg-surface-hover',
         on ? 'text-accent' : 'text-ink-2 hover:text-ink',
       ].join(' ')}
     >
@@ -116,7 +116,7 @@ function VolumeBtn({ volume, setVolume }: { volume: number; setVolume: (v: numbe
   return (
     <div ref={wrap} className="relative">
       <IconBtn title="音量" on={volume === 0} onClick={() => setOpen((v) => !v)}>
-        <svg className="ico-xl" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+        <svg className="ico-lg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
           <path d="M3 6h2l3-2.5v9L5 10H3z" />
           {volume > 0.05 && <path d="M10.5 6.2a2.6 2.6 0 0 1 0 3.6" />}
           {volume > 0.6 && <path d="M12.2 4.6a5 5 0 0 1 0 6.8" />}
@@ -283,7 +283,7 @@ export default function NowPage() {
         <span className="text-micro tracking-[.22em] text-ink-4 uppercase max-[640px]:hidden">正在播放</span>
         <span className="flex-1" />
         <IconBtn title="关闭" onClick={back}>
-          <svg className="ico-xl" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">
+          <svg className="ico-lg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">
             <path d="M4 4l8 8M12 4l-8 8" />
           </svg>
         </IconBtn>
@@ -375,7 +375,7 @@ export default function NowPage() {
                   }}
                   className="group/sl relative cursor-pointer py-2"
                 >
-                  <div className="h-[3px] rounded-full bg-white/18 transition-all group-hover/sl:h-1.5">
+                  <div className="h-[3px] rounded-full bg-white/18">
                     <i className="block h-full rounded-full bg-ink" style={{ width: pct + '%' }} />
                   </div>
                   <b
@@ -395,7 +395,7 @@ export default function NowPage() {
                   <ModeIcon mode={p.queue.mode} />
                 </IconBtn>
                 <IconBtn onClick={p.prev} title="上一首">
-                  <svg className="ico-xl" viewBox="0 0 16 16" fill="currentColor">
+                  <svg className="ico-lg" viewBox="0 0 16 16" fill="currentColor">
                     <path d="M12.5 4v8l-6-4z" /><path d="M3.5 4h1.2v8H3.5z" />
                   </svg>
                 </IconBtn>
@@ -404,20 +404,20 @@ export default function NowPage() {
                   onClick={p.toggle}
                   title={p.playing ? '暂停' : '播放'}
                   aria-label={p.playing ? '暂停' : '播放'}
-                  className="mx-3 flex size-[72px] items-center justify-center rounded-full bg-ink text-canvas shadow-[0_14px_38px_-8px_rgba(0,0,0,.85)] transition-transform hover:scale-[1.04] active:scale-95"
+                  className="mx-3 flex size-16 items-center justify-center rounded-full bg-ink text-canvas shadow-[0_14px_38px_-8px_rgba(0,0,0,.85)] transition-transform hover:scale-[1.04] active:scale-95"
                 >
                   {p.playing ? (
-                    <svg className="ico-xl" viewBox="0 0 16 16" fill="currentColor">
+                    <svg className="ico-lg" viewBox="0 0 16 16" fill="currentColor">
                       <path d="M5 3.5h2.4v9H5zM8.6 3.5H11v9H8.6z" />
                     </svg>
                   ) : (
-                    <svg className="ico-xl" viewBox="0 0 16 16" fill="currentColor">
+                    <svg className="ico-lg" viewBox="0 0 16 16" fill="currentColor">
                       <path d="M5 3.5v9L13 8z" />
                     </svg>
                   )}
                 </button>
                 <IconBtn onClick={p.next} title="下一首">
-                  <svg className="ico-xl" viewBox="0 0 16 16" fill="currentColor">
+                  <svg className="ico-lg" viewBox="0 0 16 16" fill="currentColor">
                     <path d="M3.5 4v8l6-4z" /><path d="M11.3 4h1.2v8h-1.2z" />
                   </svg>
                 </IconBtn>
@@ -431,13 +431,13 @@ export default function NowPage() {
                       title="播放队列"
                       aria-label="播放队列"
                       className={[
-                        'relative ml-1 flex size-11 items-center justify-center rounded-md transition-colors',
+                        'relative ml-1 flex size-10 items-center justify-center rounded-md transition-colors',
                         queueOpen
                           ? 'bg-surface-press text-ink'
                           : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
                       ].join(' ')}
                     >
-                      <svg className="ico-xl" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">
+                      <svg className="ico-lg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">
                         <path d="M2 4.5h12M2 8h12M2 11.5h7" />
                         <circle cx="12.4" cy="11.5" r="1.7" fill="currentColor" stroke="none" />
                       </svg>

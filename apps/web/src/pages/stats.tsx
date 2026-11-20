@@ -82,8 +82,8 @@ export function StatsSection({ embedded = false }: { embedded?: boolean }) {
               内嵌时两列就够了（2 × 2），独立页仍然是宽屏 4 列。 */}
           <div
             className={[
-              'mb-4 grid grid-cols-2 gap-4',
-              embedded ? '' : 'min-[901px]:grid-cols-4',
+              'mb-5 grid grid-cols-2 gap-x-10 gap-y-0',
+              embedded ? '' : 'min-[901px]:grid-cols-4 gap-x-10',
             ].join(' ')}
           >
             <Stat variant="tile" label="播放次数" value={String(totals.plays)} unit="次" />

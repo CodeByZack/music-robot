@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import type { Playlist, Song } from '@music-robot/core';
 import { MenuButton } from '@/components/menu.tsx';
+import { Dialog } from '@/components/dialog.tsx';
+import { useToast } from '@/components/toast.tsx';
 import { ScrapeIndicator } from '@/components/scrape-indicator.tsx';
 import Cover from '@/components/cover.tsx';
 import { api } from '@/lib/client.ts';
 import { usePlayer } from '@/lib/player.tsx';
-import { useSession } from '@/lib/session.tsx';
+import { messageOf, useSession } from '@/lib/session.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
 
 /**
@@ -105,7 +107,7 @@ function SideNav({ rail, onNavigate }: { rail: boolean; onNavigate?: () => void 
           rail ? 'justify-center' : 'gap-2 px-2',
         ].join(' ')}
       >
-        <span className="flex size-[30px] shrink-0 items-center justify-center rounded-md bg-accent-strong text-canvas">
+        <span className="flex size-[28px] shrink-0 items-center justify-center rounded-lg bg-accent-strong text-canvas">
           <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor">
             <path d="M6 12.5a2 2 0 1 1-1.5-1.94V4.2l7-1.6v7.4a2 2 0 1 1-1.5-1.94V5.1L6 6.1z" />
           </svg>
@@ -125,9 +127,9 @@ function SideNav({ rail, onNavigate }: { rail: boolean; onNavigate?: () => void 
             onClick={onNavigate}
             className={({ isActive }) =>
               [
-                'flex items-center rounded-md py-2.5 text-sm transition-colors',
-                rail ? 'justify-center' : 'gap-3 px-3',
-                isActive ? 'bg-surface text-ink' : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+                'flex items-center rounded-md border-l-2 py-2.5 text-sm transition-colors',
+                rail ? 'justify-center border-transparent' : 'gap-3 px-3',
+                isActive ? 'border-accent bg-[rgba(255,255,255,.055)] text-ink' : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
               ].join(' ')
             }
           >
@@ -143,8 +145,8 @@ function SideNav({ rail, onNavigate }: { rail: boolean; onNavigate?: () => void 
             onClick={onNavigate}
             className={({ isActive }) =>
               [
-                'flex items-center justify-center rounded-md py-2.5 text-sm transition-colors',
-                isActive ? 'bg-surface text-ink' : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+                'flex items-center justify-center rounded-md border-l-2 py-2.5 text-sm transition-colors',
+                isActive ? 'border-accent bg-[rgba(255,255,255,.055)] text-ink' : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
               ].join(' ')
             }
           >
@@ -177,36 +179,60 @@ function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
   );
   const items: Playlist[] = list.data?.items ?? [];
   const total = list.data?.total ?? items.length;
+  // 即使一个歌单都没有，也要保留「我的歌单 +」—— 否则新用户没地方新建。
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [createErr, setCreateErr] = useState<string | null>(null);
+  const toast = useToast();
 
-  if (items.length === 0) return null;
+  async function createPlaylist(e: FormEvent) {
+    e.preventDefault();
+    const value = name.trim();
+    if (!value || busy) return;
+    setBusy(true);
+    setCreateErr(null);
+    try {
+      await api.playlists.create(value);
+      setName('');
+      setCreating(false);
+      toast('已新建歌单');
+      list.reload();
+    } catch (e) {
+      setCreateErr(messageOf(e));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const favActive = location.pathname === '/favorites';
 
   return (
-    // 2026-11-06：和上面的主导航之间**加一条分割线**（用户要求），并整体放大一号。
+    <>
+    {/* 2026-11-06：和上面的主导航之间**加一条分割线**（用户要求），并整体放大一号。 */}
     <div className="mt-3 flex min-h-0 flex-1 flex-col border-t border-line-weak pt-3">
-      <Link
+      <div className="flex items-center gap-1">
+        <Link
           to="/playlists"
           onClick={onNavigate}
           title={"我的歌单（" + total + "）"}
           aria-label={"我的歌单，共 " + total + " 个"}
-          className="flex items-center gap-2 rounded-md px-3 py-2 text-sm text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-3 py-2 text-sm text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
         >
           <span className="min-w-0 flex-1 truncate">我的歌单</span>
-          {/* 箭头只是装饰：整行都可点（2026-11-16 用户：加回来好看，但仍要整行可点） */}
-          <svg
-            className="ico-sm shrink-0 text-ink-4"
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.6}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden
-          >
-            <path d="M6 3.5 10.5 8 6 12.5" />
-          </svg>
         </Link>
+        <button
+          type="button"
+          title="新建歌单"
+          aria-label="新建歌单"
+          onClick={() => { setCreateErr(null); setCreating(true); }}
+          className="flex size-7 shrink-0 items-center justify-center rounded-full text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink"
+        >
+          <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" aria-hidden>
+            <path d="M8 3v10M3 8h10" />
+          </svg>
+        </button>
+      </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {/* 收藏是内置歌单，钉在最上面 —— 它没有「全部」那种入口，只能从这里进 */}
         <Link
@@ -214,8 +240,8 @@ function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
           onClick={onNavigate}
           title="收藏"
           className={[
-            'flex items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-colors',
-            favActive ? 'bg-surface text-ink' : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+            'flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors',
+            favActive ? 'bg-[rgba(255,255,255,.055)] text-ink' : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
           ].join(' ')}
         >
           <svg className="ico-md shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -232,8 +258,8 @@ function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
               onClick={onNavigate}
               title={pl.name}
               className={[
-                'flex items-center gap-3 rounded-md px-3 py-2.5 text-sm transition-colors',
-                active ? 'bg-surface text-ink' : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+                'flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors',
+                active ? 'bg-[rgba(255,255,255,.055)] text-ink' : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
               ].join(' ')}
             >
               {/* 参考图里每行左边都有一枚列表图标，用同一枚 */}
@@ -244,6 +270,40 @@ function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
         })}
       </div>
     </div>
+    {creating && (
+      <Dialog title="新建歌单" onClose={() => { setCreating(false); setCreateErr(null); }}>
+        <form onSubmit={createPlaylist} className="px-4 pb-4">
+          <label className="block text-cap text-ink-3" htmlFor="new-playlist-name">歌单名字</label>
+          <input
+            id="new-playlist-name"
+            autoFocus
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={80}
+            placeholder="给歌单起个名字"
+            className="mt-1.5 h-10 w-full rounded-md border border-line bg-black/20 px-3 text-nav text-ink outline-none transition-colors placeholder:text-ink-4 focus:border-white/20 focus:bg-black/30"
+          />
+          {createErr && <p className="mt-2 text-cap leading-4 text-accent">{createErr}</p>}
+          <div className="mt-3 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => { setCreating(false); setCreateErr(null); }}
+              className="h-[34px] rounded-full border border-line px-4 text-note text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+            >
+              取消
+            </button>
+            <button
+              type="submit"
+              disabled={busy || !name.trim()}
+              className="h-[34px] rounded-full bg-accent-strong px-4 text-note font-medium text-canvas transition-colors hover:brightness-95 disabled:opacity-40"
+            >
+              {busy ? '新建中…' : '新建'}
+            </button>
+          </div>
+        </form>
+      </Dialog>
+    )}
+    </>
   );
 }
 
@@ -671,7 +731,7 @@ export function Shell({ children }: { children: ReactNode }) {
       {/* 桌面侧边栏：<900px 整个不渲染（不是缩窄）。宽度在展开 / 图标导轨之间切 */}
       <aside
         className={[
-          'hidden shrink-0 flex-col border-r border-line-weak bg-black/15 p-[14px_10px_10px] transition-[width] duration-200 min-[901px]:flex',
+          'hidden shrink-0 flex-col border-r border-line-weak bg-[linear-gradient(180deg,rgba(255,255,255,.012),transparent_32%)] p-[14px_10px_10px] transition-[width] duration-200 min-[901px]:flex',
           // 展开态**跟着屏宽走**（用户 2026-11-06：「宽度不要固定，随屏幕整体宽度变长」）：
           // 15vw 在 1440 上就是 216（和原来一样），宽屏到 300 封顶，窄屏低到 200 兜底。
           // 用 clamp 而不是百分比，是因为百分比的基数还包含内边距，窄屏会挤成一条缝。

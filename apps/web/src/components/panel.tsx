@@ -5,17 +5,10 @@ import { Button } from '@/components/button.tsx';
  * 设置类页面的四块积木：`Panel`（一节）、`PanelRow`（节里的一行）、
  * `PanelState`（读取中 / 读不到 / 空）、`Tag`（小徽标）。
  *
- * ## 卡片（2026-11-06 定稿）
+ * ## 分隔线（2026-11-20）
  *
- * 用户给了张参考图，要的是「一节一张卡」：圆角 + 极淡底色 + 极淡描边，卡里是标题
- * 和若干行，行与行之间一条更淡的分隔线；节与节之间用卡片本身的边界分开。
- *
- * 中途试过一阵**平铺**（没有卡底色，只有标题 + 分隔线），也试过 `bg-white/[.035]`
- * 这种半透明白 —— 后者在半透明叠渐变底上会「忽明忽暗」：同一张卡的上半截比背景亮、
- * 下半截比背景暗（页面底色是 #24242a → #121214 的竖渐变），用户直接说「卡片颜色超级奇怪」。
- *
- * 现在用**实底** `bg-panel`（#1a1a1f）+ `border-line-weak`，并且设置页的整体底色
- * 也从渐变换成平涂 `bg-canvas`（#121214）：同一页里所有卡片的对比度因此完全一致。
+ * 用户觉得「卡 + 底色」始终怪，改成节与节之间一条细线：无圆角、无卡底色、无外框；
+ * 标题和内容直接落在页面上。2026-11-06 的卡片方案只保留在 git 历史里。
  *
  * 行的版式：**左标题（+说明），右控件，控件右对齐**。说明放在标题下面一行小字，
  * 不放在右侧列 —— 右侧列留给控件，宽度才稳定。
@@ -36,11 +29,11 @@ export function Panel({
   children,
 }: {
   /**
-   * 卡片标题。**只有一块卡片的页面不要传** —— 会和页面标题重复。
+   * 分节标题。**只有一节的分节页不要传** —— 会和页面标题重复。
    * 允许传节点，是为了能在标题右边挂一条计数（用户管理那种「账号 · 共 2 个」）。
    */
   title?: ReactNode;
-  /** 卡片标题下面的一句说明（可选）。 */
+  /** 分节标题下面的一句说明（可选）。 */
   hint?: ReactNode;
   /** 标题行右侧（计数、主操作按钮）。没有 `title` 时它就是一条右对齐的工具条。 */
   actions?: ReactNode;
@@ -48,7 +41,9 @@ export function Panel({
 }) {
   const bar = title !== undefined || actions !== undefined;
   return (
-    <section className="mb-4 last:mb-0 rounded-lg border border-line-weak bg-panel px-5 py-4">
+    // 2026-11-20：用户希望设置页从「带底色的卡片」换成「分割线」——
+    // 去掉圆角、描边和底色，只保留节与节之间的线；版式不动。
+    <section className="border-t border-line/70 py-6 first:border-t-0 first:pt-0 last:pb-0">
       {bar && (
         <div className="mb-2 flex items-center gap-3">
           {title !== undefined && <h2 className="text-lead font-medium text-ink">{title}</h2>}
@@ -85,7 +80,7 @@ export function PanelRow({
     <div
       onClick={onClick}
       className={[
-        'flex flex-wrap items-center gap-x-6 gap-y-2.5 border-b border-line-weak py-3.5 last:border-b-0',
+        'flex flex-wrap items-center gap-x-6 gap-y-2.5 py-3.5',
         onClick ? 'cursor-pointer' : '',
       ].join(' ')}
     >
@@ -101,7 +96,7 @@ export function PanelRow({
 }
 
 /**
- * 面板里「没有正文」的三种情况：读取中 / 读取失败 / 真的空。
+ * 分节里「没有正文」的三种情况：读取中 / 读取失败 / 真的空。
  *
  * 收成一处是因为以前每节各写一遍 `py-8 text-center text-nav text-ink-4`，
  * 结果同一页里三种空白的字号、上下留白、颜色都对不上，看着像没做完。

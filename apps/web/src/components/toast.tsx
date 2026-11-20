@@ -29,7 +29,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setItems((prev) => [...prev, { id, text }]);
     window.setTimeout(() => {
       setItems((prev) => prev.filter((t) => t.id !== id));
-    }, 2600);
+    }, 2200);
   }, []);
 
   const value = useMemo(() => push, [push]);
@@ -37,14 +37,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      {/* 顶部居中。2026-11-06：用户说「太小了，显眼一点，放 top center」——
-          底部那条紧贴着播放条，正好落在视线之外；顶部一行大字想不看见都难。
+      {/* 2026-11-19 组件切片：底部居中、暖白胶囊、深色字。
+          位置避开发浮播放条（18 + 96 + 22）；手机上按播放条高度递减。
           pointer-events-none：不挡住任何点击。 */}
-      <div className="pointer-events-none fixed inset-x-0 top-5 z-[70] flex flex-col items-center gap-2 px-4">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[110px] z-[70] flex flex-col items-center gap-2 px-4 max-[900px]:bottom-[102px]">
         {items.map((t) => (
           <div
             key={t.id}
-            className="anim-toast rounded-lg bg-float px-5 py-2.5 text-lead text-ink shadow-[0_12px_36px_#000c] ring-1 ring-white/12"
+            className="anim-toast rounded-full bg-accent-strong px-4 py-2.5 text-nav font-medium text-canvas shadow-[0_12px_32px_-10px_#000b]"
           >
             {t.text}
           </div>

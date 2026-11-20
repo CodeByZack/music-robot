@@ -3,8 +3,8 @@
  *
  * * bare（默认）—— 无底卡，标签在数字下面。首页「数据统计」那一行用它，
  *   因为外面已经有一张 Panel 包着，再套一层底色会变成「卡片里的卡片」。
- * * tile —— 自带 bg-surface 圆角块，标签在数字上面，可选 hint。
- *   播放统计页的四格用它，那里没有外层卡片，每一格需要自己的边界。
+ * * tile —— 无底卡，用一条底部分隔线把四格分开；标签在数字上面，可选 hint。
+ *   播放统计页的四格用它，和设置页的分隔线语言一致。
  *
  * 为什么抽出来：首页和统计页原来是两份私有实现（Stat / Tile），
  * 数字字号、单位色、tabular-nums 各写一遍 —— 改一处忘另一处就会「同一组数字两个大小」。
@@ -35,7 +35,7 @@ export function Stat({
 
   if (variant === 'tile') {
     return (
-      <div className="rounded-xl bg-surface px-4 py-3.5">
+      <div className="border-b border-line/70 py-4">
         <div className="text-cap text-ink-4">{label}</div>
         <div className="mt-1.5">{number}</div>
         {hint && <div className="mt-0.5 text-cap text-ink-4">{hint}</div>}

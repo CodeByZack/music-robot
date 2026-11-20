@@ -163,6 +163,7 @@ function RowMenu({ song, onRemove, onMoveUp, onMoveDown }: {
       {reporting && (
         <ReportDialog
           songId={song.id}
+          song={song}
           onClose={() => setReporting(false)}
         />
       )}
@@ -255,7 +256,7 @@ export default function SongTable({
 
   return (
     <div className="w-full overflow-x-auto">
-      <table className="w-full min-w-0 border-collapse text-sm max-[900px]:[table-layout:fixed]">
+      <table className="w-full min-w-0 table-fixed border-collapse text-sm">
         <thead>
           <tr className="text-cap font-normal text-ink-4">
             {showIndex && (
