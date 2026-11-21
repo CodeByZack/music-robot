@@ -490,14 +490,16 @@ apps/web/                 PC 前端（**主战场**）
                           是 `fixed inset-0` 全屏浮层
                           （标签编辑拆到 settings/ 那样子的子目录：tag-edit/）
                           点歌请求与用户管理**不是页面** —— 是设置页的两个分节
-  src/components/         shell（侧边栏+抽屉+头像菜单）· player-bar · song-table · menu
-  src/lib/                client / session / player / resume / scrape-prefs / use-async
+  src/components/         ui/（shadcn 组件，22 个，**别手改内部**）· shell（shadcn Sidebar）·
+                          player-bar · song-table · transport-icons · dialog/menu/toast/confirm
+                          的薄封装 · panel/page/stat（有意保留的自定义版式）
+  src/lib/                client / session / player（含 mediaSession）/ use-async / use-paged /
+                          use-overlay-close / scrape-prefs
   src/adapters/           **core 唯一碰宿主的地方**：token-store.web.ts · audio.web.ts
-  design/prototype.html   单文件可交互原型（双击就能开，不需要服务器）
 apps/mobile/              **空壳**，只有一份 README 写着开工前要补什么
 packages/core/            ★ 两端共用：api / types / player-queue / resume / http / token-store
                           零依赖零构建；**不碰任何宿主 API**（判据：这段代码在 Node 里能跑吗）
-docs/design.md            从飞牛音乐抽的设计系统（色板/字阶/间距/圆角/7 个手法/§9 令牌）
+docs/design.md            设计规范：shadcn base-nova 主题 + 组件/布局/动效规则（只描述现在）
 docs/expo-rn-ui-libs-research.md   RN 组件库调研（含「读文档 vs 实际用」的差异记录）
 docs/handoff.md            ★ 你正在读的这份（含附录）
 music-server-architecture.excalidraw  ★ 28 步计划与进度（区块 ⑫）
