@@ -19,7 +19,7 @@ import { Button } from '@/components/button.tsx';
  * 标题一字不差（旧版设置页上就出现过两次「播放统计」叠在一起）。所以 `title`
  * 改成可选：不传就只渲染工具条（`actions`），内容直接贴在页面标题下面。
  *
- * 同一轮把版式对齐到 `docs/design.md` §14 的三档：行长标题 16 / 说明 13 /
+ * 同一轮把版式对齐到 `docs/design.md` §2 字阶的三档：行长标题 16 / 说明 13 /
  * 元信息 12。说明原来用 14 号、颜色 ink-4 —— 那是元信息的颜色，读整句太费劲。
  */
 export function Panel({

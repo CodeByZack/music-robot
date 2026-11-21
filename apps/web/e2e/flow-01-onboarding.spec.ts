@@ -5,7 +5,7 @@ import { test, expect } from '@playwright/test';
 const MUSIC_DIR = fs.readFileSync('/tmp/mr-e2e-library-path', 'utf8').trim();
 
 /**
- * 流程 1 · 管理员首次开张（docs/e2e-flows.md 的第一条，P0）。
+ * 流程 1 · 管理员首次开张（P0）。
  *
  * 覆盖**冷启动那一刻**：库是空的、一个账号都没有，自托管的人把服务跑起来之后
  * 能自己把管理员建出来、把曲库扫进来 —— 而不是去翻文档 curl。

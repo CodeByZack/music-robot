@@ -74,7 +74,7 @@ fn i05_diff_shows_only_changed_lines() {
 
 #[test]
 fn i06_unset_key_whitelist_rejects_unknown() {
-    // ARCHITECTURE §11.4：未知 --unset 键必须明确报错（wash/write 都靠这个白名单）
+    // 未知 --unset 键必须明确报错（wash/write 都靠这个白名单）
     use music_robot::tag::write::intent::is_unset_key;
     assert!(is_unset_key("track-total") && is_unset_key("lyrics-timed"), "复查 §3.2 补的两个键必须在册");
     assert!(!is_unset_key("titel"), "拼错的键不得放行");

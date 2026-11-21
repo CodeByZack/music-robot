@@ -13,7 +13,7 @@ import { MusicIcon } from 'lucide-react';
 
 /**
  * 登录页。形态照 fnOS 那版（不对称构图 + 宽字距全大写小标签 + 白底主按钮），
- * 理由见 docs/design.md §7.1 与 §7.2。
+ * 理由见 docs/design.md。
  *
  * ## 为什么这里还有「创建管理员」
  *

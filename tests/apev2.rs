@@ -13,7 +13,7 @@ fn build_ape(items: &[(&str, &str)], with_id3v1_tail: bool) -> Vec<u8> {
     }
     // ⚠️ size 语义：APEv2 规范要求 "items 区 + footer(32)"，但**参照实现（TS apev2.ts）
     //   按 items-only 定位 tagRegion**（实测：写 items+32 时 TS 返回 null）。
-    //   为保持移植保真，fixture 跟随参照实现。差异已记入 docs/handoff.md 附录 C 第 2 条。
+    //   为保持移植保真，fixture 跟随参照实现。
     let footer_size = body.len();
     let mut f: Vec<u8> = Vec::new();
     f.extend_from_slice(b"APETAGEX");

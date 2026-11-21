@@ -11,7 +11,7 @@ use crate::tag::write::write_tags;
 
 pub const WASH_USAGE: &str = r#"用法: music-robot wash <dir> [--blank | --unset <f1,f2>] [--apply] [--bak] [--ffprobe-check] [--events <file>] [--json]
 
-批量清洗（两段式写安全，ARCHITECTURE §11.4）：
+批量清洗（两段式写安全）：
   默认 --preview：逐文件输出「将执行的剧本」状态行 + 汇总，不落盘
   --apply        真实写：原子写 → 读回复核；退出码 0=全部 applied、1=有 failed
 
@@ -152,7 +152,7 @@ pub fn run_wash(argv: &[&str], io: &dyn CommandIO) -> Result<i32, UsageError> {
         return Ok(1);
     }
 
-    // 事件流：--events 时追加写 NDJSON 文件（ARCHITECTURE §12.6，不写死 stdout）
+    // 事件流：--events 时追加写 NDJSON 文件（不写死 stdout）
     let file_sink = events.as_ref().map(|f| ndjson_sink(f));
     let emit = |path: &str, state: &str, detail: &str| {
         let ev = crate::logger::WashEvent {

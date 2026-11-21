@@ -193,7 +193,7 @@ fn shell_plugin_end_to_end() {
 #[test]
 fn musicbrainz_plugin_passes_its_offline_selftest() {
     // 注意是 plugins/ 而不是 plugins_dir()（那个指向 plugins/examples/ 的示例夹具）：
-    // musicbrainz.js 是**真插件**，跟示例不在同一层，见 HANDOFF §6.3。
+    // musicbrainz.js 是**真插件**，跟示例不在同一层。
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("plugins")
         .join("musicbrainz.js");

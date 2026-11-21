@@ -262,7 +262,7 @@ pub fn build_router(state: AppState) -> AppRouter {
         // ── S23 歌曲请求（点歌）API ────────────────────────────────────────
         // 画布：POST /api/requests（提交 + 去重合并）、GET /api/requests（?mine=1 我的 /
         // ?status= 按状态，后者仅 admin）、PATCH /api/requests/:id（状态机，仅 admin）、
-        // POST /api/requests/:id/fetch（当前恒 503：服务端还没加载刮削插件）、
+        // POST /api/requests/:id/fetch（触发下载，见 routes::fetch）、
         // POST /api/requests/:id/link（关联歌曲并置 done，仅 admin）。
         //
         // 路径参数用 axum 0.8 的花括号写法（旧写法 :id 在 matchit 0.8 下会 panic）。

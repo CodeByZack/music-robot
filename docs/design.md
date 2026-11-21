@@ -107,7 +107,7 @@
   焦点环都由 `ui/button` 决定，调用处不要再写 h-9 / rounded-full 之类的样式。
 - **原生 `<button>` 只留给三类**：可点的行 / 卡片 / 标签页（`role="tab"`）、分段与筛选胶囊、
   播放器传输键（上一首 / 播放 / 下一首这类 40px 圆钮）。除此之外一律 `Button`。
-- **图标按钮的提示**：用原生 `title`，**业务代码不用 Tooltip**。全站 79 处 `title`，
+- **图标按钮的提示**：用原生 `title`，**业务代码不用 Tooltip**。全站 127 处 `title`，
   给其中十来个套 Tooltip 只会让同一件事有两种写法；触屏上悬浮提示本来也不出现。
   （`ui/tooltip.tsx` 只是 `ui/sidebar.tsx` 的内部依赖，别在页面里直接 import。）
 - **标签页**：`ui/tabs`（Base UI Tabs）—— 页内主视图切换用 `variant="line"`（下划线），

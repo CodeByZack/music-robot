@@ -1,6 +1,6 @@
 //! src/scanner.rs — 递归枚举 + 只读体检分级（移植自 src/scanner.ts）
 //!
-//! 语义规格：ARCHITECTURE §11（ok/warn/rejected/broken 四分级；每文件独立 try/catch，
+//! 语义规格：ok/warn/rejected/broken 四分级；每文件独立 try/catch，
 //! 单文件不拖垮整目录；目录不可达 / 零命中由 CLI 层报 exit 1）
 //!
 //! 安全契约（本模块最重要的不变量）：

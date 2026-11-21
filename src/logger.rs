@@ -1,6 +1,6 @@
 //! src/logger.rs — 事件流（可注入 sink）+ NDJSON 文件 sink（移植自 src/logger.ts）
 //!
-//! ⚠️ 约束（ARCHITECTURE §12.6）：事件 sink 由调用方注入——CLI 终端渲染 / 服务端后台任务
+//! ⚠️ 约束：事件 sink 由调用方注入——CLI 终端渲染 / 服务端后台任务
 //! 日志 / events.ndjson 文件，均走同一事件形状；不写死 stdout。服务端拿它做进度上报，
 //! CLI 拿它做终端渲染。
 use crate::cli::io::CommandIO;

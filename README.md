@@ -17,28 +17,27 @@ HTTP ─┘        ↑
 
 ## ⚠️ 项目状态：后端完成，前端骨架已跑通
 
-> **要接着开发 / 交给别的 agent？先读 [`docs/handoff.md`](docs/handoff.md)** ——
-> 怎么把服务跑起来、现状实测数字、还剩哪些活、不能破的规矩、踩过的坑，都在那一份里。
+> **要接着开发 / 交给别的 agent？先读 [`AGENTS.md`](AGENTS.md)，再读 [`docs/design.md`](docs/design.md)** ——
+> 不能破的规矩在 AGENTS.md；界面规则、令牌与实测数字在 design.md。
 
-28 步实施计划与全部架构设计记录在画布 **[`music-server-architecture.excalidraw`](music-server-architecture.excalidraw)**（用 [Excalidraw](https://excalidraw.com) 打开）。当前进度 **24/28**。
+28 步实施计划与全部架构设计记录在画布 **[`docs/music-server-architecture.excalidraw`](docs/music-server-architecture.excalidraw)**（用 [Excalidraw](https://excalidraw.com) 打开）。当前进度见下表。
 
 | 层 | 状态 |
 |---|---|
 | 标签引擎（读 / 写）· CLI（7 个子命令） | ✅ |
 | 扫描入库 · 多根去重 · 路径沙箱 | ✅ |
 | 插件宿主（清单 / 协议 / 进程池 / 沙箱） | ✅ |
-| HTTP 服务（**33 条路径 / 41 个操作**） | ✅ |
+| HTTP 服务（**53 条路径 / 83 个操作**） | ✅ |
 | 认证（JWT HS256 + argon2id）· 后台长任务 | ✅ |
 | 流式播放（Range）· 按需转码 · 封面 | ✅ |
 | 歌单 · 播放历史 · 收藏 · 设置 | ✅ |
 | 点歌请求 | ✅ |
-| **Web 前端（Vite + React，12 个页面跑真数据）** | ✅ S24 骨架完成，S25–S26 收尾中 |
-| 文件整理 · 集成打包 | ❌ 未开始 |
+| **Web 前端（Vite + React，16 个页面跑真数据）** | ✅ |
+| 文件整理 · 发布工程（打包 / CI / Logo） | ❌ 未开始 |
 
-### 两个已知缺口（不是 bug）
+### 一个已知缺口（不是 bug）
 
-1. **`POST /api/requests/{id}/fetch` 恒返回 503。** 缺的是 **provider（下载）** 插件 —— 它要把音频文件本身下下来。注册表目前**只加载 `kind = "scraper"`**。这两条插件线互相独立，别混。
-2. **MusicBrainz 插件的 `album` 几乎永远为空，这是刻意的。** 搜索接口返回的 `releases` 是截断的，补一次 lookup 反而会把「别人的再版」当成用户的原专辑写进库。插件的选择是**留空**（协议里字段缺省 = 不修改）。
+1. **MusicBrainz 插件的 `album` 几乎永远为空，这是刻意的。** 搜索接口返回的 `releases` 是截断的，补一次 lookup 反而会把「别人的再版」当成用户的原专辑写进库。插件的选择是**留空**（协议里字段缺省 = 不修改）。
 
 ---
 
@@ -206,26 +205,30 @@ curl -X POST localhost:8080/api/auth/register -H 'content-type: application/json
 
 ## HTTP API
 
-共 **33 条路径 / 41 个操作**，与 [`src/server/routes/mod.rs`](src/server/routes/mod.rs) 一一对应。除公开组外全部要求 `Authorization: Bearer <token>`。
+共 **53 条路径 / 83 个操作**，与 [`src/server/routes/mod.rs`](src/server/routes/mod.rs) 一一对应。除公开组外全部要求 `Authorization: Bearer <token>`。
 
 | 分组 | 路径 |
 |---|---|
 | 公开 | `GET /healthz` · `POST /api/auth/login` |
-| 引导 | `POST /api/auth/register` —— **仅库空时可用**（初始化出首个 admin），之后 403 |
-| 认证 | `GET /api/auth/me` · `POST /api/admin/users`（admin 建号）· `GET /api/admin/ping` |
-| 曲库 | `GET /api/library` · `/api/songs/{id}` · `GET /api/albums` · `/api/albums/{id}` · `GET /api/artists` · `/api/artists/{name}` · `/api/search` |
-| 任务 | `POST\|GET /api/scan` · `GET /api/scan/{batch_id}` · `POST\|GET /api/scrape` · `GET /api/scrape/{batch_id}` · `GET /api/jobs` |
+| 引导 | `POST /api/auth/register` —— **仅库空时可用**（首个注册成为 admin），之后 403 |
+| 认证 | `GET /api/auth/me` · `POST /api/auth/logout` · `GET /api/auth/status` · `GET\|POST /api/admin/users` · `GET /api/admin/ping` |
+| 曲库 | `GET /api/library` · `GET /api/library/stats` · `PUT /api/library/roots` · `GET /api/albums` · `GET /api/albums/{id}` · `GET /api/artists` · `GET /api/artists/{name}` · `GET /api/search` |
+| 歌曲 | `GET\|PATCH /api/songs/{id}` · `GET\|PATCH /api/songs/{id}/tags` · `GET /api/songs/{id}/tags/cover` · `GET /api/songs/{id}/cover` · `POST /api/songs/{id}/scrape` · `PATCH /api/songs/{id}/scrape-status` · `GET\|POST /api/songs/{id}/reports` |
+| 任务 | `POST /api/scan` · `GET /api/scan/{batch_id}` · `POST /api/scrape` · `GET /api/scrape/{batch_id}` · `GET /api/scrape/batches` · `GET /api/scrape/logs` · `GET /api/jobs` · `GET\|PUT /api/auto-scan` |
 | ↳ 刮削队列 | `POST /api/scrape` body 可选：不给 = pending 队列；`{"mode":"failed"}` = 重刮失败项；`{"song_ids":[1,2]}` = 只听点名的（**已 done 的也能重刮**） |
-| 音频 | `GET /api/stream/{id}`（Range · `?format=mp3` 转码）· `GET /api/songs/{id}/cover` |
-| 歌单 | `/api/playlists` · `/{id}` · `/{id}/items` · `/{id}/items/{song_id}`（8 个操作） |
-| 播放周边 | `/api/history` · `/api/favorites` · `/api/favorites/{song_id}`（5 个操作） |
-| 点歌 | `POST\|GET /api/requests` · `PATCH /api/requests/{id}` · `POST /api/requests/{id}/fetch｜link` |
+| 音频 | `GET /api/stream/{id}`（Range · `?format=mp3` 转码） |
+| 歌单 | `GET\|POST /api/playlists` · `GET\|PUT\|DELETE /api/playlists/{id}` · `POST\|PUT /api/playlists/{id}/items` · `DELETE /api/playlists/{id}/items/{song_id}` |
+| 播放周边 | `GET\|POST /api/history` · `GET /api/history/stats` · `GET /api/favorites` · `POST\|DELETE /api/favorites/{song_id}` |
+| 点歌 | `GET\|POST /api/requests` · `PATCH /api/requests/{id}` · `PATCH /api/requests/{id}/meta` · `POST /api/requests/{id}/fetch` · `POST /api/requests/{id}/link` · `GET /api/requests/{id}/candidates` · `GET /api/requests/{id}/fetch-progress` · `GET /api/requests/progress` · `GET\|PUT /api/requests/auto-fetch` |
+| 候选 | `GET /api/candidates/{id}` · `PATCH /api/candidates/{id}/tags` · `POST /api/candidates/{id}/approve` · `POST /api/candidates/{id}/reject` · `GET /api/candidates/{id}/audio` · `GET /api/candidates/{id}/cover` |
+| 插件 | `GET\|POST /api/plugins` · `POST /api/plugins/reload` · `POST /api/plugins/validate` · `PUT /api/plugins/order` · 草稿（draft）5 条 · `PUT\|DELETE /api/plugins/{file}` · `POST /api/plugins/{file}/probe` |
+| 报告 | `GET /api/reports` · `PATCH /api/reports/{id}` |
 
 ---
 
 ## 设计要点
 
-- **`unwrap` 纪律**：生产路径（`src/`）不写 `unwrap` / `expect` / `panic!`，测试里随便用。详见 [`HANDOFF.md`](HANDOFF.md) §7.5 的口径与复核命令。
+- **`unwrap` 纪律**：生产路径（`src/`）不写 `unwrap` / `expect` / `panic!`，测试里随便用。口径与复核命令见 git 历史里的 docs/handoff.md §7.5。
 - **零第三方标签库**：`encoding_rs`（GB18030 码表）、`sha2`（音频完整性 hash）只作**平台能力补位**，不是标签逻辑外包。`Cargo.toml` 里逐条写了引入理由。
 - **服务端读写的唯一入口**：handler 里绝不直接 `std::fs::read`，一律走 `StorageBackend`（内部对每个库根复用 `PathSandbox`，fail-closed 地 canonicalize）。
 - **路径沙箱不是权限模型**：它只回答「路径在不在库根下」，不回答「这个用户有没有权限」。多租户隔离靠上层 token/tenant 映射到不同 root。
@@ -244,7 +247,7 @@ node scripts/api_cli.mjs  # 交互式客户端（连已在跑的服务，菜单�
 
 `scripts/api_test.mjs` 自带两个防呆：**拒绝跑陈旧二进制**（二进制比源码旧就拒绝运行）、**转码缓存目录已隔离**（不会写脏你的 `~/.cache`）。
 
-> 测试样本 `fixtures/`（65M）不入库。它是真实脏数据样本（广告词 / GBK 乱码 / ID3v1 垃圾尾），重建方式见 [`HANDOFF.md`](HANDOFF.md) §8.3。
+> 测试样本 `fixtures/`（86M）不入库。它是真实脏数据样本（广告词 / GBK 乱码 / ID3v1 垃圾尾），重建方式见 git 历史里的 docs/handoff.md §8.3。
 
 ---
 
@@ -264,8 +267,8 @@ node scripts/api_cli.mjs  # 交互式客户端（连已在跑的服务，菜单�
 
 | 想看什么 | 去哪 |
 |---|---|
-| **架构 / 数据库 / 插件协议 / 28 步计划** | 画布 `music-server-architecture.excalidraw` |
-| **接手指南**（环境、进度、测试基线、踩坑记录、未决疑点） | [`HANDOFF.md`](HANDOFF.md) |
+| **架构 / 数据库 / 插件协议 / 28 步计划** | 画布 [`docs/music-server-architecture.excalidraw`](docs/music-server-architecture.excalidraw) |
+| **界面规则**（设计令牌、组件、布局、动效） | [`docs/design.md`](docs/design.md) |
 | 依赖为什么引、能不能不引 | [`Cargo.toml`](Cargo.toml) 的注释 |
 
 > 架构设计**不在 markdown 里**，全在画布。要看设计看画布。

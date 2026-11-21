@@ -36,6 +36,7 @@ src/
 ├─ token-store.ts    interface TokenStore + 内存实现（宿主注入 localStorage / SecureStore）
 ├─ types.ts          REST 契约类型 —— **字段是从后端 json! 逐个抄的，别照感觉补**
 ├─ player-queue.ts   播放队列状态机（顺序/随机/单曲循环/列表循环）
+├─ tag-sync.ts       标签改动差异计算（clearedFields）
 └─ api/index.ts      各端点的薄封装
 ```
 

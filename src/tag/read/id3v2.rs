@@ -1,7 +1,7 @@
 //! ID3v2.2/2.3/2.4 帧解析 —— 移植自 src/tag/read/id3v2.ts（零依赖）
 //!
 //! 迁移纪律：**逐分支照搬 TS 的宽容行为**，不做"顺手修正"。
-//! 已知偏差**刻意保留**，改动属破坏性变更 —— 清单与理由见 HANDOFF.md §6.2 / §6.4。
+//! 已知偏差**刻意保留**，改动属破坏性变更 —— 清单与理由见 git 历史里的 docs/handoff.md §6.2 / §6.4。
 //! （当初作参照的 TS 仓库已决定抛弃，差分对拍测试也已删除，所以这些偏差**不会再被自动发现**，
 //!   只能靠这份清单人工维护。）
 use super::metadata::{Picture, RawFrame};
@@ -35,7 +35,7 @@ fn map_v22(id: &str) -> String {
 /// 去除反同步字节。
 /// ⚠️ 与 TS `unsync()`（id3v2.ts:28-40）保持**逐字节一致**，包括审计发现的那处与规范不符的
 /// 跳过逻辑（FF 后跟 E0-FF 时多跳一字节）。修它会改变既有文件的解析结果 → 属破坏性变更，
-/// 需要新的独立理由并**先问用户**。见 HANDOFF.md §6.4 第 1 条。
+/// 需要新的独立理由并**先问用户**。见 git 历史里的 docs/handoff.md §6.4 第 1 条。
 pub fn unsync(buf: &[u8]) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::with_capacity(buf.len());
     let mut i = 0usize;

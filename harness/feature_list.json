@@ -1,0 +1,152 @@
+{
+  "project": "music-robot",
+  "updated": "2026-11-21",
+  "active_feature": "feat-012",
+  "legend": {
+    "status": [
+      "done",
+      "in-progress",
+      "not-started",
+      "blocked"
+    ],
+    "rule": "一次只做一个 feature；标 done 前必须把命令与结果写进 evidence。"
+  },
+  "features": [
+    {
+      "id": "feat-001",
+      "name": "标签引擎（读 / 写）",
+      "description": "ID3v2 / ID3v1 / FLAC / WAV / APEv2 全部自研；写侧原子替换 + 裸音频 hash 校验",
+      "dependencies": [],
+      "status": "done",
+      "evidence": "src/tag/read/ 12 个文件、src/tag/write/ 7 个文件；tests/{read,mp3write,flacwav,apev2,wav}.rs（2026-11 前通过，本轮未复跑）"
+    },
+    {
+      "id": "feat-002",
+      "name": "CLI 子命令",
+      "description": "read / write / blank / scan / doctor / wash / serve；全部 run(argv, io) -> i32，不 exit、不写死 stdout",
+      "dependencies": [
+        "feat-001"
+      ],
+      "status": "done",
+      "evidence": "src/cli/ 10 个文件；tests/cli_args.rs、tests/cli_read.rs、tests/cli_scan.rs（本轮未复跑）"
+    },
+    {
+      "id": "feat-003",
+      "name": "扫描入库与多根去重",
+      "description": "扫描曲库、路径沙箱、多库根去重；写文件默认关闭（write_files=false）",
+      "dependencies": [
+        "feat-001"
+      ],
+      "status": "done",
+      "evidence": "src/scanner.rs、src/service/library.rs、src/server/library_roots.rs"
+    },
+    {
+      "id": "feat-004",
+      "name": "HTTP 服务与认证",
+      "description": "axum 53 条路径 / 83 个操作；JWT HS256 + argon2id；媒体端点单独走 cookie 通道",
+      "dependencies": [
+        "feat-003"
+      ],
+      "status": "done",
+      "evidence": "src/server/routes/ 14 个路由模块；README 状态表"
+    },
+    {
+      "id": "feat-005",
+      "name": "播放、转码、封面",
+      "description": "HTTP Range 流式、按需 ffmpeg 转码 + 磁盘缓存、封面提取与内嵌",
+      "dependencies": [
+        "feat-004"
+      ],
+      "status": "done",
+      "evidence": "src/audio/{stream,transcode,cover}.rs；src/server/routes/{stream,cover}.rs"
+    },
+    {
+      "id": "feat-006",
+      "name": "歌单 / 历史 / 收藏 / 设置 / 点歌",
+      "description": "全部按登录用户隔离；user_id 只来自令牌，绝不读请求体或查询串",
+      "dependencies": [
+        "feat-004"
+      ],
+      "status": "done",
+      "evidence": "src/db/repos/ 13 个仓储；src/server/routes/{playlists,requests,reports}.rs"
+    },
+    {
+      "id": "feat-007",
+      "name": "插件宿主（刮削线）",
+      "description": "清单 / stdio 协议 / 进程池 / 沙箱；scraper 注册表与界面拖动排序",
+      "dependencies": [
+        "feat-004"
+      ],
+      "status": "done",
+      "evidence": "src/plugin/ 7 个文件；plugins/scraper/*.js；tests/plugin_e2e.rs（本轮未复跑）"
+    },
+    {
+      "id": "feat-008",
+      "name": "下载源（provider）插件接入",
+      "description": "独立的 PROVIDER_DIR 与 provider 池；流程 = 触发下载 → 候选落 staging → 试听 → accept/reject，只有 approve 才移进曲库根并触发扫描",
+      "dependencies": [
+        "feat-007"
+      ],
+      "status": "done",
+      "evidence": "src/server/routes/mod.rs:278 注册的是 fetch::start_fetch（不是返回 503 的占位）；src/server/routes/fetch.rs 12 个 handler；src/plugin/registry.rs 的 providers / PROVIDER_DIR；plugins/provider/yt-dlp/plugin.js"
+    },
+    {
+      "id": "feat-009",
+      "name": "Web 前端对齐 shadcn base-nova",
+      "description": "主题令牌、22 个底层组件、外壳/侧栏、表单、PWA 可安装",
+      "dependencies": [
+        "feat-004"
+      ],
+      "status": "done",
+      "evidence": "commit deb3f5f（123 文件）；apps/web/src/components/ui/ 22 个组件"
+    },
+    {
+      "id": "feat-010",
+      "name": "文件整理",
+      "description": "按标签重命名 / 移动文件 —— README 状态表标 ❌ 未开始",
+      "dependencies": [
+        "feat-003"
+      ],
+      "status": "not-started",
+      "evidence": "README 状态表"
+    },
+    {
+      "id": "feat-012",
+      "name": "fixtures 可复现",
+      "description": "新克隆跑 cargo test 有 7 个文件因缺 fixtures 直接 panic；重建配方指向已不存在的 /vol1 路径",
+      "dependencies": [
+        "feat-001"
+      ],
+      "status": "not-started",
+      "evidence": "实测：tests/read.rs:9 的 assert!(p.exists())；重建配方只在 git 历史的 docs/handoff.md §8.3"
+    },
+    {
+      "id": "feat-013",
+      "name": "仓库清理与 harness 重建",
+      "description": "docs/ 只留 design.md、画布移入 docs/；按 harness-creator 建 AGENTS.md / feature_list.json / progress.md / init.sh",
+      "dependencies": [],
+      "status": "done",
+      "evidence": "本轮提交：docs/ 只留 design.md + 画布移入；三份 ARCHITECTURE.md；harness/{init.sh,feature_list.json,progress.md}；README 数字按实测校正（53 路径 / 83 操作 / 16 页面）；删 provider 的废弃 503 实现；feat-008 纠正为 done。e2e 与 cargo test 本轮未跑（阶段策略）"
+    },
+    {
+      "id": "feat-014",
+      "name": "统一补测试基线",
+      "description": "功能期结束后统一处理：cargo test / Playwright e2e 全量跑通，修掉功能期欠下的测试债（含 fixtures 可复现，见 feat-012）。在此之前按 AGENTS.md「当前阶段：功能优先」执行，只跑 init.sh --quick。",
+      "dependencies": [
+        "feat-008",
+        "feat-010",
+        "feat-015"
+      ],
+      "status": "not-started",
+      "evidence": ""
+    },
+    {
+      "id": "feat-015",
+      "name": "发布工程（构建 / 打包 / 分发）",
+      "description": "把「能编译」变成「能交付」：先产出单二进制（release profile + aarch64 交叉编译到 NAS），再做 Logo / 图标源资产（SVG → PWA 与 fnOS 各尺寸）、飞牛 fpk 打包（可选 Docker）、GitHub Actions（构建 + 测试 + 发布产物）、版本单一来源与 changelog。目标：一条命令产出可安装产物，CI 上可重复。",
+      "dependencies": [],
+      "status": "not-started",
+      "evidence": "现状盘点：无 .github/、无 .cargo/、无 Logo 源文件（只有生成的 4 个 PWA PNG 图标）；Cargo.toml 与 apps/web/package.json 的版本都是 0.1.0；Cargo.toml 没有 [profile.release] 配置"
+    }
+  ]
+}

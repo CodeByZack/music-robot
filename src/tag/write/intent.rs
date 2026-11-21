@@ -6,7 +6,7 @@ use std::str::FromStr;
 
 use super::super::read::{AudioMetadata, Picture};
 
-/// `--unset` 白名单。未知键必须明确报错（ARCHITECTURE §11.4），不能静默忽略。
+/// `--unset` 白名单。未知键必须明确报错，不能静默忽略。
 pub const UNSET_KEYS: &[&str] = &[
     "title", "artist", "album", "album-artist", "track", "track-total", "disc", "disc-total",
     "year", "genre", "composer", "comment", "lyrics", "lyrics-timed",

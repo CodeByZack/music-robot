@@ -6,11 +6,10 @@
 //! * GET   /api/requests?mine=1          我提交的（普通用户不带参也只看得到自己的）
 //! * GET   /api/requests?status=pending  按状态列（**仅 admin**）
 //! * PATCH /api/requests/{id}            改状态 / 填拒绝理由（**仅 admin**）
-//! * POST  /api/requests/{id}/fetch      触发获取（**仅 admin**，当前恒 503）
 //! * POST  /api/requests/{id}/link       关联到已有歌曲（**仅 admin**）
 //!
 //! 全部挂在 routes::build_router 的**受保护子 Router** 上（require_auth 中间件）：
-//! 未登录一律 401。需要 admin 的接口（PATCH / fetch / link / ?status=）在 handler 里
+//! 未登录一律 401。需要 admin 的接口（PATCH / link / ?status=）在 handler 里
 //! 用 AdminUser 提取器兜底 → 普通用户 403，而不是 401（401 = 没证明身份，
 //! 403 = 身份有效但没权限，与 S15/S17 的口径一致）。GET 列表则**不能**要求 admin
 //! （普通用户要看自己的），所以在 handler 里按 auth.0.role 分流。
@@ -88,25 +87,6 @@
 //!   POST /{id}/link（它把 song_id 写上并把状态置 done），所以 PATCH 直达 done
 //!   只对「已经有关联歌但还没置 done」的行有意义。
 //! * status 字段取值非法（不在四个枚举里）→ 400，不静默降级。
-//!
-//! # /fetch 为什么返回 503
-//!
-//! 先分清两条**互相独立**的插件线（画布上也是分开画的，别混）：
-//!
-//! * **scraper**（刮削）：给*已经在库里*的歌补 title / artist / album / year / 封面。
-//!   S23 起 `AppState::new` 会扫 `plugins.dir` 组装插件表，**这条已经接通**
-//!   （见 `plugins/musicbrainz.js`）。
-//! * **provider**（获取）：画布原文是「入参 {song:{title,artist,album}, target_dir} →
-//!   出参 {ok, file_path}；系统接管：扫描该文件 → 入库 → 关联 song_id → done」——
-//!   即把**音频文件本身**下下来。这个 kind **尚未实现**，注册表目前只加载
-//!   `kind = "scraper"`。
-//!
-//! 本接口要的是**后者**，所以仍然**明确返回 503 + 中文说明**
-//! （[FETCH_UNAVAILABLE_MESSAGE]），**绝不假装成功** —— 回 200 / 202 会让前端以为
-//! 任务已经排上队，用户永远等不到结果，还查不出原因。
-//! 【provider 接通后这里应改为触发实际流程】：置 processing → 调 provider 插件下载 →
-//! 扫描产物入库 → 关联 song_id 置 done（失败保留 pending + 记录错误，可重试）。
-//!
 //! # 阻塞调用
 //!
 //! rusqlite 全是同步阻塞调用，统一用 library::run_db 包进 spawn_blocking（S14 铁律），
@@ -153,12 +133,6 @@ const MAX_NOTE_CHARS: usize = 500;
 
 /// reject_reason 最大字符数。
 const MAX_REJECT_REASON_CHARS: usize = 500;
-
-/// 未配置 provider（下载）插件时 /fetch 的固定文案。
-///
-/// 措辞必须是 **provider** 而不是「刮削插件」：刮削那条线早就接通了，文案说成
-/// 「未配置刮削插件」会把排查方向直接带偏（见模块头「/fetch 为什么返回 503」）。
-const FETCH_UNAVAILABLE_MESSAGE: &str = "未配置下载（provider）插件，无法自动获取";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 归一化（纯函数）
@@ -664,29 +638,6 @@ pub async fn update(
     .await?;
 
     Ok(Json(json!({ "request": request_json(&row, vote_count) })))
-}
-
-/// POST /api/requests/{id}/fetch —— 触发获取（**仅 admin**）。
-///
-/// 请求不存在 → 404；存在 → **503 + 中文说明**（provider 插件类型尚未实现）。
-/// 【provider 接通后这里应改为触发实际流程】，见模块头注释；在那之前绝不假装成功。
-pub async fn fetch(
-    _admin: AdminUser,
-    State(state): State<AppState>,
-    Path(raw_id): Path<String>,
-) -> ApiResult<Json<Value>> {
-    let id = parse_id(&raw_id)?;
-    // 先确认请求存在（否则「获取一个不存在的请求」回 503 会误导排查方向）。
-    run_db(Arc::clone(&state.db), move |conn| {
-        if requests::get(conn, id)?.is_none() {
-            return Err(request_not_found());
-        }
-        Ok(())
-    })
-    .await?;
-
-    // 依赖缺失如实报 503，不返回 200/202 假装任务已排队。
-    Err(ApiError::service_unavailable(FETCH_UNAVAILABLE_MESSAGE))
 }
 
 /// POST /api/requests/{id}/link —— 关联到已有歌曲（**仅 admin**）。
