@@ -86,7 +86,7 @@ export function PluginList({
   }
 
   if (plugins.length === 0) {
-    return <p className="py-3 text-note text-ink-4">{empty ?? '还没有插件。'}</p>;
+    return <p className="py-3 text-sm text-foreground/40">{empty ?? '还没有插件。'}</p>;
   }
 
   async function toggle(file: string, enabled: boolean) {
@@ -130,7 +130,7 @@ export function PluginList({
   }
 
   return (
-    <div className="divide-y divide-line-weak">
+    <div className="divide-y divide-border/60">
       {ordered.map((p, i) => (
         <div
           key={p.file}
@@ -172,7 +172,7 @@ export function PluginList({
           }}
         >
           <span
-            className="w-3.5 shrink-0 text-cap text-ink-3 tabular-nums select-none"
+            className="w-3.5 shrink-0 text-xs text-muted-foreground tabular-nums select-none"
             title={onReorder ? '按住拖动可以换顺序' : undefined}
           >
             {i + 1}
@@ -180,14 +180,14 @@ export function PluginList({
           <div className="flex min-w-0 flex-1 items-baseline gap-2.5">
             <span
               className={[
-                'truncate font-mono text-note',
-                p.enabled ? 'text-ink' : 'text-ink-4',
+                'truncate font-mono text-sm',
+                p.enabled ? 'text-foreground' : 'text-foreground/40',
               ].join(' ')}
               title={p.path}
             >
               {p.file}
             </span>
-            <span className="shrink-0 truncate text-cap text-ink-4">{capabilitiesOf(p)}</span>
+            <span className="shrink-0 truncate text-xs text-foreground/40">{capabilitiesOf(p)}</span>
           </div>
           {(onProbe || onDelete) && (
             <div className="flex shrink-0 items-center gap-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
@@ -195,7 +195,7 @@ export function PluginList({
                 <button
                   type="button"
                   onClick={() => onProbe(p.file)}
-                  className="text-cap text-ink-3 transition-colors hover:text-ink"
+                  className="text-xs text-muted-foreground transition-colors hover:text-foreground"
                 >
                   测试
                 </button>
@@ -204,7 +204,7 @@ export function PluginList({
                 <button
                   type="button"
                   onClick={() => onDelete(p.file)}
-                  className="text-cap text-ink-4 transition-colors hover:text-danger"
+                  className="text-xs text-foreground/40 transition-colors hover:text-destructive"
                 >
                   删除
                 </button>

@@ -13,7 +13,7 @@
  * 所以：默认一屏只列批次（时间 / 总数 / 命中 / 未命中 / 跳过 / 用时），
  * 展开才去拉逐曲明细，并且**先只列没刮到的**（命中且改动正常的不占地方）。
  *
- * 2026-11-05 晚：外面那层 `bg-surface` 圆角盒去掉，改成和设置页其余部分一样的
+ * 2026-11-05 晚：外面那层 `bg-secondary` 圆角盒去掉，改成和设置页其余部分一样的
  * 「节标题 + 分隔线」—— 一页里只有它一个带底色的块，反而显得是别处来的。
  */
 import { useMemo, useState } from 'react';
@@ -21,6 +21,7 @@ import type { ScrapeBatch, ScrapeLogEntry } from '@music-robot/core';
 import { Panel } from '@/components/panel.tsx';
 import { api } from '@/lib/client.ts';
 import { useAsync } from '@/lib/use-async.tsx';
+import { ChevronDownIcon } from 'lucide-react';
 
 export function ScrapeBatches({
   refreshKey,
@@ -36,7 +37,7 @@ export function ScrapeBatches({
   const [openId, setOpenId] = useState<string | null>(null);
 
   if (error) {
-    return <p className="text-note text-ink-3">刮削批次读取失败：{error}</p>;
+    return <p className="text-sm text-muted-foreground">刮削批次读取失败：{error}</p>;
   }
   if (!data || data.items.length === 0) return null;
 
@@ -70,34 +71,25 @@ function BatchRow({
 }) {
   const missed = batch.failed + batch.error;
   return (
-    <li className="border-b border-line-weak last:border-b-0">
+    <li className="border-b border-border/60 last:border-b-0">
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        className="flex w-full items-center gap-2.5 py-2.5 text-left transition-colors hover:bg-surface-hover"
+        className="flex w-full items-center gap-2.5 py-2.5 text-left transition-colors hover:bg-accent"
       >
-        <svg
-          className={
-            'ico-xs shrink-0 text-ink-4 transition-transform ' + (open ? 'rotate-180' : '')
-          }
-          viewBox="0 0 16 16"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={1.8}
-          strokeLinecap="round"
-        >
-          <path d="M3.5 6 8 10.5 12.5 6" />
-        </svg>
-        <span className="shrink-0 text-note text-ink-2">{fmtTime(batch.started_at)}</span>
-        <span className="shrink-0 text-cap text-ink-4">{batch.total} 首</span>
-        <span className="shrink-0 text-cap text-ink-2">命中 {batch.done}</span>
-        {missed > 0 && <span className="shrink-0 text-cap text-accent">未命中 {missed}</span>}
+        <ChevronDownIcon className={
+            'size-3.5 shrink-0 text-foreground/40 transition-transform ' + (open ? 'rotate-180' : '')
+          } />
+        <span className="shrink-0 text-sm text-foreground/70">{fmtTime(batch.started_at)}</span>
+        <span className="shrink-0 text-xs text-foreground/40">{batch.total} 首</span>
+        <span className="shrink-0 text-xs text-foreground/70">命中 {batch.done}</span>
+        {missed > 0 && <span className="shrink-0 text-xs text-primary">未命中 {missed}</span>}
         {batch.skipped_busy > 0 && (
-          <span className="shrink-0 text-cap text-ink-4">跳过 {batch.skipped_busy}</span>
+          <span className="shrink-0 text-xs text-foreground/40">跳过 {batch.skipped_busy}</span>
         )}
         <span className="flex-1" />
-        <span className="shrink-0 text-cap text-ink-4">
+        <span className="shrink-0 text-xs text-foreground/40">
           {running ? '进行中' : fmtDuration(batch.elapsed_ms)}
         </span>
       </button>
@@ -170,23 +162,23 @@ function BatchDetail({ batch }: { batch: ScrapeBatch }) {
   }, [hits]);
 
   return (
-    <div className="border-t border-line-weak bg-black/15 px-1 py-2">
+    <div className="border-t border-border/60 bg-muted/40 px-1 py-2">
       <div className="space-y-1.5 px-3 pb-1">
         {batch.plugins.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 text-cap text-ink-4">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-foreground/40">
             <span>命中来自</span>
             {batch.plugins.map((p) => (
-              <span key={p.name} className="rounded-xs bg-white/[.06] px-1.5 py-[1px] text-ink-3">
+              <span key={p.name} className="rounded-xs bg-muted px-1.5 py-px text-muted-foreground">
                 {p.name} {p.hits}
               </span>
             ))}
           </div>
         )}
         {fieldStats.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 text-cap text-ink-4">
+          <div className="flex flex-wrap items-center gap-1.5 text-xs text-foreground/40">
             <span>改动字段</span>
             {fieldStats.map(([name, n]) => (
-              <span key={name} className="rounded-xs bg-white/[.06] px-1.5 py-[1px] text-ink-3">
+              <span key={name} className="rounded-xs bg-muted px-1.5 py-px text-muted-foreground">
                 {name} {n}
               </span>
             ))}
@@ -194,16 +186,16 @@ function BatchDetail({ batch }: { batch: ScrapeBatch }) {
         )}
       </div>
 
-      {loading && <p className="px-3 py-2 text-note text-ink-4">读取明细…</p>}
-      {error && <p className="px-3 py-2 text-note text-accent">读取失败：{error}</p>}
+      {loading && <p className="px-3 py-2 text-sm text-foreground/40">读取明细…</p>}
+      {error && <p className="px-3 py-2 text-sm text-primary">读取失败：{error}</p>}
 
       {!loading && !error && missed.length === 0 && (
-        <p className="px-3 py-2 text-note text-ink-4">这一批没有未命中的曲目。</p>
+        <p className="px-3 py-2 text-sm text-foreground/40">这一批没有未命中的曲目。</p>
       )}
 
       {missed.length > 0 && (
         <>
-          <p className="px-3 pt-2 pb-1 text-cap text-ink-4">没刮到的 {missed.length} 首</p>
+          <p className="px-3 pt-2 pb-1 text-xs text-foreground/40">没刮到的 {missed.length} 首</p>
           <ul className="grid gap-x-8 min-[1200px]:grid-cols-2">
             {missed.map((l) => (
               <SongRow key={l.batch_id + l.song_id} entry={l} />
@@ -214,7 +206,7 @@ function BatchDetail({ batch }: { batch: ScrapeBatch }) {
 
       {skipped.length > 0 && (
         <>
-          <p className="px-3 pt-2 pb-1 text-cap text-ink-4">
+          <p className="px-3 pt-2 pb-1 text-xs text-foreground/40">
             跳过的 {skipped.length} 首（别的批次正在处理同一首，这批没抢到）
           </p>
           <ul className="grid gap-x-8 min-[1200px]:grid-cols-2">
@@ -230,7 +222,7 @@ function BatchDetail({ batch }: { batch: ScrapeBatch }) {
           <button
             type="button"
             onClick={() => setShowHits((v) => !v)}
-            className="mt-1 px-3 text-note text-ink-3 underline-offset-2 transition-colors hover:text-ink hover:underline"
+            className="mt-1 px-3 text-sm text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
           >
             {showHits ? `收起命中的 ${hits.length} 首` : `显示命中的 ${hits.length} 首`}
           </button>
@@ -256,7 +248,7 @@ function SongRow({ entry: l }: { entry: ScrapeLogEntry }) {
   const hit = l.outcome === 'done';
   const skipped = l.outcome === 'skipped_busy';
   const mark = hit ? '✓' : skipped ? '·' : '✕';
-  const tone = hit || skipped ? 'text-ink-4' : 'text-accent';
+  const tone = hit || skipped ? 'text-foreground/40' : 'text-primary';
 
   const fields = changedFields(l.detail.changes);
   const err = typeof l.detail.error === 'string' ? l.detail.error : '';
@@ -281,17 +273,17 @@ function SongRow({ entry: l }: { entry: ScrapeLogEntry }) {
     // 撑开。以前标签折在第二行左对齐，卡片右半边整片空着（用户：「这空间太浪费了吧」）。
     <li className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 px-3 py-1.5">
       <span className={'shrink-0 ' + tone}>{mark}</span>
-      <span className="min-w-0 max-w-[44%] truncate text-note text-ink-2">
+      <span className="min-w-0 max-w-[44%] truncate text-sm text-foreground/70">
         {l.title ?? '#' + l.song_id}
       </span>
-      {l.artists && <span className="shrink-0 text-cap text-ink-4">{l.artists}</span>}
+      {l.artists && <span className="shrink-0 text-xs text-foreground/40">{l.artists}</span>}
       {hit && l.plugin && (
-        <span className="shrink-0 rounded-full bg-accent-soft px-2 py-[1px] text-cap text-accent">
+        <span className="shrink-0 rounded-full bg-secondary px-2 py-px text-xs text-primary">
           {l.plugin}
           {l.confidence != null ? ' ' + l.confidence.toFixed(2) : ''}
         </span>
       )}
-      {skipped && <span className="shrink-0 text-cap text-ink-4">别的批次在刮</span>}
+      {skipped && <span className="shrink-0 text-xs text-foreground/40">别的批次在刮</span>}
 
       {hit
         ? fields.length > 0 && (
@@ -300,7 +292,7 @@ function SongRow({ entry: l }: { entry: ScrapeLogEntry }) {
                 <span
                   key={f.name}
                   title={f.full}
-                  className="rounded-xs bg-white/[.06] px-1.5 py-[1px] text-cap text-ink-3"
+                  className="rounded-xs bg-muted px-1.5 py-px text-xs text-muted-foreground"
                 >
                   {f.name}
                 </span>
@@ -310,7 +302,7 @@ function SongRow({ entry: l }: { entry: ScrapeLogEntry }) {
         : (attempts.length > 0 || err !== '') && (
             <span className="flex flex-wrap items-center gap-1.5">
               {attempts.length === 0 && err !== '' && (
-                <span title={err} className="rounded-xs bg-accent-soft px-1.5 py-[1px] text-cap text-accent">
+                <span title={err} className="rounded-xs bg-secondary px-1.5 py-px text-xs text-primary">
                   {err.length > 40 ? err.slice(0, 40) + '…' : err}
                 </span>
               )}
@@ -321,11 +313,11 @@ function SongRow({ entry: l }: { entry: ScrapeLogEntry }) {
                     key={a}
                     title={a}
                     className={[
-                      'rounded-xs px-1.5 py-[1px] text-cap',
-                      chip.bad ? 'bg-accent-soft text-accent' : 'bg-white/[.06] text-ink-3',
+                      'rounded-xs px-1.5 py-px text-xs',
+                      chip.bad ? 'bg-secondary text-primary' : 'bg-muted text-muted-foreground',
                     ].join(' ')}
                   >
-                    <span className="text-ink-4">{chip.name}</span> {chip.label}
+                    <span className="text-foreground/40">{chip.name}</span> {chip.label}
                   </span>
                 );
               })}

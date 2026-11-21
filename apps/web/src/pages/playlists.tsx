@@ -9,6 +9,8 @@ import { api } from '@/lib/client.ts';
 import { messageOf } from '@/lib/session.tsx';
 import { useToast } from '@/components/toast.tsx';
 import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
+import { Input } from '@/components/ui/input.tsx';
+import { Button } from '@/components/button.tsx';
 
 /**
  * 歌单索引。
@@ -21,7 +23,7 @@ import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
  */
 export default function PlaylistsPage() {
   const load = useCallback(() => api.playlists.list(), []);
-  const { data, error, loading, reload } = useAsync<{ items: Playlist[]; total: number }>(load);
+  const { data, error, initialLoading, reload } = useAsync<{ items: Playlist[]; total: number }>(load);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -48,52 +50,48 @@ export default function PlaylistsPage() {
     <Page>
       <PageHeader
         title="歌单"
-        subtitle={error ? '读取失败' : loading ? '读取中…' : `${data?.total ?? 0} 个`}
+        subtitle={error ? '读取失败' : initialLoading ? '读取中…' : `${data?.total ?? 0} 个`}
       />
 
       <form onSubmit={create} className="mb-5 flex gap-2">
-        <input
+        <Input
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="新建歌单，输入名字"
-          className="h-9 max-w-[280px] flex-1 rounded-full border-0 bg-surface px-4 text-nav text-ink outline-0 placeholder:text-ink-4"
+          className="h-9 max-w-[280px] flex-1 rounded-full px-4"
         />
-        <button
-          type="submit"
-          disabled={busy || !name.trim()}
-          className="h-9 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95 disabled:opacity-40"
-        >
+        <Button type="submit" disabled={busy || !name.trim()} variant="primary">
           新建
-        </button>
+        </Button>
       </form>
-      {err && <p className="mb-4 text-nav text-accent">{err}</p>}
+      {err && <p className="mb-4 text-sm text-primary">{err}</p>}
 
       {error ? (
         <ErrorNote message={error} />
-      ) : loading ? (
+      ) : initialLoading ? (
         <GridSkeleton count={6} />
       ) : (
         <div className="grid gap-x-4 gap-y-6 [grid-template-columns:repeat(auto-fill,minmax(144px,1fr))]">
           {/* 收藏：内置歌单，固定第一张 */}
           <Link to="/favorites" className="group min-w-0 rounded-lg">
-            <div className="grid aspect-square w-full place-items-center rounded-lg bg-gradient-to-br from-[#3a3b44] to-[#1b1c20] text-4xl text-white/80">
+            <div className="grid aspect-square w-full place-items-center rounded-lg bg-muted text-4xl text-muted-foreground">
               ♥
             </div>
-            <div className="mt-2.5 overflow-hidden text-nav font-medium text-ellipsis whitespace-nowrap group-hover:text-ink">
+            <div className="mt-2.5 overflow-hidden text-sm font-medium text-ellipsis whitespace-nowrap group-hover:text-foreground">
               收藏
             </div>
-            <div className="text-xs leading-5 text-ink-3">我喜欢的歌</div>
+            <div className="text-xs leading-5 text-muted-foreground">我喜欢的歌</div>
           </Link>
 
           {(data?.items ?? []).map((p) => (
             <Link key={p.id} to={`/playlists/${p.id}`} className="group min-w-0 rounded-lg">
-              <div className="grid aspect-square w-full place-items-center rounded-lg bg-gradient-to-br from-white/[.07] to-white/[.02] text-3xl text-ink-4">
+              <div className="grid aspect-square w-full place-items-center rounded-lg bg-gradient-to-br from-foreground/[.07] to-foreground/[.02] text-3xl text-foreground/40">
                 ≡
               </div>
-              <div className="mt-2.5 overflow-hidden text-nav font-medium text-ellipsis whitespace-nowrap group-hover:text-ink">
+              <div className="mt-2.5 overflow-hidden text-sm font-medium text-ellipsis whitespace-nowrap group-hover:text-foreground">
                 {p.name}
               </div>
-              <div className="overflow-hidden text-xs leading-5 text-ellipsis whitespace-nowrap text-ink-3">
+              <div className="overflow-hidden text-xs leading-5 text-ellipsis whitespace-nowrap text-muted-foreground">
                 {/* 「公开 / 私有」是歌单自身的属性，「别人的」是相对我的关系，
                     两者一起决定我能不能改 —— 所以都要显示。 */}
                 {p.is_public ? '公开' : '私有'}

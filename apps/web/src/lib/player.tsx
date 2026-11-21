@@ -129,6 +129,124 @@ function resumePointOf(saved: SavedPlayer | null): { id: number; ms: number } | 
  */
 const LISTEN_JUMP_MS = 1500;
 
+/**
+ * 系统媒体面板（macOS 控制中心 / 锁屏、Windows 媒体浮层、Chrome 的媒体键弹层）。
+ *
+ * 不接这个 API 的话，面板上显示的是**网页标题**（「music-robot」）加 Chrome 的图标、
+ * 时长那一行还是「–」—— 用户 2026-11-21 截图问「播放的时候相关信息能显示在这吗」。
+ *
+ * 接进来做三件事：
+ *   1. 元信息：标题 / 歌手 / 专辑 / 封面（封面走 `/api/songs/{id}/cover`，带登录 cookie）；
+ *   2. 播放状态：playing / paused，面板上的进度条和按钮跟着变；
+ *   3. 面板上那几颗键的回调 —— 不设的话「上一首 / 下一首」是空的。
+ *
+ * 回调放 ref 里：`onPrev` 这类是每帧新建的箭头函数，直接进依赖会让 handler 被反复重装
+ * （`positionMs` 每秒变四次）。
+ */
+function useMediaSession({
+  song,
+  playing,
+  positionMs,
+  durationMs,
+  onToggle,
+  onPrev,
+  onNext,
+  onSeek,
+}: {
+  song: Song | null;
+  playing: boolean;
+  positionMs: number;
+  durationMs: number;
+  onToggle: () => void;
+  onPrev: () => void;
+  onNext: () => void;
+  onSeek: (ms: number) => void;
+}) {
+  const supported = typeof navigator !== 'undefined' && 'mediaSession' in navigator;
+  const cb = useRef({ onToggle, onPrev, onNext, onSeek });
+  cb.current = { onToggle, onPrev, onNext, onSeek };
+
+  // 元信息：换歌才更新，封面 URL 里带歌曲 id
+  useEffect(() => {
+    if (!supported) return;
+    if (!song) {
+      navigator.mediaSession.metadata = null;
+      return;
+    }
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: song.title ?? '未知曲目',
+      artist: song.artists ?? '',
+      album: song.album ?? '',
+      // 不写 `type`：封面有 png 也有 jpeg（实测这张是 1.7MB 的 png），
+      // 写死 image/jpeg 只是给系统一个错的 MIME 提示。
+      artwork: [
+        {
+          src: new URL(api.library.coverUrl(song.id), window.location.origin).href,
+          sizes: '512x512',
+        },
+      ],
+    });
+  }, [supported, song]);
+
+  useEffect(() => {
+    if (!supported) return;
+    navigator.mediaSession.playbackState = playing ? 'playing' : 'paused';
+  }, [supported, playing]);
+
+  // 进度条：位置或时长变了就报一次。duration 为 0 时不能调，会被拒。
+  useEffect(() => {
+    if (!supported || durationMs <= 0) return;
+    try {
+      navigator.mediaSession.setPositionState({
+        duration: durationMs / 1000,
+        position: Math.min(positionMs, durationMs) / 1000,
+        playbackRate: 1,
+      });
+    } catch {
+      // 只影响面板上的进度条，不影响播放
+    }
+  }, [supported, positionMs, durationMs]);
+
+  useEffect(() => {
+    if (!supported) return;
+    const ms = navigator.mediaSession;
+    /** 浏览器可能不认某个 action（抛异常），逐个兜住。 */
+    const on = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {
+        // 这个 action 不受支持：跳过
+      }
+    };
+    on('play', () => {
+      if (!playing) cb.current.onToggle();
+    });
+    on('pause', () => {
+      if (playing) cb.current.onToggle();
+    });
+    on('stop', () => {
+      if (playing) cb.current.onToggle();
+    });
+    on('previoustrack', () => cb.current.onPrev());
+    on('nexttrack', () => cb.current.onNext());
+    on('seekto', (d) => {
+      if (typeof d.seekTime === 'number') cb.current.onSeek(d.seekTime * 1000);
+    });
+    return () => {
+      for (const a of [
+        'play',
+        'pause',
+        'stop',
+        'previoustrack',
+        'nexttrack',
+        'seekto',
+      ] as MediaSessionAction[]) {
+        on(a, null);
+      }
+    };
+  }, [supported, playing]);
+}
+
 export function PlayerProvider({ children }: { children: ReactNode }) {
   const audioRef = useRef<AudioAdapter | null>(null);
   // resolveSrc 里那个 blob 绕法的来龙去脉见 lib/client.ts 的注释
@@ -235,6 +353,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, [audio, volume]);
 
   const currentTrackId = currentId(queue);
+
 
   // 队列里的曲目，按**播放顺序**排（随机会打乱 order）
   const queueSongs = queue.order
@@ -427,6 +546,19 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     },
     [audio],
   );
+
+  // 系统媒体面板（macOS 控制中心）—— 见 useMediaSession 的注释。
+  // 放在这里是因为要等 toggle / seek 都定义完。
+  useMediaSession({
+    song: currentTrackId == null ? null : (songs.get(currentTrackId) ?? null),
+    playing,
+    positionMs,
+    durationMs,
+    onToggle: toggle,
+    onPrev: () => setQueue((q) => prev(q)),
+    onNext: () => setQueue((q) => next(q)),
+    onSeek: seek,
+  });
 
   const value = useMemo<PlayerValue>(
     () => ({

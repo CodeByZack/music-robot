@@ -47,7 +47,7 @@ export function ReportsSection() {
     <>
       {err && <PanelAlert>{err}</PanelAlert>}
       <Panel>
-        {list.loading ? (
+        {list.initialLoading ? (
           <PanelState>读取中…</PanelState>
         ) : items.length === 0 ? (
           <PanelState>没有待处理的标记</PanelState>
@@ -62,17 +62,17 @@ export function ReportsSection() {
             {items.map((row: ReportRow) => (
               <TableRow key={row.report.id}>
                 <div className="min-w-0 flex-1">
-                  <span className="block truncate text-lead text-ink">
+                  <span className="block truncate text-base text-foreground">
                     {row.song?.title ?? '（歌曲已删除）'}
                   </span>
-                  <span className="block truncate text-cap text-ink-4">
+                  <span className="block truncate text-xs text-foreground/40">
                     {row.song?.artists ?? ''}
                   </span>
                 </div>
-                <span className="min-w-0 flex-1 truncate text-note text-ink-2 max-[900px]:hidden">
+                <span className="min-w-0 flex-1 truncate text-sm text-foreground/70 max-[900px]:hidden">
                   {row.report.note ?? '（没写说明）'}
                 </span>
-                <span className="w-[170px] shrink-0 truncate text-cap text-ink-4 max-[1100px]:hidden">
+                <span className="w-[170px] shrink-0 truncate text-xs text-foreground/40 max-[1100px]:hidden">
                   {row.user?.username ?? '未知用户'} ·{' '}
                   {new Date(row.report.created_at).toLocaleString('zh-CN')}
                 </span>

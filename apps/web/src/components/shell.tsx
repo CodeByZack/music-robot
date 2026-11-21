@@ -1,4 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router';
 import type { Playlist, Song } from '@music-robot/core';
 import { MenuButton } from '@/components/menu.tsx';
@@ -10,6 +13,30 @@ import { api } from '@/lib/client.ts';
 import { usePlayer } from '@/lib/player.tsx';
 import { messageOf, useSession } from '@/lib/session.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
+import { Input } from '@/components/ui/input.tsx';
+import { Button } from '@/components/button.tsx';
+import { Field, FieldError, FieldLabel } from '@/components/ui/field.tsx';
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarProvider,
+  useSidebar,
+} from '@/components/ui/sidebar.tsx';
+import {
+  Disc3Icon,
+  HeartIcon,
+  HouseIcon,
+  LayersIcon,
+  ListMusicIcon,
+  MenuIcon,
+  MusicIcon,
+  PlusIcon,
+  SearchIcon,
+  SettingsIcon,
+  UserRoundIcon,
+  type LucideIcon,
+} from 'lucide-react';
 
 /**
  * 应用外壳：可收起侧边栏 + 常驻顶栏 + 内容区。
@@ -32,13 +59,12 @@ import { useAsync } from '@/lib/use-async.tsx';
  *
  * ⚠️ **「音乐库」这四个字别改**：E2E（flow-01）按 `link[name=音乐库]` 定位它。
  */
-const NAV: { to: string; label: string; d: string }[] = [
-  { to: '/', label: '首页', d: 'M2.5 7 8 2.5 13.5 7v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z' },
-  // 音乐库 = 层叠图标。**以前是两根竖条**（`M3 3.5h3.2v9H3zM9.8 3.5H13v9H9.8z`）——
-  // 跟暂停键长得一模一样，用户 2026-10-02 反馈认错。
-  { to: '/library', label: '音乐库', d: 'M8 2.4 14.2 5.8 8 9.2 1.8 5.8z M2.6 9.6 8 12.5l5.4-2.9' },
-  { to: '/albums', label: '专辑', d: 'M8 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM8 6.4a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z' },
-  { to: '/artists', label: '歌手', d: 'M8 2.8a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2zM3.2 13.4a4.9 4.9 0 0 1 9.6 0' },
+const NAV: { to: string; label: string; Icon: LucideIcon }[] = [
+  { to: '/', label: '首页', Icon: HouseIcon },
+  // 音乐库 = 层叠图标。**以前是两根竖条** —— 跟暂停键长得一模一样，用户 2026-10-02 反馈认错。
+  { to: '/library', label: '音乐库', Icon: LayersIcon },
+  { to: '/albums', label: '专辑', Icon: Disc3Icon },
+  { to: '/artists', label: '歌手', Icon: UserRoundIcon },
 ];
 
 /**
@@ -66,36 +92,15 @@ function useNeedRail(): boolean {
   return need;
 }
 
-/** 导航图标。尺寸走 `.ico-*`（值来自 `--icon-*`），不写死像素。 */
-function Icon({
-  d,
-  size = 'sm',
-  className = '',
-}: {
-  d: string;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
-  className?: string;
-}) {
-  return (
-    <svg
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.5}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={`ico-${size} shrink-0 ${className}`}
-    >
-      <path d={d} />
-    </svg>
-  );
-}
-
 /**
  * 侧边栏本体。桌面常驻（`rail` 控制图标导轨），窄屏放在抽屉里 ——
  * **同一份，不抄两遍**（抽屉里永远传 `rail={false}`，图标导轨在窄屏没意义）。
  */
-function SideNav({ rail, onNavigate }: { rail: boolean; onNavigate?: () => void }) {
+function SideNav() {
+  // 展开 / 图标导轨由 shadcn Sidebar 的 state 决定；窄屏是 Sheet，永远展开。
+  const { state, isMobile, setOpenMobile } = useSidebar();
+  const rail = !isMobile && state === 'collapsed';
+  const onNavigate = () => setOpenMobile(false);
   return (
     <>
       <Link
@@ -107,10 +112,8 @@ function SideNav({ rail, onNavigate }: { rail: boolean; onNavigate?: () => void 
           rail ? 'justify-center' : 'gap-2 px-2',
         ].join(' ')}
       >
-        <span className="flex size-[28px] shrink-0 items-center justify-center rounded-lg bg-accent-strong text-canvas">
-          <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor">
-            <path d="M6 12.5a2 2 0 1 1-1.5-1.94V4.2l7-1.6v7.4a2 2 0 1 1-1.5-1.94V5.1L6 6.1z" />
-          </svg>
+        <span className="flex size-[28px] shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <MusicIcon className="size-4 fill-current" />
         </span>
         {/* 品牌字 2026-11-06：15 → 18 → 22（用户两次说「再调大一点」）。
             21 字符宽的字放在 196 的栏宽里刚好不折行。 */}
@@ -127,13 +130,15 @@ function SideNav({ rail, onNavigate }: { rail: boolean; onNavigate?: () => void 
             onClick={onNavigate}
             className={({ isActive }) =>
               [
-                'flex items-center rounded-md border-l-2 py-2.5 text-sm transition-colors',
-                rail ? 'justify-center border-transparent' : 'gap-3 px-3',
-                isActive ? 'border-accent bg-[rgba(255,255,255,.055)] text-ink' : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
+                'flex items-center rounded-md py-2.5 text-sm transition-colors',
+                rail ? 'justify-center' : 'gap-3 px-3',
+                isActive
+                  ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                  : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground',
               ].join(' ')
             }
           >
-            <Icon d={item.d} size="md" />
+            <item.Icon className="size-4.5 shrink-0" aria-hidden />
             {!rail && <span>{item.label}</span>}
           </NavLink>
         ))}
@@ -145,12 +150,14 @@ function SideNav({ rail, onNavigate }: { rail: boolean; onNavigate?: () => void 
             onClick={onNavigate}
             className={({ isActive }) =>
               [
-                'flex items-center justify-center rounded-md border-l-2 py-2.5 text-sm transition-colors',
-                isActive ? 'border-accent bg-[rgba(255,255,255,.055)] text-ink' : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
+                'flex items-center justify-center rounded-md py-2.5 text-sm transition-colors',
+                isActive
+                  ? 'bg-sidebar-accent text-sidebar-accent-foreground'
+                  : 'text-muted-foreground hover:bg-sidebar-accent/60 hover:text-foreground',
               ].join(' ')
             }
           >
-            <Icon d="M2 4h12M2 8h12M2 12h7" size="md" />
+            <ListMusicIcon className="size-4.5 shrink-0" aria-hidden />
           </NavLink>
         )}
       </nav>
@@ -170,6 +177,11 @@ function SideNav({ rail, onNavigate }: { rail: boolean; onNavigate?: () => void 
  * ⚠️ 只在**展开态**渲染：图标导轨宽 64px，塞不下名字，那里只留一颗「歌单」入口
  * （见 SideNav）。窄屏抽屉里照常显示。
  */
+const playlistSchema = z.object({
+  name: z.string().min(1, '给歌单起个名字').max(80, '最多 80 个字'),
+});
+type PlaylistValues = z.infer<typeof playlistSchema>;
+
 function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
   const location = useLocation();
   // 歌单列表接口自己是全量返回的（歌单是用户自己攒的，量级小），直接拿。
@@ -181,20 +193,23 @@ function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
   const total = list.data?.total ?? items.length;
   // 即使一个歌单都没有，也要保留「我的歌单 +」—— 否则新用户没地方新建。
   const [creating, setCreating] = useState(false);
-  const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [createErr, setCreateErr] = useState<string | null>(null);
   const toast = useToast();
+  const form = useForm<PlaylistValues>({
+    resolver: zodResolver(playlistSchema),
+    defaultValues: { name: '' },
+  });
+  const { errors } = form.formState;
 
-  async function createPlaylist(e: FormEvent) {
-    e.preventDefault();
-    const value = name.trim();
-    if (!value || busy) return;
+  /** 校验交给 zod，这里只管发请求；服务端错误仍然回到 createErr。 */
+  async function createPlaylist(values: PlaylistValues) {
+    if (busy) return;
     setBusy(true);
     setCreateErr(null);
     try {
-      await api.playlists.create(value);
-      setName('');
+      await api.playlists.create(values.name.trim());
+      form.reset();
       setCreating(false);
       toast('已新建歌单');
       list.reload();
@@ -210,28 +225,20 @@ function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
   return (
     <>
     {/* 2026-11-06：和上面的主导航之间**加一条分割线**（用户要求），并整体放大一号。 */}
-    <div className="mt-3 flex min-h-0 flex-1 flex-col border-t border-line-weak pt-3">
+    <div className="mt-3 flex min-h-0 flex-1 flex-col border-t border-border/60 pt-3">
       <div className="flex items-center gap-1">
         <Link
           to="/playlists"
           onClick={onNavigate}
           title={"我的歌单（" + total + "）"}
           aria-label={"我的歌单，共 " + total + " 个"}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-3 py-2 text-sm text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           <span className="min-w-0 flex-1 truncate">我的歌单</span>
         </Link>
-        <button
-          type="button"
-          title="新建歌单"
-          aria-label="新建歌单"
-          onClick={() => { setCreateErr(null); setCreating(true); }}
-          className="flex size-7 shrink-0 items-center justify-center rounded-full text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink"
-        >
-          <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" aria-hidden>
-            <path d="M8 3v10M3 8h10" />
-          </svg>
-        </button>
+        <Button variant="ghost" size="icon-sm" title="新建歌单" aria-label="新建歌单" onClick={() => { setCreateErr(null); setCreating(true); }}>
+          <PlusIcon className="size-4" />
+        </Button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {/* 收藏是内置歌单，钉在最上面 —— 它没有「全部」那种入口，只能从这里进 */}
@@ -241,12 +248,10 @@ function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
           title="收藏"
           className={[
             'flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors',
-            favActive ? 'bg-[rgba(255,255,255,.055)] text-ink' : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+            favActive ? 'bg-[rgba(255,255,255,.055)] text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
           ].join(' ')}
         >
-          <svg className="ico-md shrink-0" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M8 13.2S2.6 10 2.6 6.3A2.7 2.7 0 0 1 8 5a2.7 2.7 0 0 1 5.4 1.3C13.4 10 8 13.2 8 13.2z" />
-          </svg>
+          <HeartIcon className="size-4.5 shrink-0" />
           <span className="min-w-0 truncate">收藏</span>
         </Link>
         {items.map((pl) => {
@@ -259,11 +264,11 @@ function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
               title={pl.name}
               className={[
                 'flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors',
-                active ? 'bg-[rgba(255,255,255,.055)] text-ink' : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+                active ? 'bg-[rgba(255,255,255,.055)] text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
               ].join(' ')}
             >
               {/* 参考图里每行左边都有一枚列表图标，用同一枚 */}
-              <Icon d="M2 4h12M2 8h12M2 12h7" size="md" className="text-ink-4" />
+              <ListMusicIcon className="size-4.5 shrink-0 text-foreground/40" aria-hidden />
               <span className="min-w-0 truncate">{pl.name}</span>
             </Link>
           );
@@ -272,33 +277,28 @@ function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
     </div>
     {creating && (
       <Dialog title="新建歌单" onClose={() => { setCreating(false); setCreateErr(null); }}>
-        <form onSubmit={createPlaylist} className="px-4 pb-4">
-          <label className="block text-cap text-ink-3" htmlFor="new-playlist-name">歌单名字</label>
-          <input
-            id="new-playlist-name"
-            autoFocus
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            maxLength={80}
-            placeholder="给歌单起个名字"
-            className="mt-1.5 h-10 w-full rounded-md border border-line bg-black/20 px-3 text-nav text-ink outline-none transition-colors placeholder:text-ink-4 focus:border-white/20 focus:bg-black/30"
-          />
-          {createErr && <p className="mt-2 text-cap leading-4 text-accent">{createErr}</p>}
+        <form onSubmit={form.handleSubmit(createPlaylist)} className="px-4 pb-4">
+          <Field data-invalid={errors.name ? true : undefined}>
+            <FieldLabel htmlFor="new-playlist-name">歌单名字</FieldLabel>
+            <Input
+              id="new-playlist-name"
+              autoFocus
+              {...form.register('name')}
+              maxLength={80}
+              placeholder="给歌单起个名字"
+              aria-invalid={!!errors.name}
+              className="mt-1.5 h-10"
+            />
+            <FieldError errors={[errors.name]} />
+          </Field>
+          {createErr && <p className="mt-2 text-xs leading-4 text-primary">{createErr}</p>}
           <div className="mt-3 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => { setCreating(false); setCreateErr(null); }}
-              className="h-[34px] rounded-full border border-line px-4 text-note text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
-            >
+            <Button variant="secondary" onClick={() => { setCreating(false); setCreateErr(null); form.reset(); }}>
               取消
-            </button>
-            <button
-              type="submit"
-              disabled={busy || !name.trim()}
-              className="h-[34px] rounded-full bg-accent-strong px-4 text-note font-medium text-canvas transition-colors hover:brightness-95 disabled:opacity-40"
-            >
+            </Button>
+            <Button type="submit" disabled={busy} variant="primary">
               {busy ? '新建中…' : '新建'}
-            </button>
+            </Button>
           </div>
         </form>
       </Dialog>
@@ -327,21 +327,21 @@ function UserMenu({ rail = false }: { rail?: boolean }) {
       wrapperClass="w-full"
       triggerClass={
         rail
-          ? 'flex w-full justify-center rounded-md py-2 text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink'
+          ? 'flex w-full justify-center rounded-md py-2 text-foreground/40 transition-colors hover:bg-accent hover:text-foreground'
           : // 2026-11-06：不再是一张独立的卡片 —— 底部只留**一排**：左边头像+名字、右边设置。
             // 悬停**不给底色块**（用户：hover 的卡片样式也都去掉），只让文字亮一档。
             'group flex w-full min-w-0 items-center gap-2.5 px-2 py-1.5 text-left'
       }
       header={
         <div className="flex items-center gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-accent-strong text-lead font-medium text-canvas">
+          <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary text-base font-medium text-primary-foreground">
             {initial}
           </span>
           <span className="min-w-0">
-            <span className="block overflow-hidden text-nav text-ellipsis whitespace-nowrap text-ink">
+            <span className="block overflow-hidden text-sm text-ellipsis whitespace-nowrap text-foreground">
               {user?.username ?? '未登录'}
             </span>
-            <span className="block text-cap text-ink-4">
+            <span className="block text-xs text-foreground/40">
               {user?.role === 'admin' ? '管理员' : '普通用户'}
             </span>
           </span>
@@ -364,17 +364,17 @@ function UserMenu({ rail = false }: { rail?: boolean }) {
       ]}
     >
       {rail ? (
-        <span className="flex size-8 items-center justify-center rounded-full bg-surface text-nav font-medium text-ink-2">
+        <span className="flex size-8 items-center justify-center rounded-full bg-secondary text-sm font-medium text-foreground/70">
           {initial}
         </span>
       ) : (
         <>
           {/* 2026-11-06：头像 28 → 32、首字 11 → 13、名字 15 → 16（用户「放大一点」）。
               它和右边那颗 18px 的齿轮是一行，太小了整行像条说明文字。 */}
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-surface text-note font-medium text-ink-2">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-secondary text-sm font-medium text-foreground/70">
             {initial}
           </span>
-          <span className="min-w-0 flex-1 truncate text-lead text-ink-2 transition-colors group-hover:text-ink">
+          <span className="min-w-0 flex-1 truncate text-base text-foreground/70 transition-colors group-hover:text-foreground">
             {user?.username ?? '未登录'}
           </span>
         </>
@@ -476,11 +476,8 @@ function SearchBox() {
       }}
       className="relative w-full max-w-[460px]"
     >
-      <div className="flex h-9 w-full items-center gap-2 rounded-full bg-surface px-4 text-nav text-ink-4 transition-colors focus-within:bg-surface-hover">
-        <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
-          <circle cx="7" cy="7" r="4.6" />
-          <path d="m10.6 10.6 3 3" />
-        </svg>
+      <div className="flex h-9 w-full items-center gap-2 rounded-full bg-secondary px-4 text-sm text-foreground/40 transition-colors focus-within:bg-accent">
+        <SearchIcon className="size-4" />
         <input
           id="global-search"
           ref={inputRef}
@@ -493,14 +490,14 @@ function SearchBox() {
           onKeyDown={onKeyDown}
           placeholder="搜索歌曲 / 歌手 / 专辑"
           autoComplete="off"
-          className="min-w-0 flex-1 border-0 bg-transparent text-ink outline-0 placeholder:text-ink-4"
+          className="min-w-0 flex-1 border-0 bg-transparent text-foreground outline-0 placeholder:text-foreground/40"
         />
       </div>
 
       {open && q.trim().length >= 2 && (
-        <div className="absolute top-[42px] left-0 z-50 w-full overflow-hidden rounded-xl border border-line bg-float py-1 shadow-[0_16px_48px_#000a]">
+        <div className="absolute top-[42px] left-0 z-50 w-full overflow-hidden rounded-xl border border-border bg-popover py-1 shadow-lg">
           {hits.length === 0 ? (
-            <p className="px-4 py-3 text-cap text-ink-4">没有匹配的歌曲</p>
+            <p className="px-4 py-3 text-xs text-foreground/40">没有匹配的歌曲</p>
           ) : (
             <ul>
               {hits.map((s, i) => (
@@ -514,45 +511,36 @@ function SearchBox() {
                     }}
                     className={[
                       'flex w-full items-center gap-3 px-3 py-2 text-left transition-colors',
-                      i === active ? 'bg-surface-hover' : '',
+                      i === active ? 'bg-accent' : '',
                     ].join(' ')}
                   >
                     <Cover id={s.id} className="size-8 shrink-0" rounded="rounded" glyphClass="text-xs" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-nav text-ink">{s.title ?? '（无标题）'}</span>
-                      <span className="block truncate text-micro text-ink-4">{s.artists ?? '（未知歌手）'}</span>
+                      <span className="block truncate text-sm text-foreground">{s.title ?? '（无标题）'}</span>
+                      <span className="block truncate text-xs text-foreground/40">{s.artists ?? '（未知歌手）'}</span>
                     </span>
                   </button>
                 </li>
               ))}
             </ul>
           )}
-          <button
-            type="button"
-            onClick={go}
-            className="mt-0.5 w-full border-t border-line-weak px-4 py-2.5 text-left text-cap text-ink-3 transition-colors hover:text-ink"
-          >
+          <Button type="button" onClick={go} variant="secondary" className="mt-0.5 w-full text-left">
             搜索「{q.trim()}」的全部结果 →
-          </button>
+          </Button>
         </div>
       )}
     </form>
   );
 }
 
-/** 常驻顶栏。窄屏左边多一颗汉堡（侧边栏收进抽屉）。 */
-function TopBar({ onMenu }: { onMenu: () => void }) {
+/** 常驻顶栏。窄屏左边多一颗汉堡（点开 shadcn Sidebar 的移动 Sheet）。 */
+function TopBar() {
+  const { setOpenMobile } = useSidebar();
   return (
     <header className="flex h-[64px] shrink-0 items-center gap-3 px-5 max-[1024px]:px-4 max-[900px]:h-[60px] max-[900px]:gap-2 max-[900px]:px-3">
-      <button
-        type="button"
-        title="菜单"
-        aria-label="打开菜单"
-        onClick={onMenu}
-        className="flex size-9 shrink-0 items-center justify-center rounded-full text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink min-[901px]:hidden"
-      >
-        <Icon d="M2 4h12M2 8h12M2 12h12" size="md" />
-      </button>
+      <Button variant="ghost" size="icon" title="菜单" aria-label="打开菜单" onClick={() => setOpenMobile(true)} className="min-[901px]:hidden">
+        <MenuIcon className="size-4.5 shrink-0" aria-hidden />
+      </Button>
 
       <SearchBox />
       <span className="flex-1" />
@@ -624,11 +612,11 @@ function useGlobalKeys() {
  * 收起在导航末尾）。用户要求「全部收到侧边栏的底部」—— 现在它们是一条竖向的、
  * 与导航之间有细线隔开的工具区；窄屏抽屉里复用同一份（去掉收起，改成点击即关抽屉）。
  */
-function SideFooter({ rail, onNavigate }: {
-  rail: boolean;
-  /** 抽屉里用：点任何一项都顺手把抽屉关掉。 */
-  onNavigate?: () => void;
-}) {
+function SideFooter() {
+  /** 窄屏抽屉里点任何一项都顺手关掉（桌面是常驻的，这个调用没副作用）。 */
+  const { state, isMobile, setOpenMobile } = useSidebar();
+  const rail = !isMobile && state === 'collapsed';
+  const onNavigate = () => setOpenMobile(false);
   /**
    * 设置图标（齿轮）。
    *
@@ -637,20 +625,7 @@ function SideFooter({ rail, onNavigate }: {
    * 中心圆 3），描边 1.6 在 21px 下等效约 1.4px，和站内其它 16 格图标同粗细。
    */
   const gear = (
-    <svg
-      className="ico-sm shrink-0"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      // 24 格的图标缩到 16px，线宽按比例补（1.8 会细到 1.2px，2 才是 ~1.33px）
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
-      <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-      <circle cx="12" cy="12" r="3" />
-    </svg>
+    <SettingsIcon className="size-4 shrink-0" />
   );
 
   /**
@@ -658,13 +633,13 @@ function SideFooter({ rail, onNavigate }: {
    */
   if (rail) {
     return (
-      <div className="mt-2 flex flex-col items-center gap-1 border-t border-line-weak pt-2">
+      <div className="mt-2 flex flex-col items-center gap-1 border-t border-border/60 pt-2">
         <ScrapeIndicator rail />
         <Link
           to="/settings"
           onClick={onNavigate}
           title="设置"
-          className="flex size-9 items-center justify-center rounded-md text-ink-4 transition-colors hover:bg-surface-hover hover:text-ink"
+          className="flex size-9 items-center justify-center rounded-md text-foreground/40 transition-colors hover:bg-accent hover:text-foreground"
         >
           {gear}
         </Link>
@@ -674,7 +649,7 @@ function SideFooter({ rail, onNavigate }: {
   }
 
   return (
-    <div className="mt-2 border-t border-line-weak pt-2">
+    <div className="mt-2 border-t border-border/60 pt-2">
       <ScrapeIndicator rail={false} />
 
       {/*
@@ -696,7 +671,7 @@ function SideFooter({ rail, onNavigate }: {
           onClick={onNavigate}
           title="设置"
           aria-label="设置"
-          className="flex shrink-0 items-center justify-center px-2 py-1.5 text-ink-3 transition-colors hover:text-ink"
+          className="flex shrink-0 items-center justify-center px-2 py-1.5 text-muted-foreground transition-colors hover:text-foreground"
         >
           {gear}
         </Link>
@@ -706,64 +681,44 @@ function SideFooter({ rail, onNavigate }: {
 }
 
 export function Shell({ children }: { children: ReactNode }) {
-  // 窄屏抽屉。桌面侧边栏是常驻的，这个状态只在 <900px 有意义。
   useGlobalKeys();
-  const [drawer, setDrawer] = useState(false);
   /**
    * 侧栏收不收起**只由视口决定**（用户 2026-11-06 让去掉底部那颗手动收起钮）：
-   * < 1180 自动变成图标导轨，宽了就展开。手动那套状态连同 localStorage 偏好一起删了 ——
-   * 按钮都没了，留一个改不动的状态只会误导下一个接手的人。
+   * < 1180 自动变成图标导轨，宽了就展开。shadcn Sidebar 支持受控，
+   * 所以这里把 `open` 直接绑到视口判断上，`onOpenChange` 留空（⌘B 也就不会改状态）。
+   *
+   * 宽度仍然是「跟着屏宽走」：clamp(200px,15vw,300px) 覆盖到 `--sidebar-width`，
+   * 收起时用 `--sidebar-width-icon`（64px）。窄屏（< 900）由 Sidebar 自己换成 Sheet。
    */
   const rail = useNeedRail();
 
-  // 抽屉开着时按 Esc 关掉
-  useEffect(() => {
-    if (!drawer) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setDrawer(false);
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [drawer]);
-
   return (
-    <div className="flex h-full">
-      {/* 桌面侧边栏：<900px 整个不渲染（不是缩窄）。宽度在展开 / 图标导轨之间切 */}
-      <aside
-        className={[
-          'hidden shrink-0 flex-col border-r border-line-weak bg-[linear-gradient(180deg,rgba(255,255,255,.012),transparent_32%)] p-[14px_10px_10px] transition-[width] duration-200 min-[901px]:flex',
-          // 展开态**跟着屏宽走**（用户 2026-11-06：「宽度不要固定，随屏幕整体宽度变长」）：
-          // 15vw 在 1440 上就是 216（和原来一样），宽屏到 300 封顶，窄屏低到 200 兜底。
-          // 用 clamp 而不是百分比，是因为百分比的基数还包含内边距，窄屏会挤成一条缝。
-          rail ? 'w-[64px]' : 'w-[clamp(200px,15vw,300px)]',
-        ].join(' ')}
-      >
-        <SideNav rail={rail} />
-        <span className="flex-1" />
-
+    <SidebarProvider
+      open={!rail}
+      onOpenChange={() => {}}
+      className="h-full"
+      style={
+        {
+          '--sidebar-width': 'clamp(200px,15vw,300px)',
+          '--sidebar-width-icon': '64px',
+        } as React.CSSProperties
+      }
+    >
+      <Sidebar collapsible="icon" className="border-border/60">
+        <SidebarContent className="p-[14px_10px_10px]">
+          <SideNav />
+        </SidebarContent>
         {/* 底部工具区：**与导航之间用一条细线隔开** —— 细线以上是导航，以下是工具
             （刮削活动状态 + 设置 + 账号）。 */}
-        <SideFooter rail={rail} />
-      </aside>
-
-      {/* 窄屏抽屉：盖在内容上，点遮罩 / 点导航 / 按 Esc 都关 */}
-      {drawer && (
-        <div className="fixed inset-0 z-50 min-[901px]:hidden">
-          <div className="absolute inset-0 bg-scrim" onClick={() => setDrawer(false)} />
-          <aside className="absolute inset-y-0 left-0 flex w-[240px] flex-col border-r border-line bg-canvas p-[14px_10px_10px] shadow-[0_0_40px_#000a]">
-            <SideNav rail={false} onNavigate={() => setDrawer(false)} />
-            <span className="flex-1" />
-            <SideFooter rail={false} onNavigate={() => setDrawer(false)} />
-          </aside>
-        </div>
-      )}
+        <SidebarFooter className="p-[0_10px_10px]">
+          <SideFooter />
+        </SidebarFooter>
+      </Sidebar>
 
       <main className="relative flex min-w-0 flex-1 flex-col">
-        <TopBar onMenu={() => setDrawer(true)} />
+        <TopBar />
         {children}
       </main>
-    </div>
+    </SidebarProvider>
   );
 }
-
-export { Icon };

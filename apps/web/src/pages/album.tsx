@@ -65,11 +65,11 @@ export default function AlbumPage() {
         meta={
           <>
             {album.year && <span>{album.year}</span>}
-            {genre && <span className="text-ink-4">·</span>}
+            {genre && <span className="text-foreground/40">·</span>}
             {genre && <span>{genre}</span>}
-            <span className="text-ink-4">·</span>
+            <span className="text-foreground/40">·</span>
             <span>{songs.length} 首</span>
-            {totalDuration(songs) && <span className="text-ink-4">·</span>}
+            {totalDuration(songs) && <span className="text-foreground/40">·</span>}
             {totalDuration(songs) && <span className="tabular-nums">{totalDuration(songs)}</span>}
             {firstFormat && <FormatBadge format={firstFormat.format} bitrate={firstFormat.bitrate_bps} />}
           </>

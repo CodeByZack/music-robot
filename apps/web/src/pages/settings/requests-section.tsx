@@ -10,6 +10,7 @@ import { Panel, PanelButton, PanelRow as Row, PanelState, Tag } from '@/componen
 import { Toggle } from '@/components/toggle.tsx';
 import { Act } from '@/components/act.tsx';
 import { CandidateCard } from './requests/candidate-card.tsx';
+import { Input } from '@/components/ui/input.tsx';
 import { MetaEditor } from './requests/meta-editor.tsx';
 import { ProviderPlugins } from './requests/provider-plugins.tsx';
 import { RequestSongDialog } from '@/components/request-dialog.tsx';
@@ -17,6 +18,8 @@ import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf, useSession } from '@/lib/session.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
+import { Button } from '@/components/button.tsx';
+import { PlusIcon } from 'lucide-react';
 
 /**
  * 设置 → 点歌请求（**是设置页的一个分节，不是独立页面**）。
@@ -59,7 +62,7 @@ export function RequestsSection() {
       }),
     [filter, mineOnly, isAdmin],
   );
-  const { data, error, loading, reload } = useAsync(load, [filter, mineOnly]);
+  const { data, error, initialLoading, reload } = useAsync(load, [filter, mineOnly]);
 
   // 当前展开的就地操作（一次只开一条 —— 同时开两个输入框很难看）
   const [action, setAction] = useState<{
@@ -273,16 +276,7 @@ export function RequestsSection() {
         hint="点歌收件箱 —— 处理完的留在「已添加 / 已拒绝」里，不会消失。"
         actions={
           <PanelButton onClick={() => setComposing(true)} title="点一首">
-            <svg
-              className="ico-sm"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.8}
-              strokeLinecap="round"
-            >
-              <path d="M8 3v10M3 8h10" />
-            </svg>
+            <PlusIcon className="size-4" />
             点一首
           </PanelButton>
         }
@@ -304,7 +298,7 @@ export function RequestsSection() {
 
         {/* 状态筛选条：左筛选、右范围 */}
         {isAdmin && (
-        <div className="flex flex-wrap items-center gap-2 border-b border-line-weak py-3">
+        <div className="flex flex-wrap items-center gap-2 border-b border-border/60 py-3">
           {/* 状态筛选对普通用户无意义（后端只给他自己的、且拒绝全量筛选） */}
           {isAdmin && (
             <div className="flex flex-wrap gap-1">
@@ -314,10 +308,10 @@ export function RequestsSection() {
                   type="button"
                   onClick={() => setFilter(f.id)}
                   className={[
-                    'rounded-md px-3 py-1.5 text-cap transition-colors',
+                    'rounded-md px-3 py-1.5 text-xs transition-colors',
                     filter === f.id
-                      ? 'bg-surface text-ink'
-                      : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+                      ? 'bg-secondary text-foreground'
+                      : 'text-muted-foreground hover:bg-accent hover:text-foreground',
                   ].join(' ')}
                 >
                   {f.label}
@@ -334,10 +328,10 @@ export function RequestsSection() {
             aria-pressed={mineOnly}
             title={mineOnly ? '只显示你自己提交的请求' : '显示所有人提交的请求，按想要的人数排序'}
             className={[
-              'rounded-md border px-3 py-1.5 text-cap transition-colors',
+              'rounded-md border px-3 py-1.5 text-xs transition-colors',
               mineOnly
-                ? 'border-line bg-surface text-ink'
-                : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
+                ? 'border-border bg-secondary text-foreground'
+                : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
             ].join(' ')}
           >
             只看我的
@@ -345,17 +339,17 @@ export function RequestsSection() {
         </div>
         )}
 
-        {err && <p className="py-3 text-note text-accent">{err}</p>}
+        {err && <p className="py-3 text-sm text-primary">{err}</p>}
 
         {error ? (
           <PanelState tone="bad">{error}</PanelState>
-        ) : loading ? (
+        ) : initialLoading ? (
           <PanelState>读取中…</PanelState>
         ) : items.length === 0 ? (
           /* 空状态写得具体点：区分「这一档是空的」与「压根没人点过」，
              否则用户会以为筛选坏了。 */
           <div className="flex flex-col items-center gap-3 py-12">
-            <p className="text-note text-ink-3">
+            <p className="text-sm text-muted-foreground">
               {filter === 'all' && !mineOnly
                 ? isAdmin
                   ? '还没有人点歌。'
@@ -370,7 +364,7 @@ export function RequestsSection() {
               <button
                 type="button"
                 onClick={() => setFilter('all')}
-                className="rounded-md px-3 py-1.5 text-cap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+                className="rounded-md px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
               >
                 看看全部请求
               </button>
@@ -482,17 +476,19 @@ function RequestRow({
   const settled = req.status === 'done' || req.status === 'rejected';
 
   return (
-    <div className="group border-b border-line-weak px-3 py-3 last:border-b-0 hover:bg-surface-hover/40">
-      <div className="flex items-center gap-4">
+    <div className="group border-b border-border/60 px-3 py-3 last:border-b-0 hover:bg-accent/40">
+      {/* 窄屏把动作挪到标题下面一行：否则四个动作会把歌名挤成「开始…」，
+          列表里最先该被认出来的恰是歌名。 */}
+      <div className="flex flex-col gap-2 min-[560px]:flex-row min-[560px]:items-center min-[560px]:gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate text-lead text-ink">{req.title}</span>
+            <span className="truncate text-base text-foreground">{req.title}</span>
             {showStatus && <StatusChip status={req.status} />}
             {req.vote_count > 1 && (
-              <span className="shrink-0 text-cap text-ink-4">{req.vote_count} 人想要</span>
+              <span className="shrink-0 text-xs text-foreground/40">{req.vote_count} 人想要</span>
             )}
           </div>
-          <div className="mt-0.5 truncate text-cap text-ink-4">
+          <div className="mt-0.5 truncate text-xs text-foreground/40">
             {req.artist || '（没填歌手）'}
             {req.album ? ` · ${req.album}` : ''}
             {req.note ? ` · 备注：${req.note}` : ''}
@@ -503,36 +499,36 @@ function RequestRow({
           </div>
           {progress && (progress.stage === 'failed' || !progress.done) && (
             progress.stage === 'failed' ? (
-              <div className="mt-1 text-cap leading-5 text-danger-ink">
+              <div className="mt-1 text-xs leading-5 text-destructive">
                 获取失败：{progress.detail ?? '没有更多信息'}
                 {progress.elapsed_ms > 0
                   ? `（${Math.round(progress.elapsed_ms / 1000)}s）`
                   : ''}
               </div>
             ) : (
-              <div className="mt-1 flex items-center gap-1.5 text-cap text-accent">
+              <div className="mt-1 flex items-center gap-1.5 text-xs text-primary">
                 {/* 一个很小的呼吸点：让人知道它真的在动，而不是卡死了 */}
-                <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+                <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
                 {progress.label}
                 {progress.detail ? `（${progress.detail}）` : ''}
-                <span className="text-ink-4">{Math.round(progress.elapsed_ms / 1000)}s</span>
+                <span className="text-foreground/40">{Math.round(progress.elapsed_ms / 1000)}s</span>
               </div>
             )
           )}
         </div>
 
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           {req.status === 'done' && req.song_id != null && (
             <a
               href={'/songs/' + req.song_id + '/edit'}
-              className="rounded-md px-3 py-1.5 text-cap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+              className="rounded-md px-3 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               查看 #{req.song_id}
             </a>
           )}
           {isAdmin && !settled && action === null && (
             <>
-              <Act onClick={onFetch} disabled={busy || fetching} primary>
+              <Act onClick={onFetch} disabled={busy || fetching} secondary>
                 {fetching ? '搜索中…' : '搜索下载'}
               </Act>
               <Act onClick={() => onAction('edit')} disabled={busy}>
@@ -560,11 +556,11 @@ function RequestRow({
 
       {action === 'reject' && (
         <div className="flex flex-wrap items-center gap-2 pb-3">
-          <input
+          <Input
             value={reason}
             onChange={(e) => setReason(e.target.value)}
             placeholder="拒绝理由（必填，提交人看得到）"
-            className="h-8 min-w-[200px] flex-1 rounded-md border-0 bg-surface-hover px-3 text-note text-ink outline-0 placeholder:text-ink-4"
+            className="h-8 min-w-[200px] flex-1"
           />
           <Act onClick={() => onReject(reason.trim())} disabled={busy || !reason.trim()} danger>
             确认拒绝
@@ -585,7 +581,7 @@ function RequestRow({
 
       {action === 'link' && (
         <div className="mt-3 pb-1">
-          <p className="mb-2 text-cap text-ink-3">
+          <p className="mb-2 text-xs text-muted-foreground">
             搜一首已经在库里的歌 —— 关联后这条请求会直接标成「已添加」
           </p>
           <SongPicker busy={busy} onPick={onLink} onCancel={onCancel} />
@@ -637,17 +633,17 @@ function SongPicker({
 
   return (
     <>
-      <input
+      <Input
         autoFocus
         value={kw}
         onChange={(e) => onKw(e.target.value)}
         placeholder="搜歌名 / 歌手 / 专辑"
-        className="h-9 w-full max-w-[420px] rounded-lg border-0 bg-surface-hover px-3 text-note text-ink outline-0 placeholder:text-ink-4"
+        className="h-9 w-full max-w-[420px]"
       />
       {kw.trim() && (
-        <div className="mt-2 max-w-[420px] rounded-lg bg-black/25 p-1">
+        <div className="mt-2 max-w-[420px] rounded-lg bg-muted p-1">
           {hits.length === 0 ? (
-            <p className="px-3 py-2 text-cap text-ink-4">
+            <p className="px-3 py-2 text-xs text-foreground/40">
               {searching ? '搜索中…' : '没有匹配的歌曲'}
             </p>
           ) : (
@@ -657,12 +653,12 @@ function SongPicker({
                 type="button"
                 disabled={busy}
                 onClick={() => onPick(s.id)}
-                className="flex w-full items-baseline gap-3 rounded-md px-3 py-2 text-left transition-colors hover:bg-surface-hover disabled:opacity-40"
+                className="flex w-full items-baseline gap-3 rounded-md px-3 py-2 text-left transition-colors hover:bg-accent disabled:opacity-40"
               >
-                <span className="min-w-0 flex-1 truncate text-note text-ink-2">
+                <span className="min-w-0 flex-1 truncate text-sm text-foreground/70">
                   {s.title ?? '（无标题）'}
                 </span>
-                <span className="min-w-0 shrink-0 truncate text-cap text-ink-4">
+                <span className="min-w-0 shrink-0 truncate text-xs text-foreground/40">
                   {s.artists ?? ''}
                 </span>
               </button>
@@ -670,13 +666,9 @@ function SongPicker({
           )}
         </div>
       )}
-      <button
-        type="button"
-        onClick={onCancel}
-        className="mt-2 text-cap text-ink-4 transition-colors hover:text-ink-2"
-      >
+      <Button type="button" onClick={onCancel} variant="secondary" className="mt-2">
         取消
-      </button>
+      </Button>
     </>
   );
 }

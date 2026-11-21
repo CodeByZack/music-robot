@@ -18,6 +18,7 @@
 import { useEffect } from 'react';
 import type { TagDiff, TagPatchResult } from '@music-robot/core';
 import { Dialog } from '@/components/dialog.tsx';
+import { Checkbox } from '@/components/ui/checkbox.tsx';
 
 /** diff 的 key（后端 `diff_fields` 产出的英文名）→ 界面标签。 */
 export const FIELD_LABEL: Record<string, string> = {
@@ -86,13 +87,13 @@ function short(value: string): string {
 
 function DiffRow({ label, before, after }: { label: string; before: string; after: string }) {
   return (
-    <div className="flex items-baseline gap-3 border-b border-line-weak py-2 last:border-b-0">
-      <span className="w-[84px] shrink-0 text-cap text-ink-4">{label}</span>
-      <span className="min-w-0 flex-1 truncate text-note text-ink-4 line-through" title={before}>
+    <div className="flex items-baseline gap-3 border-b border-border/60 py-2 last:border-b-0">
+      <span className="w-[84px] shrink-0 text-xs text-foreground/40">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-sm text-foreground/40 line-through" title={before}>
         {short(before)}
       </span>
-      <span className="shrink-0 text-ink-4">→</span>
-      <span className="min-w-0 flex-1 truncate text-note text-accent" title={after}>
+      <span className="shrink-0 text-foreground/40">→</span>
+      <span className="min-w-0 flex-1 truncate text-sm text-primary" title={after}>
         {short(after)}
       </span>
     </div>
@@ -143,11 +144,11 @@ export function SyncDialog({
   }, []);
 
   const body = blocked ? (
-    <p className="rounded-lg bg-black/25 px-3 py-2.5 text-note leading-5 text-ink-3">{blocked}</p>
+    <p className="rounded-lg bg-muted/60 px-3 py-2.5 text-sm leading-5 text-muted-foreground">{blocked}</p>
   ) : !preview ? (
-    <p className="py-6 text-center text-note text-ink-4">{failure ?? '正在读取文件里的标签…'}</p>
+    <p className="py-6 text-center text-sm text-foreground/40">{failure ?? '正在读取文件里的标签…'}</p>
   ) : !preview.changed ? (
-    <p className="py-6 text-center text-note text-ink-4">文件和数据库已经一致，没有要写的字段。</p>
+    <p className="py-6 text-center text-sm text-foreground/40">文件和数据库已经一致，没有要写的字段。</p>
   ) : (
     <div>
       {preview.diffs.map((d: TagDiff) => (
@@ -170,27 +171,26 @@ export function SyncDialog({
   return (
     <Dialog title="同步到文件" onClose={onClose} width={640}>
       <div className="px-5 py-4">
-        <p className="text-cap leading-5 text-ink-4">
-          把数据库里的值写进文件标签。<b className="font-medium text-accent">不可撤销</b>
+        <p className="text-xs leading-5 text-foreground/40">
+          把数据库里的值写进文件标签。<b className="font-medium text-primary">不可撤销</b>
           —— 数据库里为空的字段会从文件里清掉（下面能看到每一处）。
         </p>
 
         <div className="mt-3 max-h-[46vh] overflow-auto">{body}</div>
 
         {fileOnly.length > 0 && (
-          <div className="mt-3 border-t border-line-weak pt-3">
-            <div className="mb-1 text-micro tracking-[.16em] text-ink-4 uppercase">仅存在于文件（数据库没有这些字段）</div>
-            <div className="flex flex-col gap-1 text-cap text-ink-4">
+          <div className="mt-3 border-t border-border/60 pt-3">
+            <div className="mb-1 text-xs tracking-[.16em] text-foreground/40 uppercase">仅存在于文件（数据库没有这些字段）</div>
+            <div className="flex flex-col gap-1 text-xs text-foreground/40">
               {fileOnly.map((f) => (
                 <label key={f.key} className="flex cursor-pointer items-baseline gap-2">
-                  <input
-                    type="checkbox"
+                  <Checkbox
                     checked={clears.includes(f.key)}
-                    onChange={() => onToggleClear(f.key)}
-                    className="shrink-0 accent-accent"
+                    onCheckedChange={() => onToggleClear(f.key)}
+                    className="shrink-0"
                   />
                   <span className="w-[64px] shrink-0">{f.label}</span>
-                  <span className="min-w-0 flex-1 truncate text-ink-3" title={f.value}>
+                  <span className="min-w-0 flex-1 truncate text-muted-foreground" title={f.value}>
                     {short(f.value)}
                   </span>
                 </label>
@@ -200,21 +200,19 @@ export function SyncDialog({
         )}
 
         {failure && !blocked && (
-          <p className="mt-3 rounded-md bg-accent-soft px-3 py-2 text-cap leading-4 text-accent">
+          <p className="mt-3 rounded-md bg-secondary px-3 py-2 text-xs leading-4 text-primary">
             {failure}
           </p>
         )}
         {notice && (
-          <p className="mt-3 rounded-md bg-black/25 px-3 py-2 text-cap leading-4 text-ink-2">{notice}</p>
+          <p className="mt-3 rounded-md bg-muted/60 px-3 py-2 text-xs leading-4 text-foreground/70">{notice}</p>
         )}
 
-        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-line-weak pt-3">
-          <label className="flex cursor-pointer items-center gap-2 text-cap text-ink-2">
-            <input
-              type="checkbox"
+        <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-border/60 pt-3">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground/70">
+            <Checkbox
               checked={backup}
-              onChange={(e) => onBackup(e.target.checked)}
-              className="accent-accent"
+              onCheckedChange={(v) => onBackup(Boolean(v))}
             />
             写入前备份 .bak
           </label>
@@ -222,7 +220,7 @@ export function SyncDialog({
           <button
             type="button"
             onClick={onClose}
-            className="h-9 rounded-full px-4 text-note text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+            className="h-9 rounded-full px-4 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
           >
             关闭
           </button>
@@ -231,7 +229,7 @@ export function SyncDialog({
             // 必须先有「对应当前差异的预览」才能写
             disabled={busy || !ready || !preview?.changed || blocked !== null}
             onClick={onWrite}
-            className="h-9 rounded-full bg-accent-strong px-4 text-note font-medium text-canvas transition-colors hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
+            className="h-9 rounded-full bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
           >
             {busy ? '写入中…' : preview?.applied ? '已写入' : `写入文件${count > 0 ? ` (${count})` : ''}`}
           </button>

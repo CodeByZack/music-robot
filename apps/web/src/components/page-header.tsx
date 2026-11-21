@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import type { ReactNode } from 'react';
+import { ChevronLeftIcon } from 'lucide-react';
 
 /**
  * 页头三件套：标题 / 副标题 / 右侧操作。
@@ -26,11 +27,9 @@ export function PageHeader({
       {back && (
         <Link
           to={back.to}
-          className="mb-2.5 inline-flex items-center gap-1 text-nav text-ink-3 transition-colors hover:text-ink"
+          className="mb-2.5 inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
         >
-          <svg className="ico-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
-            <path d="M10 3.5 5 8l5 4.5" />
-          </svg>
+          <ChevronLeftIcon className="size-3.5" />
           {back.label}
         </Link>
       )}
@@ -39,7 +38,7 @@ export function PageHeader({
           <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">
             {title}
           </h1>
-          {subtitle && <div className="mt-1 text-nav text-ink-3">{subtitle}</div>}
+          {subtitle && <div className="mt-1 text-sm text-muted-foreground">{subtitle}</div>}
         </div>
         <span className="flex-1" />
         {actions && <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div>}
@@ -52,7 +51,7 @@ export function PageHeader({
 export function SectionHeader({ title, action }: { title: ReactNode; action?: ReactNode }) {
   return (
     <div className="mb-3 flex items-baseline gap-3">
-      <h2 className="text-section leading-7 font-medium">{title}</h2>
+      <h2 className="text-lg leading-7 font-medium">{title}</h2>
       <span className="flex-1" />
       {action}
     </div>

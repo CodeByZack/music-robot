@@ -15,6 +15,7 @@ import { api } from '@/lib/client.ts';
 import { useDensity } from '@/lib/density.ts';
 import { ErrorNote } from '@/lib/use-async.tsx';
 import { LoadMore, usePagedList } from '@/lib/use-paged.tsx';
+import { Button } from '@/components/button.tsx';
 
 /**
  * 全局搜索页。入口是**顶栏那个搜索胶囊**（回车跳这里）。
@@ -31,7 +32,7 @@ export default function SearchPage() {
     (page) => (q ? api.search(q, { page_size: PAGE_SIZE, page }) : Promise.resolve(EMPTY)),
     [q],
   );
-  const { items, total, loading, loadingMore, error, hasMore, loadMore } = list;
+  const { items, total, initialLoading, loadingMore, error, hasMore, loadMore } = list;
 
   return (
     <Page>
@@ -40,7 +41,7 @@ export default function SearchPage() {
         subtitle={
           !q
             ? '在顶栏的搜索框里输入关键词'
-            : loading
+            : initialLoading
               ? '搜索中…'
               : error
                 ? '搜索失败'
@@ -50,7 +51,7 @@ export default function SearchPage() {
 
       {error ? (
         <ErrorNote message={error} />
-      ) : loading ? (
+      ) : initialLoading ? (
         <ListSkeleton rows={6} />
       ) : !q ? (
         <EmptyState
@@ -80,19 +81,15 @@ function NoMatch({ keyword }: { keyword: string }) {
 
   return (
     <div className="py-14 text-center">
-      <p className="text-nav text-ink-2">没有找到匹配的歌曲。</p>
-      <p className="mt-1.5 text-cap text-ink-4">库里没有的话，可以让管理员留意一下。</p>
+      <p className="text-sm text-foreground/70">没有找到匹配的歌曲。</p>
+      <p className="mt-1.5 text-xs text-foreground/40">库里没有的话，可以让管理员留意一下。</p>
       <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-        <button
-          type="button"
-          onClick={() => setComposing(true)}
-          className="h-9 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95"
-        >
+        <Button variant="primary" onClick={() => setComposing(true)}>
           请求这首歌
-        </button>
+        </Button>
         <Link
           to="/settings"
-          className="h-9 rounded-full px-4 text-nav leading-9 text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+          className="h-9 rounded-full px-4 text-sm leading-9 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
           查看我的点歌
         </Link>

@@ -17,7 +17,7 @@ import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
  */
 export default function FavoritesPage() {
   const load = useCallback(() => api.favorites.list(), []);
-  const { data, error, loading } = useAsync<{ items: Song[]; total: number }>(load);
+  const { data, error, initialLoading } = useAsync<{ items: Song[]; total: number }>(load);
   const [density] = useDensity();
   const songs = data?.items ?? [];
 
@@ -25,7 +25,7 @@ export default function FavoritesPage() {
     <Page>
       {error ? (
         <ErrorNote message={error} />
-      ) : loading ? (
+      ) : initialLoading ? (
         <DetailSkeleton />
       ) : (
         <>

@@ -14,6 +14,7 @@ import { api } from '@/lib/client.ts';
 import { useDensity } from '@/lib/density.ts';
 import { messageOf } from '@/lib/session.tsx';
 import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
+import { Input } from '@/components/ui/input.tsx';
 
 /**
  * 歌单详情：看曲目 + 属主能改（改名 / 描述 / 可见性 / 排序 / 移除曲目 / 删歌单）。
@@ -105,7 +106,7 @@ export default function PlaylistPage() {
       body: (
         <>
           歌单里的曲目会一起从这个歌单里移除，
-          <b className="font-medium text-ink">歌曲文件本身不受影响</b>。此操作不可撤销。
+          <b className="font-medium text-foreground">歌曲文件本身不受影响</b>。此操作不可撤销。
         </>
       ),
       confirmLabel: '删除',
@@ -142,11 +143,11 @@ export default function PlaylistPage() {
         meta={
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {!isOwner && (
-              <span className="rounded-full bg-surface px-2.5 py-1 text-micro text-ink-2">
+              <span className="rounded-full bg-secondary px-2.5 py-1 text-xs text-foreground/70">
                 别人的歌单 · 只读
               </span>
             )}
-            <span className="rounded-full bg-surface px-2.5 py-1 text-micro text-ink-3">
+            <span className="rounded-full bg-secondary px-2.5 py-1 text-xs text-muted-foreground">
               {playlist.is_public ? '公开' : '私有'}
             </span>
             {playlist.description && <span>{playlist.description}</span>}
@@ -164,7 +165,7 @@ export default function PlaylistPage() {
                 推不到最右（试过 ml-auto，没效果），所以靠分隔线分组。 */}
             {isOwner && (
               <>
-                <span className="mx-1 h-5 w-px shrink-0 bg-line" aria-hidden />
+                <span className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden />
                 <Button variant="danger" onClick={() => void removePlaylist()}>
                   删除歌单
                 </Button>
@@ -174,10 +175,10 @@ export default function PlaylistPage() {
         }
       />
 
-      {err && <p className="mb-4 rounded-md bg-accent-soft px-4 py-3 text-note text-accent">{err}</p>}
+      {err && <p className="mb-4 rounded-md bg-secondary px-4 py-3 text-sm text-primary">{err}</p>}
 
       {isOwner && songs.length > 1 && (
-        <p className="mb-2.5 text-cap text-ink-4">
+        <p className="mb-2.5 text-xs text-foreground/40">
           拖动行可以调整顺序，也可以用每行 ⋯ 菜单里的「上移 / 下移」。
         </p>
       )}
@@ -246,26 +247,24 @@ function EditDialog({
     }
   }
 
-  const INPUT =
-    'h-9 w-full rounded-lg border-0 bg-surface px-3 text-nav text-ink outline-0 placeholder:text-ink-4';
 
   return (
     <Dialog title="编辑歌单" onClose={onClose}>
       <form onSubmit={submit} className="p-4">
         <div className="flex flex-col gap-2">
-          <input
+          <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="歌单名"
-            className={INPUT}
+           
           />
-          <input
+          <Input
             value={description}
             onChange={(e) => setDescription(e.target.value)}
             placeholder="描述（可留空）"
-            className={INPUT}
+           
           />
-          <div className="flex rounded-full bg-surface p-0.5">
+          <div className="flex rounded-full bg-secondary p-0.5">
             {(
               [
                 [false, '私有'],
@@ -277,8 +276,8 @@ function EditDialog({
                 type="button"
                 onClick={() => setIsPublic(val)}
                 className={[
-                  'flex-1 rounded-full px-3 py-1.5 text-cap transition-colors',
-                  isPublic === val ? 'bg-surface-press text-ink' : 'text-ink-3 hover:text-ink',
+                  'flex-1 rounded-full px-3 py-1.5 text-xs transition-colors',
+                  isPublic === val ? 'bg-accent text-foreground' : 'text-muted-foreground hover:text-foreground',
                 ].join(' ')}
               >
                 {label}
@@ -286,25 +285,17 @@ function EditDialog({
             ))}
           </div>
         </div>
-        <p className="mt-2.5 text-micro leading-4 text-ink-4">
+        <p className="mt-2.5 text-xs leading-4 text-foreground/40">
           {isPublic ? '所有人都能看到这个歌单，但仍然只有你能改。' : '只有你自己能看到这个歌单。'}
         </p>
-        {err && <p className="mt-2.5 text-cap text-accent">{err}</p>}
+        {err && <p className="mt-2.5 text-xs text-primary">{err}</p>}
         <div className="mt-4 flex gap-2">
-          <button
-            type="submit"
-            disabled={!canSubmit || busy}
-            className="h-9 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95 disabled:opacity-40"
-          >
+          <Button type="submit" disabled={!canSubmit || busy} variant="primary">
             {busy ? '保存中…' : '保存'}
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-9 rounded-full px-4 text-nav text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
-          >
+          </Button>
+          <Button type="button" onClick={onClose} variant="secondary">
             取消
-          </button>
+          </Button>
         </div>
       </form>
     </Dialog>

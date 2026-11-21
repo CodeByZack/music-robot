@@ -41,8 +41,8 @@ export function AddToPlaylistDialog({ song, onClose }: { song: Song; onClose: ()
   return (
     <Dialog title="添加到歌单" onClose={onClose} width={420}>
       <div className="max-h-[52vh] overflow-auto px-2 py-2">
-        {loading && <p className="px-3 py-6 text-center text-note text-ink-4">读取中…</p>}
-        {error && <p className="px-3 py-6 text-center text-note text-danger">{error}</p>}
+        {loading && <p className="px-3 py-6 text-center text-sm text-foreground/40">读取中…</p>}
+        {error && <p className="px-3 py-6 text-center text-sm text-destructive">{error}</p>}
         {data && data.items.length === 0 && (
           <EmptyState
             title="还没有歌单"
@@ -56,18 +56,18 @@ export function AddToPlaylistDialog({ song, onClose }: { song: Song; onClose: ()
             type="button"
             disabled={busy === pl.id}
             onClick={() => add(pl.id, pl.name)}
-            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-surface-hover disabled:opacity-40"
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors hover:bg-accent disabled:opacity-40"
           >
-            <span className="grid size-9 shrink-0 place-items-center rounded-md bg-surface text-cap text-ink-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-md bg-secondary text-xs text-muted-foreground">
               ♪
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block truncate text-nav text-ink-2">{pl.name}</span>
+              <span className="block truncate text-sm text-foreground/70">{pl.name}</span>
               {pl.description && (
-                <span className="block truncate text-cap text-ink-4">{pl.description}</span>
+                <span className="block truncate text-xs text-foreground/40">{pl.description}</span>
               )}
             </span>
-            <span className="shrink-0 text-cap text-ink-4">{busy === pl.id ? '添加中…' : '添加'}</span>
+            <span className="shrink-0 text-xs text-foreground/40">{busy === pl.id ? '添加中…' : '添加'}</span>
           </button>
         ))}
       </div>

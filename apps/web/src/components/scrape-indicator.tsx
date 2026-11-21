@@ -80,24 +80,24 @@ export function ScrapeIndicator({ rail }: { rail: boolean }) {
       to="/settings"
       title={job ? `${label}中，点击看详情` : `${done?.kind === 'scan' ? '扫描' : '刮削'}刚结束`}
       className={[
-        'mb-2 block rounded-md px-2 py-2 transition-colors hover:bg-surface-hover',
+        'mb-2 block rounded-md px-2 py-2 transition-colors hover:bg-accent',
         rail ? 'text-center' : '',
       ].join(' ')}
     >
       {job ? (
         <>
-          <span className="block truncate text-note text-ink-2">
+          <span className="block truncate text-sm text-foreground/70">
             {rail ? finished : `${label}中 ${finished}/${total || '?'}`}
           </span>
-          <span className="mt-1 block h-[3px] overflow-hidden rounded-full bg-white/12">
+          <span className="mt-1 block h-[3px] overflow-hidden rounded-full bg-foreground/12">
             <i
-              className="block h-full rounded-full bg-accent transition-[width] duration-500"
+              className="block h-full rounded-full bg-primary transition-[width] duration-500"
               style={{ width: total > 0 ? `${pct}%` : '12%' }}
             />
           </span>
         </>
       ) : (
-        <span className="block truncate text-note text-ink-3">
+        <span className="block truncate text-sm text-muted-foreground">
           {rail ? '✓' : `✓ ${done!.kind === 'scan' ? '扫描' : '刮削'}完成 ${done!.ok}/${done!.total}`}
         </span>
       )}

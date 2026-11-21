@@ -23,7 +23,7 @@ import { useAsync } from '@/lib/use-async.tsx';
  */
 export function ProviderPlugins() {
   const load = useCallback(() => api.plugins.list(), []);
-  const { data, error, loading, reload } = useAsync(load, []);
+  const { data, error, initialLoading, reload } = useAsync(load, []);
   const [busy, setBusy] = useState<string | null>(null);
   const toast = useToast();
   const confirm = useConfirm();
@@ -93,7 +93,7 @@ export function ProviderPlugins() {
       actions={
         <>
           {providers.length > 0 && (
-            <span className="text-cap text-ink-4 tabular-nums">
+            <span className="text-xs text-foreground/40 tabular-nums">
               启用 {providers.filter((p) => p.enabled).length} / {providers.length}
             </span>
           )}
@@ -112,14 +112,14 @@ export function ProviderPlugins() {
     >
       {error ? (
         <PanelState tone="bad">{error}</PanelState>
-      ) : loading ? (
+      ) : initialLoading ? (
         <PanelState>读取中…</PanelState>
       ) : (
         <>
           {/* 这一栏的落点：目录名 = kind，刮削那栏显示的是 scraper/ */}
-          <div className="flex flex-wrap items-center gap-2.5 border-b border-line-weak py-3.5">
+          <div className="flex flex-wrap items-center gap-2.5 border-b border-border/60 py-3.5">
             <code
-              className="min-w-0 flex-1 truncate font-mono text-note text-ink"
+              className="min-w-0 flex-1 truncate font-mono text-sm text-foreground"
               title={data?.dirs.provider}
             >
               {data?.dirs.provider}

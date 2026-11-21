@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router';
+import { Button } from '@/components/button.tsx';
 
 /** 后端分页响应的公共形状（`paginated_json` 那一套）。 */
 export interface PagedPage<T> {
@@ -25,14 +27,31 @@ function messageOf(e: unknown): string {
  *      放进依赖就是死循环。用 ref 存最新的那份，依赖只认真实的入参（`deps`）。
  *   2. 用 **ref 挡并发**：IntersectionObserver 在元素还可见时会连续触发，
  *      不挡的话一次滚动能打出三四个重复请求。
- *   3. 换 `deps`（换排序 / 换关键词）时**先清空**再拉，否则会看到上一份数据闪一下。
+ *   3. 换 `deps`（换排序 / 换关键词）时**不清空**，先把上一份内容留着。
+ *      以前是「先清空再拉」，结果每次切筛选都闪出一屏骨架（用户 2026-11-21 反馈）。
+ *      留旧内容 + 后台重取，40ms 内就悄悄换掉了。
+ *
+ * 另外带一个**按路由 + deps 记忆**的列表缓存：从设置页 / 详情页返回时，
+ * 页面虽然重挂了，第一帧就能把上次的内容画出来，不用再走一遍骨架。
  */
+const listCache = new Map<string, { items: unknown[]; total: number }>();
+const CACHE_LIMIT = 8;
+
+/** 退出登录时清掉 —— 上一个人看过的列表不该让下一个人第一帧就瞥见。 */
+export function clearListCache(): void {
+  listCache.clear();
+}
 export function usePagedList<T>(
   fetchPage: (page: number) => Promise<PagedPage<T>>,
   deps: unknown[] = [],
 ) {
-  const [items, setItems] = useState<T[]>([]);
-  const [total, setTotal] = useState(0);
+  const { pathname } = useLocation();
+  /** 缓存键 = 页面路径 + 入参（排序 / 关键词 / 分节…），值相同就认。 */
+  const key = pathname + '|' + JSON.stringify(deps);
+  const cached = listCache.get(key);
+
+  const [items, setItems] = useState<T[]>(() => (cached?.items as T[] | undefined) ?? []);
+  const [total, setTotal] = useState(() => cached?.total ?? 0);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -49,12 +68,22 @@ export function usePagedList<T>(
     pageRef.current = 1;
     setLoading(true);
     setError(null);
-    setItems([]);
-    setTotal(0);
+    // 命中缓存就把上次的内容先摆上（= 返回页面时不闪）；没命中就留着当前内容，
+    // 总比清空后闪一屏骨架强。
+    const hit = listCache.get(key);
+    if (hit) {
+      setItems(hit.items as T[]);
+      setTotal(hit.total);
+    }
     fetchRef
       .current(1)
       .then((res) => {
         if (!alive) return;
+        listCache.set(key, { items: res.items, total: res.total });
+        if (listCache.size > CACHE_LIMIT) {
+          const oldest = listCache.keys().next().value;
+          if (oldest !== undefined) listCache.delete(oldest);
+        }
         setItems(res.items);
         setTotal(res.total);
       })
@@ -70,7 +99,7 @@ export function usePagedList<T>(
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reloadKey, ...deps]);
+  }, [reloadKey, key]);
 
   const loadMore = useCallback(() => {
     if (busy.current) return;
@@ -97,6 +126,8 @@ export function usePagedList<T>(
     items,
     total,
     loading,
+    /** 手上一条都没有才是「第一次加载」——骨架只看它，见 use-async.tsx 的注释。 */
+    initialLoading: loading && items.length === 0,
     loadingMore,
     error,
     hasMore: items.length < total,
@@ -144,14 +175,9 @@ export function LoadMore({
 
   return (
     <div ref={ref} className="mt-6 flex justify-center pb-2">
-      <button
-        type="button"
-        onClick={onLoad}
-        disabled={loading}
-        className="h-9 rounded-full bg-surface px-5 text-nav text-ink-2 transition-colors hover:bg-surface-hover disabled:opacity-40"
-      >
+      <Button type="button" onClick={onLoad} disabled={loading} variant="secondary">
         {loading ? '加载中…' : `加载更多（还有 ${remaining} 项）`}
-      </button>
+      </Button>
     </div>
   );
 }

@@ -24,18 +24,18 @@ export default function ArtistsPage() {
     (page) => api.artists.list({ page_size: PAGE_SIZE, page }),
     [],
   );
-  const { items, total, loading, loadingMore, error, hasMore, loadMore } = list;
+  const { items, total, initialLoading, loadingMore, error, hasMore, loadMore } = list;
 
   return (
     <Page>
       <PageHeader
         title="歌手"
-        subtitle={error ? '读取失败' : loading ? '读取中…' : `共 ${total} 位`}
+        subtitle={error ? '读取失败' : initialLoading ? '读取中…' : `共 ${total} 位`}
       />
 
       {error ? (
         <ErrorNote message={error} />
-      ) : loading ? (
+      ) : initialLoading ? (
         <ListSkeleton rows={10} />
       ) : items.length === 0 ? (
         <EmptyState
@@ -51,22 +51,22 @@ export default function ArtistsPage() {
             <li key={a.name}>
               <Link
                 to={`/artists/${encodeURIComponent(a.name)}`}
-                className="group flex items-center gap-4 border-b border-line-weak px-2 py-3 transition-colors hover:bg-surface-hover"
+                className="group flex items-center gap-4 border-b border-border/60 px-2 py-3 transition-colors hover:bg-accent"
               >
-                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-surface text-note text-ink-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-secondary text-sm text-muted-foreground">
                   {a.name.trim().charAt(0)}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-nav font-medium group-hover:text-ink">
+                  <span className="block truncate text-sm font-medium group-hover:text-foreground">
                     {a.name}
                   </span>
                   {a.ad_tags && (
-                    <span className="mt-0.5 inline-flex h-4 items-center rounded-xs bg-accent-soft px-1.5 text-micro tracking-[.04em] text-accent">
+                    <span className="mt-0.5 inline-flex h-4 items-center rounded-xs bg-secondary px-1.5 text-xs tracking-[.04em] text-primary">
                       脏标签
                     </span>
                   )}
                 </span>
-                <span className="shrink-0 text-right text-cap text-ink-4 tabular-nums">
+                <span className="shrink-0 text-right text-xs text-foreground/40 tabular-nums">
                   {a.album_count} 张专辑 · {a.song_count} 首
                 </span>
               </Link>

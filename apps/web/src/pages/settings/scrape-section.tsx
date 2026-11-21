@@ -10,6 +10,10 @@ import { setWriteFiles as setWriteFilesPref, useWriteFiles } from '@/lib/scrape-
 import { messageOf } from '@/lib/session.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
 import { LoadMore, usePagedList } from '@/lib/use-paged.tsx';
+import { Checkbox } from '@/components/ui/checkbox.tsx';
+import { Button } from '@/components/button.tsx';
+import { PlayGlyph } from '@/components/transport-icons.tsx';
+
 
 /**
  * 设置 → 刮削（**仅 admin**）：把插件的抓取结果落到哪一档。
@@ -121,9 +125,7 @@ export function ScrapeSection() {
             onClick={() => start('pending')}
             disabled={(writeFiles && !ack) || scrapeJob?.status === 'running' || pending === 0}
           >
-            <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
-              <path d="M5 3.5v9L13 8z" />
-            </svg>
+            <PlayGlyph className="size-4" />
             {scrapeJob?.status === 'running'
               ? '刮削中…'
               : writeFiles
@@ -151,15 +153,14 @@ export function ScrapeSection() {
         </Row>
 
         {writeFiles && (
-          <div className="flex items-start gap-3 border-b border-line-weak bg-accent-soft px-3 py-3 text-accent">
-            <input
+          <div className="flex items-start gap-3 border-b border-border/60 bg-secondary px-3 py-3 text-primary">
+            <Checkbox
               id="ack"
-              type="checkbox"
               checked={ack}
-              onChange={(e) => setAck(e.target.checked)}
-              className="mt-0.5 shrink-0 accent-accent"
+              onCheckedChange={(v) => setAck(Boolean(v))}
+              className="mt-0.5"
             />
-            <label htmlFor="ack" className="cursor-pointer text-note leading-5">
+            <label htmlFor="ack" className="cursor-pointer text-sm leading-5">
               我确认覆盖原文件。建议先关掉这个开关跑一次「只入库」，确认插件写出来的标签是你要的。
             </label>
           </div>
@@ -185,7 +186,7 @@ export function ScrapeSection() {
               否则「待刮削 1 首」这种就等于什么都没说。 */}
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
             {pending === null ? (
-              <span className="text-note text-ink-3">读取中…</span>
+              <span className="text-sm text-muted-foreground">读取中…</span>
             ) : (
               <>
                 <CountChip
@@ -259,10 +260,10 @@ function CountChip({
       onClick={onClick}
       aria-pressed={active}
       className={[
-        'rounded-md border px-3 py-1.5 text-cap transition-colors',
+        'rounded-md border px-3 py-1.5 text-xs transition-colors',
         active
-          ? 'border-line bg-surface text-ink'
-          : 'border-transparent text-ink-3 hover:bg-surface-hover hover:text-ink',
+          ? 'border-border bg-secondary text-foreground'
+          : 'border-transparent text-muted-foreground hover:bg-accent hover:text-foreground',
       ].join(' ')}
     >
       {label}
@@ -304,15 +305,15 @@ function ScrapeSongList({
     }
   }
 
-  const { items, total, loading, loadingMore, hasMore, error, loadMore } = usePagedList<Song>(
+  const { items, total, initialLoading, loadingMore, hasMore, error, loadMore } = usePagedList<Song>(
     (p) => api.library.list({ page: p, page_size: 50, scrape_status: status }),
     [status],
   );
 
   return (
-    <div className="border-t border-line-weak pt-3">
+    <div className="border-t border-border/60 pt-3">
       <div className="mb-2 flex items-center gap-3">
-        <span className="text-note text-ink-3">
+        <span className="text-sm text-muted-foreground">
           {status === 'pending' ? '待刮削' : status === 'done' ? '已刮削' : '刮削失败'} ·{' '}
           {total} 首
         </span>
@@ -320,21 +321,21 @@ function ScrapeSongList({
         <PanelButton onClick={onClose}>收起</PanelButton>
       </div>
       {error && <PanelAlert>{error}</PanelAlert>}
-      {items.length === 0 && !loading ? (
-        <p className="py-3 text-note text-ink-4">这个状态下没有歌。</p>
+      {!initialLoading ? (
+        <p className="py-3 text-sm text-foreground/40">这个状态下没有歌。</p>
       ) : (
         <div>
           {items.map((s) => (
             <div
               key={s.id}
-              className="flex items-center gap-3 border-b border-line-weak py-2 text-note last:border-b-0 hover:bg-surface-hover"
+              className="flex items-center gap-3 border-b border-border/60 py-2 text-sm last:border-b-0 hover:bg-accent"
             >
-              <a href={'/songs/' + s.id + '/edit'} className="min-w-0 flex-1 truncate text-ink hover:underline">
+              <a href={'/songs/' + s.id + '/edit'} className="min-w-0 flex-1 truncate text-foreground hover:underline">
                 {s.title}
               </a>
-              <span className="w-[160px] shrink-0 truncate text-ink-4">{s.artists}</span>
-              <span className="w-[140px] shrink-0 truncate text-ink-4">{s.album ?? '—'}</span>
-              <span className="w-[56px] shrink-0 text-right text-cap text-ink-4">
+              <span className="w-[160px] shrink-0 truncate text-foreground/40">{s.artists}</span>
+              <span className="w-[140px] shrink-0 truncate text-foreground/40">{s.album ?? '—'}</span>
+              <span className="w-[56px] shrink-0 text-right text-xs text-foreground/40">
                 {s.format ?? '—'}
               </span>
               <span className="w-[132px] shrink-0 text-right">
@@ -378,13 +379,8 @@ function RowAction({
   busy: boolean;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={busy}
-      className="rounded-md border border-line px-2.5 py-1 text-cap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
-    >
+    <Button type="button" onClick={onClick} disabled={busy} variant="secondary">
       {busy ? '处理中…' : label}
-    </button>
+    </Button>
   );
 }

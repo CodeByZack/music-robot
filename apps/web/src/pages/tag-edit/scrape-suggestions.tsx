@@ -27,6 +27,8 @@
 import { useMemo, useState } from 'react';
 import type { ScrapeProposal, ScrapeQueryResult } from '@music-robot/core';
 import { SCRAPE_FIELDS, propText } from './parts.tsx';
+import { Button } from '@/components/button.tsx';
+import { ChevronDownIcon, ChevronRightIcon } from 'lucide-react';
 
 interface FieldRow {
   label: string;
@@ -91,7 +93,7 @@ function CandidateCard({
   const changed = rows.filter((r) => !r.same).length;
 
   return (
-    <li className={['rounded-lg', expanded ? 'bg-black/25' : 'bg-black/15'].join(' ')}>
+    <li className={['rounded-lg', expanded ? 'bg-muted/60' : 'bg-muted/30'].join(' ')}>
       {/* 第一行：标题 + 分数 + 动作。330px 里放不下别的了。 */}
       <div className="flex items-center gap-1.5 px-2 pt-1.5">
         <button
@@ -100,22 +102,13 @@ function CandidateCard({
           title={expanded ? '收起' : '展开看逐字段对比'}
           className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
         >
-          <svg
-            className={`ico-xs shrink-0 text-ink-4 transition-transform ${expanded ? 'rotate-90' : ''}`}
-            viewBox="0 0 16 16"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth={1.8}
-            strokeLinecap="round"
-          >
-            <path d="M6 3.5 10.5 8 6 12.5" />
-          </svg>
-          <span className="min-w-0 truncate text-note text-ink">{headline(proposal, plugin)}</span>
+          <ChevronRightIcon className={`size-3.5 shrink-0 text-foreground/40 transition-transform ${expanded ? 'rotate-90' : ''}`} />
+          <span className="min-w-0 truncate text-sm text-foreground">{headline(proposal, plugin)}</span>
         </button>
         <span
           className={[
-            'shrink-0 text-cap tabular-nums',
-            proposal.meets_threshold ? 'text-ink-3' : 'text-ink-4',
+            'shrink-0 text-xs tabular-nums',
+            proposal.meets_threshold ? 'text-muted-foreground' : 'text-foreground/40',
           ].join(' ')}
           title={proposal.meets_threshold ? '达到自动采用阈值' : '低于自动采用阈值，仅供参考'}
         >
@@ -126,40 +119,36 @@ function CandidateCard({
       {/* 第二行：变化摘要 + 「用这条」 */}
       <div className="flex items-center gap-1.5 px-2 pb-1.5 pl-[26px]">
         <span
-          className={['min-w-0 flex-1 truncate text-cap', changed === 0 ? 'text-ink-4' : 'text-ink-3'].join(' ')}
+          className={['min-w-0 flex-1 truncate text-xs', changed === 0 ? 'text-foreground/40' : 'text-muted-foreground'].join(' ')}
           title={changeSummary(rows)}
         >
           {changeSummary(rows)}
         </span>
-        <button
-          type="button"
-          onClick={onApply}
-          className="h-6 shrink-0 rounded-full bg-surface px-2.5 text-micro text-ink-2 transition-colors hover:bg-accent-strong hover:text-canvas"
-        >
+        <Button type="button" onClick={onApply} variant="secondary" className="shrink-0">
           用这条
-        </button>
+        </Button>
       </div>
 
       {/* 展开：逐字段对比 + 附带物 */}
       {expanded && (
         <div className="px-2 pb-2 pl-[26px]">
           {rows.length === 0 ? (
-            <p className="text-cap text-ink-4">这条候选没给任何字段。</p>
+            <p className="text-xs text-foreground/40">这条候选没给任何字段。</p>
           ) : (
             <div className="space-y-0.5">
               {rows.map((r) => (
-                <div key={r.label} className="flex flex-wrap items-baseline gap-x-1.5 text-cap leading-5">
-                  <span className="w-[42px] shrink-0 text-ink-4">{r.label}</span>
+                <div key={r.label} className="flex flex-wrap items-baseline gap-x-1.5 text-xs leading-5">
+                  <span className="w-[42px] shrink-0 text-foreground/40">{r.label}</span>
                   {r.same ? (
                     <>
-                      <span className="min-w-0 break-all text-ink-3">{r.before || '(无)'}</span>
-                      <span className="text-micro text-ink-4">未变化</span>
+                      <span className="min-w-0 break-all text-muted-foreground">{r.before || '(无)'}</span>
+                      <span className="text-xs text-foreground/40">未变化</span>
                     </>
                   ) : (
                     <>
-                      <span className="min-w-0 break-all text-ink-4 line-through">{r.before || '(无)'}</span>
-                      <span className="text-ink-4">→</span>
-                      <span className="min-w-0 break-all text-accent">{r.after || '(清空)'}</span>
+                      <span className="min-w-0 break-all text-foreground/40 line-through">{r.before || '(无)'}</span>
+                      <span className="text-foreground/40">→</span>
+                      <span className="min-w-0 break-all text-primary">{r.after || '(清空)'}</span>
                     </>
                   )}
                 </div>
@@ -167,7 +156,7 @@ function CandidateCard({
             </div>
           )}
           {proposal.lyrics && (
-            <p className="mt-1 text-cap text-ink-4">另带歌词 {proposal.lyrics.length} 字（会写进库）</p>
+            <p className="mt-1 text-xs text-foreground/40">另带歌词 {proposal.lyrics.length} 字（会写进库）</p>
           )}
           {(proposal.cover || proposal.cover_skipped) && (
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -177,13 +166,13 @@ function CandidateCard({
                   <button
                     type="button"
                     onClick={() => onUseCover(proposal.cover!.data)}
-                    className="h-6 rounded-full bg-black/25 px-2 text-micro text-ink-2 transition-colors hover:bg-surface-hover"
+                    className="h-6 rounded-full bg-muted px-2 text-xs text-foreground/70 transition-colors hover:bg-accent"
                   >
                     用这张封面
                   </button>
                 </>
               ) : (
-                <span className="text-cap leading-4 text-ink-4">插件给了封面但太大，没有内联</span>
+                <span className="text-xs leading-4 text-foreground/40">插件给了封面但太大，没有内联</span>
               )}
             </div>
           )}
@@ -242,25 +231,19 @@ export function ScrapeSuggestions({
     <>
       {/* 顶栏那行：标题 + 动作。收起时整段就只有这一行。 */}
       <div className="flex shrink-0 items-center gap-2 px-3 py-2">
-        <b className="shrink-0 text-note font-medium">刮削建议</b>
+        <b className="shrink-0 text-sm font-medium">刮削建议</b>
 
         {hasResult && (
-          <span className="shrink-0 text-cap text-ink-4">{total} 条</span>
+          <span className="shrink-0 text-xs text-foreground/40">{total} 条</span>
         )}
 
         <span className="flex-1" />
 
         {hasResult ? (
           <>
-            <button
-              type="button"
-              onClick={onResearch}
-              disabled={busy}
-              title="重新问一次插件（改了表单里的标题/歌手之后常用）"
-              className="h-6 shrink-0 rounded-full px-2 text-cap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-            >
+            <Button type="button" onClick={onResearch} disabled={busy} title="重新问一次插件（改了表单里的标题/歌手之后常用）" variant="secondary" className="shrink-0">
               {busy ? '查询中…' : '重新刮削'}
-            </button>
+            </Button>
             <button
               type="button"
               onClick={onToggleOpen}
@@ -269,59 +252,45 @@ export function ScrapeSuggestions({
               title={open ? '收起刮削建议' : '展开刮削建议'}
               aria-label={open ? '收起刮削建议' : '展开刮削建议'}
               aria-expanded={open}
-              className="flex size-6 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+              className="flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
-              <svg
-                className={`ico-xs transition-transform ${open ? 'rotate-180' : ''}`}
-                viewBox="0 0 16 16"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth={1.8}
-                strokeLinecap="round"
-              >
-                <path d="M3.5 6 8 10.5 12.5 6" />
-              </svg>
+              <ChevronDownIcon className={`size-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
             </button>
           </>
         ) : (
-          <button
-            type="button"
-            onClick={onResearch}
-            disabled={busy}
-            className="h-7 shrink-0 rounded-full bg-surface px-3 text-cap text-ink-2 transition-colors hover:bg-surface-hover disabled:cursor-not-allowed disabled:opacity-40"
-          >
+          <Button type="button" onClick={onResearch} disabled={busy} variant="secondary" className="shrink-0">
             {busy ? '查询中…' : '让插件查一下'}
-          </button>
+          </Button>
         )}
       </div>
 
       {/* 还没查过：一句说明，别让那个按钮来得没头没尾。
           刻意只留一行 —— 这个栏宽 330px，说多了就变两行、看着笨重。 */}
       {!hasResult && (
-        <p className="shrink-0 px-3 pb-2.5 text-cap leading-4 text-ink-4">
-          从插件取标签建议，<b className="font-medium text-ink-3">不写盘</b>。
+        <p className="shrink-0 px-3 pb-2.5 text-xs leading-4 text-foreground/40">
+          从插件取标签建议，<b className="font-medium text-muted-foreground">不写盘</b>。
         </p>
       )}
 
       {/* 列表：自己有滚动，不把下面的改动预览挤没。 */}
       {open && hasResult && (
         <div className="min-h-0 flex-1 overflow-auto px-3 pb-2.5">
-          {error && <p className="mb-1.5 rounded-md bg-accent-soft px-2.5 py-2 text-cap text-accent">{error}</p>}
+          {error && <p className="mb-1.5 rounded-md bg-secondary px-2.5 py-2 text-xs text-primary">{error}</p>}
 
-          {busy && !data && <p className="py-3 text-cap text-ink-4">正在问插件…</p>}
+          {busy && !data && <p className="py-3 text-xs text-foreground/40">正在问插件…</p>}
 
           {data && total === 0 && (
-            <div className="rounded-lg bg-black/20 px-2.5 py-2">
-              <p className="mb-1 text-cap text-ink-2">插件没有给出可用的结果。</p>
+            <div className="rounded-lg bg-muted/40 px-2.5 py-2">
+              <p className="mb-1 text-xs text-foreground/70">插件没有给出可用的结果。</p>
               {/* 插件给的原因照原样展示 —— 它常直接指出该先改哪个字段。 */}
-              <ul className="space-y-0.5 text-cap leading-4 text-ink-3">
+              <ul className="space-y-0.5 text-xs leading-4 text-muted-foreground">
                 {attempts.map((a) => (
                   <li key={a.plugin}>
-                    <b className="font-medium text-ink-2">{a.plugin}</b>：{a.note}
+                    <b className="font-medium text-foreground/70">{a.plugin}</b>：{a.note}
                   </li>
                 ))}
               </ul>
-              <p className="mt-1.5 text-cap leading-4 text-ink-4">
+              <p className="mt-1.5 text-xs leading-4 text-foreground/40">
                 插件要靠歌手和时长认歌。先把「标题 / 歌手」改对再刮。
               </p>
             </div>
@@ -332,10 +301,10 @@ export function ScrapeSuggestions({
               <div key={a.plugin} className="mb-2 last:mb-0">
                 {/* 组头：插件名 + 它自己的结论（多插件时这才是重点） */}
                 <div className="flex flex-wrap items-baseline gap-x-1.5 px-0.5 pb-1">
-                  <span className="rounded bg-black/30 px-1.5 py-0.5 text-micro font-medium text-ink-3">
+                  <span className="rounded bg-muted/60 px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                     {a.plugin}
                   </span>
-                  <span className="min-w-0 flex-1 text-micro leading-4 text-ink-4">{a.note}</span>
+                  <span className="min-w-0 flex-1 text-xs leading-4 text-foreground/40">{a.note}</span>
                 </div>
                 <ul className="space-y-1">
                   {a.candidates.map((c, i) => {

@@ -1,113 +1,27 @@
 @import 'tailwindcss';
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+
+@custom-variant dark (&:is(.dark *));
 
 /* ── 字体 ──────────────────────────────────────────────────────
-   本地 woff2，不连 CDN：这是个自托管应用，内网机器可能完全没外网。
-   DM Sans 是 OFL 授权，可以随仓库分发（见 public/fonts/）。
-   之前用的是 -apple-system —— 那等于「没选字体」，界面会落在系统默认长相上。
+   Geist Variable（shadcn 默认字体，OFL，随包分发、不连 CDN）。
+   中文回落到 PingFang / 雅黑 —— Geist 没有 CJK 字形。
+   要换字体只改 @theme 里的 --font-sans 一行。
    ────────────────────────────────────────────────────────────── */
-/* 2026-11-19 组件切片：Sora（拉丁）+ PingFang（中文）。
-   本地 woff2，不连 CDN。 */
-@font-face {
-  font-family: 'Sora';
-  font-style: normal;
-  font-weight: 300 600;
-  font-display: swap;
-  src: url('/fonts/sora-300-600.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
-    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-
-@font-face {
-  font-family: 'DM Sans';
-  font-style: normal;
-  font-weight: 400 700; /* 可变字体：一个文件覆盖四档 */
-  font-display: swap;
-  src: url('/fonts/rP2Yp2ywxg089UriI5-g4vlH9VoD8Cmcqbu0-K6z9mXg.woff2') format('woff2');
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
-    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
-@font-face {
-  font-family: 'DM Sans';
-  font-style: normal;
-  font-weight: 400 700;
-  font-display: swap;
-  src: url('/fonts/rP2Yp2ywxg089UriI5-g4vlH9VoD8Cmcqbu6-K6z9mXgjU0.woff2') format('woff2');
-  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
-    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
-    U+2C60-2C7F, U+A720-A7FF;
-}
 
 /* ── 设计令牌 ──────────────────────────────────────────────────
-   来源见 docs/design.md（从飞牛音乐的生产 CSS 提取）。
-   两条纪律：
-   1. 面：只用白色 8/12/20% 三档，不要发明第四档灰
-   2. 彩色只出现在 logo / 主操作 / 进度条 —— 别的都不要上色
+   2026-11-20 起主题改用 **shadcn 标准变量**（base-nova / neutral）：
+   颜色只有 :root（亮）与 .dark（暗）两组，业务代码只写标准 utility
+   （bg-background / text-foreground / border-border / bg-card / bg-primary…）。
+
+   故意的：不再有 ink-2/3/4、surface、line-weak 这类私有色名。
+   需要更弱的文字用 text-foreground/40 这种透明度写法，别再发明新 token。
    ───────────────────────────────────────────────────────────── */
 @theme {
   /* 字体：界面里不要写 font-family，改这一行即全站生效 */
-  --font-sans: 'Sora', 'DM Sans', system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
-  /* 文字：一个基色 + alpha 分级 */
-  --color-ink: #efece5;
-  --color-ink-2: rgba(239, 236, 229, 0.68);
-  --color-ink-3: rgba(239, 236, 229, 0.58);
-  --color-ink-4: rgba(239, 236, 229, 0.40);
-
-  /* 实底（不是白色透明度）：浮层 / 菜单 / 提示要盖住下面的内容，必须不透。
-     以前这些地方各写各的 hex（#1b1922 / #1c1a22 / #2b2830 / #211e27），
-     底色一改就全成了「跟主界面不一个色系」的补丁。 */
-  --color-canvas: #0a0a0b; /* 页面底色最深处（渐变的终点） */
-  --color-panel: #131316; /* 对话框 / 菜单 */
-  --color-float: #1a1a1e; /* 轻提示 / 下拉 / 队列抽屉 */
-  --color-scrim: rgba(4, 4, 5, 0.72);
-  --color-dialog: #151518; /* 对话框卡面（比 panel 亮一档） */ /* 遮罩 */
-
-  /* 表面：白透明度三档 */
-  --color-surface: rgba(255, 255, 255, 0.08);
-  --color-surface-hover: rgba(255, 255, 255, 0.12);
-  --color-surface-press: rgba(255, 255, 255, 0.2);
-  --color-glass: rgba(255, 255, 255, 0.07);
-
-  /* 线 */
-  --color-line: rgba(255, 255, 255, 0.08);
-  --color-line-weak: rgba(255, 255, 255, 0.045);
-
-  /* ── 强调色：单色，不引入色相 ───────────────────────────────────────
-     2026-11-16 换肤（用户：橙色偏黄、不喜欢，要更现代）。
-     做法是「靠明度分层」：白 = 主操作 / 当前项 / 进度条，其余全走灰阶。
-     色弱用户天生友好，也不用为亮底 / 暗底各调一版。
-
-     ⚠️ 同一个 token 不能同时当「深底文字」和「白字按钮底」：
-       accent        = 深底上的文字 / 图标 / 进度条（与 #0f1013 对比度 13:1）
-       accent-strong = 实心按钮底，上面是深色字（与 #121214 对比度 15:1）
-     所以实心按钮写 bg-accent-strong + text-canvas，不要再写 text-white。 */
-  --color-accent: #efece5;
-  --color-accent-hover: #fffdf7;
-  /* 2026-11-16：纯白 #f0f0f2 在深底上太扎眼（用户反馈）。收到 #d8d8dd，
-     仍然是「最亮的一颗」，但不刺眼。 */
-  --color-accent-strong: #efece5;
-  --color-accent-soft: rgba(255, 255, 255, 0.08);
-  /* 全站唯一的彩色语义：危险 / 删除（白字 4.6:1） */
-  --color-danger: #c8443a;
-  /* 深底上的**危险文字**：--color-danger 在 #151518 上只有 3.3:1，拿来写 13px 的
-     警示句读不清（2026-11-20 加）。它只用于「深底 + 红字」这一种场景，
-     实底按钮照旧用 --color-danger（配 text-canvas 才是反过来的那种对比）。 */
-  --color-danger-ink: #ff7a6e;
-  /* 收藏的红心：只给「已收藏」这一种状态用，不代表危险 */
-  --color-like: #e5484d;
-
-  /* ── 圆角 ─────────────────────────────────────────────────────────
-     docs/design.md §4 的档位。**全站唯一来源** —— 界面里不要写
-     `rounded-[3px]` 这种硬编码；`rounded-full` 留给胶囊 / 圆形
-     （头像、开关、图标按钮）。
-     ─────────────────────────────────────────────────────────────── */
-  /* 2026-11-06 整体收小一档（用户：「把所有圆角调整小一点」）：xs 4→3、sm 6→5、
-     md 8→6、lg 10→8、xl 12→10、2xl 16→12。胶囊 / 圆形走 rounded-full，不受影响。 */
-  --radius-xs: 3px; /* 极小元素、徽标 */
-  --radius-sm: 5px; /* 小控件、封面缩略图 */
-  --radius-md: 6px; /* 按钮、图标按钮 */
-  --radius-lg: 8px; /* 卡片 */
-  --radius-xl: 10px; /* 面板 */
-  --radius-2xl: 12px; /* 悬浮条、大卡片 */
+  --font-sans: 'Geist Variable', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
 
   /* ── 间距 ─────────────────────────────────────────────────────────
      **基底就这一个变量（4px）**。Tailwind 的间距工具类全部由它派生：
@@ -120,76 +34,44 @@
      ─────────────────────────────────────────────────────────────── */
   --spacing: 0.25rem;
 
-  /* ── 字阶 ─────────────────────────────────────────────────────────
-     **全站唯一的字号来源**。界面里不要写 `text-[13px]` 这种硬编码 ——
-     要整体放大 / 缩小，只改下面这几个值（档位见 docs/design.md §2.2）。
-     每档都带 **行高**：Tailwind 的 `text-*` 工具类会一起取用，
-     否则会编译出 `line-height: var(--tw-leading, )` 这种空回退。
-     ─────────────────────────────────────────────────────────────── */
-  --text-micro: 11px; /* 宽字距大写标签、格式徽标 */
-  --text-micro--line-height: 16px;
-  --text-cap: 12px; /* 表头、tabular 数字、次要说明 */
-  --text-cap--line-height: 16px;
-  --text-note: 13px; /* 小号正文、提示文字 */
-  --text-note--line-height: 18px;
-  --text-nav: 14px; /* 导航、列表正文（用得最多） */
-  --text-nav--line-height: 20px;
-  --text-lead: 16px; /* 小标题、强调 */
-  --text-lead--line-height: 24px;
-  --text-section: 18px; /* 面板分区标题（docs/design.md §2.2 的 18–20px 档） */
-  --text-section--line-height: 28px;
-  --text-display: 24px; /* 列表里的 ♪ 占位字形 */
-  --text-display--line-height: 28px;
-  --text-brand: 28px; /* 登录页品牌字 */
-  --text-brand--line-height: 32px;
-  --text-glyph: 76px; /* 「正在播放」的大 ♪ */
-  --text-glyph--line-height: 80px;
-
-  /* Tailwind 的命名尺寸（text-xs / sm / base / xl / 2xl）也一并校准到同一档，
-     免得两套并存时同一片区域的字号对不上。 */
-  --text-xs: 13px;
-  --text-xs--line-height: 18px;
-  --text-sm: 15px;
-  --text-sm--line-height: 22px;
-  --text-base: 17px;
-  --text-base--line-height: 26px;
-  --text-lg: 19px;
-  --text-lg--line-height: 28px;
-  --text-xl: 22px;
-  --text-xl--line-height: 30px;
-  /* 页面标题：26 → 30。再大就成「英雄标题」了 —— app-screens.md 说应用界面
-     的标题中位数是 24px，9 个被研究的屏幕甚至没有超过 16px 的标题。 */
-  --text-2xl: 30px;
-  --text-2xl--line-height: 38px;
-  --text-3xl: 32px;
-  --text-3xl--line-height: 40px;
-
-  /* ── 图标 ─────────────────────────────────────────────────────────
-     同样**唯一来源**。SVG 不要写 `width="17"`，用 `.ico-md`（见文件末尾的 utilities）。
-     ─────────────────────────────────────────────────────────────── */
-  --icon-xs: 13px;
-  --icon-sm: 16px;
-  --icon-md: 18px;
-  --icon-lg: 21px;
-  --icon-xl: 28px;
 }
 
-/* 应用底色（**单一来源**）：是渐变而不是纯色 —— 顶部带一点冷紫、向下沉到近黑，
-   纯黑会显得「死」（见 `docs/design.md` §1.1）。
-
-   为什么要抽成变量：全屏浮层页（设置 / 播放 / 标签编辑 / 点歌请求 / 用户管理）
-   盖住整个应用，如果它们在底色上自己写一个 `#14121b` 纯黑，就会比主界面暗一层，
-   于是读起来是「盖上来的一块黑板」而不是「同一个应用的另一个页面」——
-   用户 2026-10-02 的反馈「看起来就像一个弹出层，怪怪的」就有这一份原因。
-
-   放普通 `:root` 而非 `@theme`：Tailwind 会 tree-shake「没被 utility 用到的」主题变量，
-   而这个值只被下面的 `body` 和 `@utility app-bg` 通过 `var()` 引用，
-   静态解析不出来（踩不到这个坑，但别把它搬进 `@theme`）。 */
 :root {
   /* 2026-11 配色调整：底色从「冷紫 → 近黑」换成中性石墨。紫底会让白字发灰、
      也让橙色强调色变成「紫配橙」那种游戏配色；石墨底上白色和琥珀都更干净。 */
   /* 2026-11-16：跟着单色石墨调冷一档（原来是 #24242a → #121214 的偏紫灰） */
-  --app-bg: radial-gradient(1200px 540px at 70% -10%, #17171b 0%, transparent 60%), #0b0b0d;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.205 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0);
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.708 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-primary: oklch(0.205 0 0);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-ring: oklch(0.708 0 0);
 }
 
 @layer base {
@@ -198,6 +80,7 @@
      这里显式落到 --font-sans，不走那层默认值。 */
   html {
     font-family: var(--font-sans);
+    @apply font-sans;
   }
 
   /* 焦点样式：鼠标点击不出环（Chrome 那个蓝色方框在深色底上很跳），
@@ -213,7 +96,7 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid var(--color-accent);
+    outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
 
@@ -224,47 +107,10 @@
   }
   body {
     margin: 0;
-    color: var(--color-ink);
-    /* 底色是渐变不是纯色 —— 纯黑会显得"死"（与全屏浮层页共用，见 :root 的 --app-bg） */
-    background: var(--app-bg);
-    font: 14px/20px var(--font-sans);
+    font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
+    @apply bg-background text-foreground;
   }
-  /* 深色滚动条，默认的太亮 */
-  ::-webkit-scrollbar {
-    width: 9px;
-    height: 9px;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.13);
-    border-radius: 99px;
-  }
-  ::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  /* ── 那两个「白点」（用户 2026-10-02 反馈）─────────────────────────
-     深色界面里冒出的两块纯白，是**浏览器自己的**两个部件，不是我们画的：
-
-     1. `::-webkit-resizer` —— `resize-y` 的 textarea 右下角那个拖拽柄。
-        默认是**实心白方块**，在 #14121b 上看着像渲染 bug。
-     2. `::-webkit-scrollbar-corner` —— 横竖滚动条交汇的角。我们只改了
-        thumb / track，**没改这个角**，于是它保持浏览器的浅色默认值。
-        长歌词不换行时会出现横向滚动条，这个角就露出来了。
-
-     两个都保留功能，只换外观：拖拽柄换成淡斜纹（还看得出能拖），
-     角改成透明。别直接 `display: none` —— 那会让「能拖高」这个能力没人发现。
-     ───────────────────────────────────────────────────────────── */
-  ::-webkit-resizer {
-    background-color: transparent;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'%3E%3Cpath d='M9 3 3 9M9 6.5 6.5 9' stroke='rgba(255,255,255,0.3)' fill='none' stroke-linecap='round'/%3E%3C/svg%3E");
-    background-repeat: no-repeat;
-    background-position: bottom right;
-  }
-  ::-webkit-scrollbar-corner {
-    background: transparent;
-  }
-
   /* ── 可点区域的光标 ───────────────────────────────────────────────
      Tailwind **v4 的 preflight 不再给 `<button>` 加 `cursor: pointer`**
      （v3 有过这一条），于是落回浏览器 UA 默认的 `default` ——
@@ -286,6 +132,19 @@
   [role='button'][aria-disabled='true'] {
     cursor: not-allowed;
   }
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  /* 滚动条一律不画（2026-11-21 用户：「能隐藏就隐藏」）。
+     滚动能力还在 —— 只是把那条 15px 的灰色槽藏起来，深色界面上它比内容还显眼。
+     横向滚动条根本不该出现：每个滚动容器都该自己保证内容放得下（见 .settings-scroll）。 */
+  * {
+    scrollbar-width: none;
+  }
+  *::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 /* ── 全屏浮层的进出场 ────────────────────────────────────────────
@@ -306,21 +165,8 @@
   }
 }
 /* 轻提示：从下方 8px 浮上来。**没有回弹** —— 弹跳会让它显得比内容更重要。 */
-@keyframes toast-in {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
-/* 页面切换：内容淡入。120ms 足够让人感觉「换了」，又不至于每次都等。 */
-/* 只做透明度，**不做位移** —— 带 transform 的祖先会成为 fixed 子元素的包含块，
-   而 /settings /now /songs 这三个全屏浮层就是 fixed。 */
-@keyframes page-in {
-  from {
-    opacity: 0;
-  }
-}
 
+/* 页面切换：内容淡入。120ms 足够让人感觉「换了」，又不至于每次都等。 */
 @layer utilities {
   /* 不确定态进度条：总数未知时来回滑的条。
      之前总数留 0 时直接 width:0% —— 用户看到的是「一根空槽，什么都不动」。 */
@@ -335,12 +181,7 @@
     animation: overlay-out 0.18s cubic-bezier(0.4, 0, 0.2, 1) both;
   }
   /* 提示条从上方落下来（它现在挂在顶部）。 */
-  .anim-toast {
-    animation: toast-in 0.18s cubic-bezier(0.4, 0, 0.2, 1) both;
-  }
-  .anim-page {
-    animation: page-in 0.12s ease-out both;
-  }
+
   /* 播放条展开 / 收起时，里面的内容淡入一下 —— 外壳的宽高在过渡，内容硬切会闪。 */
   @keyframes bar-in {
     from {
@@ -365,46 +206,12 @@
   @media (prefers-reduced-motion: reduce) {
     .anim-overlay-in,
     .anim-overlay-out,
-    .anim-toast,
-    .anim-page,
     .anim-disc,
     .anim-bar {
       animation: none;
     }
   }
 
-  /* 横向滚动区不要滚动条：卡片行里那条灰白横条比内容本身还显眼（用户 2026-11-05 反馈）。
-     滚动能力保留（滚轮 / 触控板 / 拖拽都能滚），另配左右箭头做可见的提示。 */
-  .no-scrollbar {
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-  .no-scrollbar::-webkit-scrollbar {
-    display: none;
-  }
-
-  /* 图标尺寸。SVG 上写这类 class 代替 `width="17" height="17"`，
-     值来自上面的 --icon-*，所以整体缩放只改那几个变量。 */
-  .ico-xs {
-    width: var(--icon-xs);
-    height: var(--icon-xs);
-  }
-  .ico-sm {
-    width: var(--icon-sm);
-    height: var(--icon-sm);
-  }
-  .ico-md {
-    width: var(--icon-md);
-    height: var(--icon-md);
-  }
-  .ico-lg {
-    width: var(--icon-lg);
-    height: var(--icon-lg);
-  }
-  .ico-xl {
-    width: var(--icon-xl);
-    height: var(--icon-xl);
-  }
 
   /* 表格行的分隔线。**用 inset box-shadow，不要用 border-bottom。**
      表格是 `border-collapse: collapse`，行背景（`<tr>` 上的）**盖不住
@@ -414,7 +221,7 @@
      ⚠️ 但这只是把「深色线」换成「亮色线」—— 两条都肉眼可见。
      真正要的是**下一行的规则：hover 的行根本不画线**。 */
   .divider-row {
-    box-shadow: inset 0 -1px 0 var(--color-line-weak);
+    box-shadow: inset 0 -1px 0 var(--border);
   }
 
   /* hover 的行**不画分隔线** —— 高亮带子本身就是边界。
@@ -428,13 +235,13 @@
 }
 
 /**
- * 全屏浮层页的底色 —— 和应用主界面**同一个** `--app-bg`。
+ * 全屏浮层页的底色 —— 和应用主界面**同一个** `--background`。
  *
  * 别在浮层页上写 `bg-[#14121b]`：那是纯黑，比主界面暗一层，于是整页读起来像
  * 「盖上来的一块黑板」。用这个类，浮层页才像「应用的另一个页面」。
  */
 @utility app-bg {
-  background: var(--app-bg);
+  background: var(--background);
 }
 @keyframes panel-in {
   from { transform: translateX(100%); }
@@ -442,31 +249,78 @@
 }
 .anim-panel { animation: panel-in .2s ease-out; }
 
+@theme inline {
+  --font-heading: var(--font-sans);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar: var(--sidebar);
+  --color-chart-5: var(--chart-5);
+  --color-chart-4: var(--chart-4);
+  --color-chart-3: var(--chart-3);
+  --color-chart-2: var(--chart-2);
+  --color-chart-1: var(--chart-1);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
 
-/* 设置页内容自己的滚动条：只在悬停时露出，平时不抢画面。
-   内容比视口高时仍能滚，但不是一条常驻的亮灰条。 */
-.settings-scroll {
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
+.dark {
+  --background: oklch(0.145 0 0);
+  --foreground: oklch(0.985 0 0);
+  --card: oklch(0.205 0 0);
+  --card-foreground: oklch(0.985 0 0);
+  --popover: oklch(0.205 0 0);
+  --popover-foreground: oklch(0.985 0 0);
+  --primary: oklch(0.922 0 0);
+  --primary-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.269 0 0);
+  --secondary-foreground: oklch(0.985 0 0);
+  --muted: oklch(0.269 0 0);
+  --muted-foreground: oklch(0.708 0 0);
+  --accent: oklch(0.269 0 0);
+  --accent-foreground: oklch(0.985 0 0);
+  --destructive: oklch(0.704 0.191 22.216);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  --ring: oklch(0.556 0 0);
+  --chart-1: oklch(0.87 0 0);
+  --chart-2: oklch(0.556 0 0);
+  --chart-3: oklch(0.439 0 0);
+  --chart-4: oklch(0.371 0 0);
+  --chart-5: oklch(0.269 0 0);
+  --sidebar: oklch(0.205 0 0);
+  --sidebar-foreground: oklch(0.985 0 0);
+  --sidebar-primary: oklch(0.488 0.243 264.376);
+  --sidebar-primary-foreground: oklch(0.985 0 0);
+  --sidebar-accent: oklch(0.269 0 0);
+  --sidebar-accent-foreground: oklch(0.985 0 0);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.556 0 0);
 }
-.settings-scroll:hover {
-  scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
-}
-.settings-scroll::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-.settings-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-.settings-scroll::-webkit-scrollbar-thumb {
-  background: transparent;
-  border-radius: 999px;
-}
-.settings-scroll:hover::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.16);
-}
-.settings-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.26);
-}
-

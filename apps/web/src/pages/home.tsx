@@ -77,7 +77,7 @@ export default function HomePage() {
         <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">
           {user ? `${user.username}，晚上好` : '晚上好'}
         </h1>
-        <div className="mt-1 text-nav text-ink-3">
+        <div className="mt-1 text-sm text-muted-foreground">
           {rec.data ? `${rec.data.total} 首歌曲` : '读取中…'}
           {hist.data ? ` · 听过 ${hist.data.total} 次` : ''}
         </div>
@@ -92,18 +92,18 @@ export default function HomePage() {
           // 口径只写一次，挂在标题右边 —— 每格下面各挂一句（「只含已上报时长的播放」
           // 「最近 30 天内」）太啰嗦，用户 2026-11-06 说「文字描述不用太多」。
           action={
-            <span className="flex items-center gap-3 text-cap text-ink-4">
+            <span className="flex items-center gap-3 text-xs text-foreground/40">
               <span>最近 30 天</span>
               <Link
                 to="/settings/stats"
-                className="text-ink-3 transition-colors hover:text-ink"
+                className="text-muted-foreground transition-colors hover:text-foreground"
               >
                 详细统计
               </Link>
             </span>
           }
         />
-        <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl border border-line-weak bg-panel px-5 py-4 min-[900px]:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-4 rounded-xl border border-border/60 bg-card px-5 py-4 min-[900px]:grid-cols-4">
           <Stat label="播放次数" value={totals ? String(totals.plays) : '—'} unit="次" />
           <Stat label="累计收听" value={totals ? fmtDuration(totals.listened_ms) : '—'} />
           <Stat label="听过的歌" value={totals ? String(totals.songs) : '—'} unit="首" />
@@ -116,12 +116,12 @@ export default function HomePage() {
         <SectionHeader
           title="最近添加"
           action={
-            <Link to="/library" className="text-cap text-ink-3 transition-colors hover:text-ink">
+            <Link to="/library" className="text-xs text-muted-foreground transition-colors hover:text-foreground">
               查看全部
             </Link>
           }
         />
-        {rec.loading ? (
+        {rec.initialLoading ? (
           <GridSkeleton count={6} />
         ) : (
           // 与专辑 / 歌单 / 歌手页同一个网格模板。以前这里写死 6 列，结果封面比别的页面还大
@@ -142,10 +142,10 @@ export default function HomePage() {
                   glyphClass="text-3xl"
                   label={s.album ?? s.title ?? ''}
                 />
-                <div className="mt-2.5 overflow-hidden text-nav font-medium text-ellipsis whitespace-nowrap group-hover:text-accent">
+                <div className="mt-2.5 overflow-hidden text-sm font-medium text-ellipsis whitespace-nowrap group-hover:text-primary">
                   {s.title ?? '（无标题）'}
                 </div>
-                <div className="overflow-hidden text-xs leading-5 text-ellipsis whitespace-nowrap text-ink-3">
+                <div className="overflow-hidden text-xs leading-5 text-ellipsis whitespace-nowrap text-muted-foreground">
                   {s.artists ?? '（未知歌手）'}
                 </div>
               </button>
@@ -159,16 +159,16 @@ export default function HomePage() {
         <SectionHeader
           title="最近播放"
           action={
-            <Link to="/settings/stats" className="text-cap text-ink-3 transition-colors hover:text-ink">
+            <Link to="/settings/stats" className="text-xs text-muted-foreground transition-colors hover:text-foreground">
               播放统计
             </Link>
           }
         />
-        {hist.loading ? (
+        {hist.initialLoading ? (
           <GridSkeleton count={3} />
         ) : played.length === 0 ? (
-          <p className="py-6 text-nav text-ink-3">
-            还没有播放记录。去<Link to="/library" className="text-accent"> 音乐库 </Link>点一首试试。
+          <p className="py-6 text-sm text-muted-foreground">
+            还没有播放记录。去<Link to="/library" className="text-primary"> 音乐库 </Link>点一首试试。
           </p>
         ) : (
           <SongTable songs={played.slice(0, 6)} showAlbum />

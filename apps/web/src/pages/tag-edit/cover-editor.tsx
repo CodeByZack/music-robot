@@ -1,3 +1,4 @@
+import { Button } from '@/components/button.tsx';
 /**
  * 左栏的封面编辑器：预览 + 选择 / 移除。
  *
@@ -7,6 +8,7 @@
  * 实际看的是专辑的，换掉之后界面还不变（这个坑实测踩过）。
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { RotateCcwIcon } from 'lucide-react';
 
 /** 与后端 `tags::MAX_COVER_BYTES` 对齐（前端先拦一下，报错更快）。 */
 const MAX_COVER_BYTES = 8 * 1024 * 1024;
@@ -92,7 +94,7 @@ export function CoverEditor({
       {/* 图。窄屏固定 104px：`max-*:` 变体在 Tailwind 产物里排在基础工具类之后，
           所以这里的宽度能盖住下面的 `w-full`（同一个元素上放两个**基础**宽度类才会争，
           那样谁生效取决于产物里的先后，已踩过）。 */}
-      <div className="relative aspect-square w-full max-w-[210px] overflow-hidden rounded-xl bg-surface max-[759px]:w-[104px] max-[759px]:max-w-none max-[759px]:shrink-0 max-[759px]:rounded-lg">
+      <div className="relative aspect-square w-full max-w-[210px] overflow-hidden rounded-xl bg-secondary max-[759px]:w-[104px] max-[759px]:max-w-none max-[759px]:shrink-0 max-[759px]:rounded-lg">
         {picked ? (
           // 本地选中的图直接预览（不必等后端），改成什么一目了然
           <img src={picked} alt="新封面预览" className="size-full object-cover" />
@@ -114,7 +116,7 @@ export function CoverEditor({
               onError={() => { setCacheCoverOk(false); setCacheTried(true); }}
             />
             {cacheTried && !cacheCoverOk && (
-              <div className="grid size-full place-items-center px-2 text-center text-cap leading-4 text-ink-4 max-[759px]:text-micro max-[759px]:leading-3.5">
+              <div className="grid size-full place-items-center px-2 text-center text-xs leading-4 text-foreground/40 max-[759px]:text-xs max-[759px]:leading-3.5">
                 文件里没有内嵌封面
               </div>
             )}
@@ -132,20 +134,9 @@ export function CoverEditor({
             onClick={onRefresh}
             title="重新取这张封面"
             aria-label="重新取封面"
-            className="absolute right-1.5 bottom-1.5 flex size-6 items-center justify-center rounded-full bg-black/55 text-ink-2 backdrop-blur-sm transition-colors hover:bg-black/75 hover:text-ink max-[759px]:size-5"
+            className="absolute right-1.5 bottom-1.5 flex size-6 items-center justify-center rounded-full bg-black/55 text-foreground/70 backdrop-blur-sm transition-colors hover:bg-black/75 hover:text-foreground max-[759px]:size-5"
           >
-            <svg
-              className="ico-xs"
-              viewBox="0 0 16 16"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth={1.6}
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M13 8a5 5 0 1 1-1.6-3.7" />
-              <path d="M13.2 3.2v2.7h-2.7" />
-            </svg>
+            <RotateCcwIcon className="size-3.5" />
           </button>
         )}
       </div>
@@ -165,13 +156,9 @@ export function CoverEditor({
         />
 
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="h-8 rounded-full bg-surface px-3 text-note text-ink-2 transition-colors hover:bg-surface-hover"
-          >
+          <Button variant="secondary" size="sm" onClick={() => fileRef.current?.click()}>
             {picked || hasCover ? '更换封面' : '选择封面'}
-          </button>
+          </Button>
           {(picked || hasCover) && (
             <button
               type="button"
@@ -180,15 +167,15 @@ export function CoverEditor({
                 onPick(null);
                 onRemove();
               }}
-              className="h-8 rounded-full px-3 text-note text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+              className="h-8 rounded-full px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               移除封面
             </button>
           )}
         </div>
 
-        {err && <p className="text-cap leading-4 text-accent">{err}</p>}
-        {picked && <p className="text-cap leading-4 text-accent">封面随「保存」存进数据库；要让文件里也换，用「同步到文件」。</p>}
+        {err && <p className="text-xs leading-4 text-primary">{err}</p>}
+        {picked && <p className="text-xs leading-4 text-primary">封面随「保存」存进数据库；要让文件里也换，用「同步到文件」。</p>}
 
         {children}
 
@@ -197,7 +184,7 @@ export function CoverEditor({
          * 把上下两块隔开，整体看着很乱；放到末尾它就只是一句脚注。
          * 「刷新」已移到图片角上（它本来就是「重取这张图」）。
          */}
-        <p className="text-micro leading-4 text-ink-4">列表页可能显示专辑封面</p>
+        <p className="text-xs leading-4 text-foreground/40">列表页可能显示专辑封面</p>
       </div>
     </div>
   );

@@ -72,7 +72,7 @@ export function CollectionHeader({
               label={fallbackLabel}
             />
           ) : (
-            <div className="grid size-[240px] place-items-center rounded-xl bg-gradient-to-br from-[#3a3b44] to-[#1b1c20] text-[64px] text-white/80 max-[900px]:size-[180px] max-[640px]:size-[132px]">
+            <div className="grid size-[240px] place-items-center rounded-xl bg-muted text-[64px] text-muted-foreground max-[900px]:size-[180px] max-[640px]:size-[132px]">
               ♥
             </div>
           )
@@ -80,8 +80,8 @@ export function CollectionHeader({
         {/* 图上压字：只在有封面时出现（没有封面就别把字压在色块上） */}
         {coverId && titleOnCover && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 rounded-b-xl bg-gradient-to-t from-black/75 to-transparent px-4 pt-8 pb-3">
-            <div className="truncate text-lead font-medium text-white">{title}</div>
-            {subtitle && <div className="truncate text-cap text-white/60">{subtitle}</div>}
+            <div className="truncate text-base font-medium text-white">{title}</div>
+            {subtitle && <div className="truncate text-xs text-white/60">{subtitle}</div>}
           </div>
         )}
       </div>
@@ -90,8 +90,8 @@ export function CollectionHeader({
         <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">
           {title}
         </h1>
-        {subtitle && <div className="mt-1.5 text-nav text-ink-2">{subtitle}</div>}
-        {meta && <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-nav text-ink-3">{meta}</div>}
+        {subtitle && <div className="mt-1.5 text-sm text-foreground/70">{subtitle}</div>}
+        {meta && <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-sm text-muted-foreground">{meta}</div>}
         {actions && <div className="mt-5 flex flex-wrap items-center gap-2.5">{actions}</div>}
       </div>
       </div>

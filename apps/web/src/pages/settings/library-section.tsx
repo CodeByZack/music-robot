@@ -8,6 +8,17 @@ import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf } from '@/lib/session.tsx';
 import { useAsync, type AsyncState } from '@/lib/use-async.tsx';
+import { Input } from '@/components/ui/input.tsx';
+import { Field, FieldError } from '@/components/ui/field.tsx';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
+import {
+  CheckIcon,
+  ClockIcon,
+  FolderIcon,
+} from 'lucide-react';
+import { PlayGlyph } from '@/components/transport-icons.tsx';
 
 /**
  * 设置 → 音乐库（**仅 admin 可见**）。
@@ -24,14 +35,6 @@ import { useAsync, type AsyncState } from '@/lib/use-async.tsx';
  * 是同一件事的两半（插件决定抓什么、这个开关决定结果落哪），放在这里只会让人来回跳。
  */
 
-function FolderIcon({ className }: { className?: string }) {
-  return (
-    <svg className={className} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      <path d="M2 4.6c0-.6.5-1.1 1.1-1.1h3l1.4 1.6h5.4c.6 0 1.1.5 1.1 1.1v5.2c0 .6-.5 1.1-1.1 1.1H3.1c-.6 0-1.1-.5-1.1-1.1z" />
-    </svg>
-  );
-}
-
 /** 一个库根：一个路径框 + 一颗「移除」。路径框做成输入框的样子，是参考图的手势。 */
 function RootRow({
   root,
@@ -46,11 +49,11 @@ function RootRow({
   const showResolved = root.resolved !== null && root.resolved !== root.path;
   const damaged = !root.readable || root.nested_in !== null;
   return (
-    <div className="border-b border-line-weak py-3 last:border-b-0">
+    <div className="border-b border-border/60 py-3 last:border-b-0">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md bg-black/25 px-3 py-2">
-          <FolderIcon className="ico-sm shrink-0 text-ink-4" />
-          <code className="min-w-0 flex-1 truncate font-mono text-note text-ink" title={root.path}>
+        <div className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md bg-muted/60 px-3 py-2">
+          <FolderIcon className="size-4 shrink-0 text-foreground/40" />
+          <code className="min-w-0 flex-1 truncate font-mono text-sm text-foreground" title={root.path}>
             {root.path}
           </code>
           {/* 正常的一根不挂徽标（「可读」是常态，不是信息）；只有出问题才在路径后面点一下。 */}
@@ -65,21 +68,21 @@ function RootRow({
       </div>
       {/* 只有出问题时才有第二行 —— 正常的一根就是一行，列表才读得快。 */}
       {damaged && (
-        <div className="mt-1.5 space-y-1 text-cap leading-5 text-ink-4">
+        <div className="mt-1.5 space-y-1 text-xs leading-5 text-foreground/40">
           {root.nested_in && (
-            <div className="text-accent">
+            <div className="text-primary">
               嵌在 <code className="font-mono">{root.nested_in}</code> 里，同一批文件会被扫两遍 ——
               建议只留外层。
             </div>
           )}
           {!root.readable && (
-            <div className="text-accent">
+            <div className="text-primary">
               服务端看不到这个目录（外接盘没挂上 / 路径拼错 / 权限不够），扫描时整根跳过。
             </div>
           )}
           {showResolved && (
             <div>
-              实际指向 <code className="font-mono text-ink-3">{root.resolved}</code>
+              实际指向 <code className="font-mono text-muted-foreground">{root.resolved}</code>
             </div>
           )}
         </div>
@@ -97,12 +100,25 @@ function RootRow({
  * 界面必须把「现在是哪一态」说清楚（`roots_source`）：说不清就会出现反向的旧陷阱 ——
  * 用户改了 `.env`、重启、什么都没变，还不知道为什么。
  */
+/**
+ * 只校验「别交空串」。**「存在且是目录」不在前端猜** —— 那是后端 `library_roots::validate`
+ * 的判断（它读的是服务端文件系统，前端猜不准，猜错只会挡掉合法的路径）。
+ */
+const rootSchema = z.object({
+  path: z.string().min(1, '填一个库根路径'),
+});
+type RootValues = z.infer<typeof rootSchema>;
+
 function RootsPanel({ stats, onChanged }: { stats: LibraryStats; onChanged: () => void }) {
-  const [extra, setExtra] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const toast = useToast();
   const paths = stats.roots.map((r) => r.path);
+  const form = useForm<RootValues>({
+    resolver: zodResolver(rootSchema),
+    defaultValues: { path: '' },
+  });
+  const { errors } = form.formState;
 
   /** 一次改动 = 发**全量**列表（后端就是这么定的：增量要处理「删的是哪一条」的歧义）。 */
   async function save(next: string[]) {
@@ -110,7 +126,7 @@ function RootsPanel({ stats, onChanged }: { stats: LibraryStats; onChanged: () =
     setErr(null);
     try {
       await api.library.setRoots(next);
-      setExtra('');
+      form.reset();
       toast('曲库路径已更新');
       onChanged();
     } catch (e) {
@@ -139,24 +155,30 @@ function RootsPanel({ stats, onChanged }: { stats: LibraryStats; onChanged: () =
 
       {err && <PanelAlert>{err}</PanelAlert>}
 
-      {/* 2026-11-20：输入框底色从 black/30（在 #0a0a0b 上等于没有）换成 surface（8% 白）——
+      {/* 2026-11-20：输入框底色从 black/30（在深色底上等于没有）换成 surface（8% 白）——
           「有底的面 = 可以输入」才立得住；上面那些只读的路径没有底。 */}
-      <div className="flex flex-wrap items-center gap-2 pt-3">
-        <input
-          value={extra}
-          onChange={(e) => setExtra(e.target.value)}
-          placeholder="/Volumes/外接盘/Music"
-          spellCheck={false}
-          disabled={busy}
-          className="h-9 min-w-[220px] flex-1 rounded-md bg-surface px-3 font-mono text-note text-ink outline-none placeholder:text-ink-4 focus:ring-1 focus:ring-accent"
-        />
-        <PanelButton
-          onClick={() => save([...paths, extra.trim()])}
-          disabled={busy || extra.trim() === ''}
-        >
+      <form
+        onSubmit={form.handleSubmit((v) => save([...paths, v.path.trim()]))}
+        className="flex flex-wrap items-start gap-2 pt-3"
+      >
+        {/* Field 自带 w-full，直接放进 flex 行会把「添加」挤到下一行 —— 外面再包一层占位 */}
+        <div className="min-w-[220px] flex-1">
+          <Field data-invalid={errors.path ? true : undefined}>
+            <Input
+              {...form.register('path')}
+              placeholder="/Volumes/外接盘/Music"
+              spellCheck={false}
+              disabled={busy}
+              aria-invalid={!!errors.path}
+              className="h-9 font-mono text-sm"
+            />
+            <FieldError errors={[errors.path]} />
+          </Field>
+        </div>
+        <PanelButton type="submit" disabled={busy}>
           添加
         </PanelButton>
-      </div>
+      </form>
     </Panel>
   );
 }
@@ -219,27 +241,23 @@ export function LibrarySection() {
         hint="只读文件，不改内容；新进来的歌一律先算「待刮削」。"
         actions={
           <PanelButton onClick={startScan} disabled={running}>
-            <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
-              <path d="M5 3.5v9L13 8z" />
-            </svg>
+            <PlayGlyph className="size-4" />
             {running ? '扫描中…' : '开始扫描'}
           </PanelButton>
         }
       >
         {/* 参考图里这一行是「绿勾 + 上次扫描：…」。系统里没有「成功色」这个令牌
             （彩色只留给强调色），所以勾用 ink-3，失败时才转成强调色。 */}
-        <div className="flex flex-wrap items-center gap-2 py-3 text-note">
-          <svg className="ico-sm shrink-0 text-ink-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M3 8.4 6.2 11.6 13 4.8" />
-          </svg>
+        <div className="flex flex-wrap items-center gap-2 py-3 text-sm">
+          <CheckIcon className="size-4 shrink-0 text-muted-foreground" />
           {last?.last_finished_at != null ? (
             <>
-              <span className={last.last_ok ? 'text-ink-2' : 'text-accent'}>
+              <span className={last.last_ok ? 'text-foreground/70' : 'text-primary'}>
                 上次扫描 {fmtTime(last.last_finished_at)} · {last.last_ok ? '成功' : '失败'}
               </span>
               {last.last_message && (
                 <span
-                  className="min-w-0 flex-1 truncate text-cap text-ink-4"
+                  className="min-w-0 flex-1 truncate text-xs text-foreground/40"
                   title={last.last_message}
                 >
                   {last.last_message}
@@ -247,7 +265,7 @@ export function LibrarySection() {
               )}
             </>
           ) : (
-            <span className="text-ink-3">还没扫过</span>
+            <span className="text-muted-foreground">还没扫过</span>
           )}
         </div>
         {scanJob && <Progress job={scanJob} />}
@@ -324,23 +342,20 @@ function AutoScanPanel({ auto }: { auto: AsyncState<Awaited<ReturnType<typeof ap
         />
       </div>
 
-      {err && <p className="pb-2 text-note text-accent">{err}</p>}
+      {err && <p className="pb-2 text-sm text-primary">{err}</p>}
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-line-weak py-3 text-note text-ink-3">
-        <svg className="ico-sm shrink-0 text-ink-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <circle cx="8" cy="8" r="5.6" />
-          <path d="M8 5v3.2l2 1.2" />
-        </svg>
+      <div className="flex flex-wrap items-center gap-2 border-t border-border/60 py-3 text-sm text-muted-foreground">
+        <ClockIcon className="size-4 shrink-0 text-foreground/40" />
         {on ? (
           <span>
             下次扫描{' '}
-            <span className="text-ink-2">
+            <span className="text-foreground/70">
               {data.next_run_at !== null ? fmtTime(data.next_run_at) : '—'}
             </span>
-            <span className="text-ink-4"> · 每 {data.interval_minutes} 分钟</span>
+            <span className="text-foreground/40"> · 每 {data.interval_minutes} 分钟</span>
           </span>
         ) : (
-          <span className="text-ink-3">已关闭 —— 只在手动点「开始扫描」时扫。</span>
+          <span className="text-muted-foreground">已关闭 —— 只在手动点「开始扫描」时扫。</span>
         )}
       </div>
     </Panel>

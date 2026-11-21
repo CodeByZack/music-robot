@@ -10,6 +10,7 @@ import SongTable from '@/components/song-table.tsx';
 import { api } from '@/lib/client.ts';
 import { useDensity } from '@/lib/density.ts';
 import { ErrorNote, useAsync } from '@/lib/use-async.tsx';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs.tsx';
 
 /**
  * 歌手详情。
@@ -67,33 +68,20 @@ export default function ArtistPage() {
 
       {/* 一张专辑都没有的歌手：没得切，直接给歌曲列表 */}
       {hasAlbums && (
-        <div
-          role="tablist"
-          className="mb-5 flex items-center gap-1 border-b border-line-weak"
+        <Tabs
+          value={tab}
+          onValueChange={(v: string) => setTab(v as 'albums' | 'songs')}
+          className="mb-5"
         >
-          {(
-            [
-              ['albums', '专辑'],
-              ['songs', '歌曲'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={tab === id}
-              onClick={() => setTab(id)}
-              className={[
-                '-mb-px px-3 py-2.5 text-nav transition-colors',
-                tab === id
-                  ? 'border-b-2 border-accent font-medium text-ink'
-                  : 'border-b-2 border-transparent text-ink-3 hover:text-ink',
-              ].join(' ')}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+          <TabsList variant="line" className="w-full justify-start border-b border-border/60">
+            <TabsTrigger value="albums" className="flex-none px-3">
+              专辑
+            </TabsTrigger>
+            <TabsTrigger value="songs" className="flex-none px-3">
+              歌曲
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
       )}
 
       {tab === 'albums' && hasAlbums ? (
@@ -107,10 +95,10 @@ export default function ArtistPage() {
                 glyphClass="text-2xl"
                 label={a.name}
               />
-              <div className="mt-2 overflow-hidden text-nav font-medium text-ellipsis whitespace-nowrap group-hover:text-ink">
+              <div className="mt-2 overflow-hidden text-sm font-medium text-ellipsis whitespace-nowrap group-hover:text-foreground">
                 {a.name}
               </div>
-              <div className="text-xs leading-5 text-ink-3">{a.song_count} 首</div>
+              <div className="text-xs leading-5 text-muted-foreground">{a.song_count} 首</div>
             </Link>
           ))}
         </div>

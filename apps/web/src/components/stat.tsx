@@ -29,16 +29,16 @@ export function Stat({
       <b className="truncate text-2xl leading-8 font-semibold tabular-nums max-[640px]:text-xl">
         {value}
       </b>
-      {unit && <span className="shrink-0 text-cap text-ink-3">{unit}</span>}
+      {unit && <span className="shrink-0 text-xs text-muted-foreground">{unit}</span>}
     </div>
   );
 
   if (variant === 'tile') {
     return (
-      <div className="border-b border-line/70 py-4">
-        <div className="text-cap text-ink-4">{label}</div>
+      <div className="border-b border-border/70 py-4">
+        <div className="text-xs text-foreground/40">{label}</div>
         <div className="mt-1.5">{number}</div>
-        {hint && <div className="mt-0.5 text-cap text-ink-4">{hint}</div>}
+        {hint && <div className="mt-0.5 text-xs text-foreground/40">{hint}</div>}
       </div>
     );
   }
@@ -46,7 +46,7 @@ export function Stat({
   return (
     <div className="min-w-0">
       {number}
-      <div className="mt-0.5 truncate text-cap text-ink-4">{label}</div>
+      <div className="mt-0.5 truncate text-xs text-foreground/40">{label}</div>
     </div>
   );
 }

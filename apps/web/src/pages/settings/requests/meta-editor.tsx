@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { SongRequest } from '@music-robot/core';
 import { Act } from '@/components/act.tsx';
+import { Input } from '@/components/ui/input.tsx';
 
 /**
  * 就地改请求的歌曲信息。
@@ -32,24 +33,24 @@ export function MetaEditor({
     note !== (req.note ?? '');
 
   return (
-    <div className="mt-3 rounded-lg border border-line-weak bg-black/25 p-3">
-      <p className="mb-2 text-cap text-ink-3">
+    <div className="mt-3 rounded-lg border border-border/60 bg-muted/60 p-3">
+      <p className="mb-2 text-xs text-muted-foreground">
         改完信息后，这条请求下待确认的候选会作废 —— 重新点「搜索下载」按新信息再搜一次
       </p>
       <div className="grid grid-cols-[76px_minmax(0,1fr)] items-center gap-x-2 gap-y-2">
-        <span className="text-right text-cap text-ink-4">歌名</span>
-        <input value={title} onChange={(e) => setTitle(e.target.value)} className={FIELD} />
-        <span className="text-right text-cap text-ink-4">歌手</span>
-        <input
+        <span className="text-right text-xs text-foreground/40">歌名</span>
+        <Input value={title} onChange={(e) => setTitle(e.target.value)} />
+        <span className="text-right text-xs text-foreground/40">歌手</span>
+        <Input
           value={artist}
           onChange={(e) => setArtist(e.target.value)}
           placeholder="补上歌手，搜到的就不会是别人唱的了"
-          className={FIELD}
+         
         />
-        <span className="text-right text-cap text-ink-4">专辑</span>
-        <input value={album} onChange={(e) => setAlbum(e.target.value)} className={FIELD} />
-        <span className="text-right text-cap text-ink-4">备注</span>
-        <input value={note} onChange={(e) => setNote(e.target.value)} className={FIELD} />
+        <span className="text-right text-xs text-foreground/40">专辑</span>
+        <Input value={album} onChange={(e) => setAlbum(e.target.value)} />
+        <span className="text-right text-xs text-foreground/40">备注</span>
+        <Input value={note} onChange={(e) => setNote(e.target.value)} />
       </div>
       <div className="mt-3 flex gap-2">
         <Act
@@ -66,6 +67,3 @@ export function MetaEditor({
 }
 
 /** 编辑器里的小输入框（和拒绝理由那条同款）。 */
-const FIELD =
-  'h-8 min-w-0 rounded-md border-0 bg-surface-hover px-3 text-note text-ink outline-0 placeholder:text-ink-4';
-

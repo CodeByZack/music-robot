@@ -40,7 +40,7 @@ export default function Cover({
   const initial = (label ?? '').trim().charAt(0);
 
   return (
-    <div className={`relative ${className} ${rounded} overflow-hidden bg-surface`}>
+    <div className={`relative ${className} ${rounded} overflow-hidden bg-secondary`}>
       {ok ? (
         <img
           src={api.library.coverUrl(id)}

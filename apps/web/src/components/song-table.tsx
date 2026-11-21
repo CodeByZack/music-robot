@@ -8,10 +8,17 @@ import { mmss } from '@/lib/format.ts';
 export { mmss };
 import { usePlayer } from '@/lib/player.tsx';
 import { MenuButton, type MenuItem } from '@/components/menu.tsx';
+import { Button } from '@/components/button.tsx';
 import { useToast } from '@/components/toast.tsx';
 import { AddToPlaylistDialog } from '@/components/add-to-playlist-dialog.tsx';
 import { ReportDialog } from '@/components/report-dialog.tsx';
 import { useSession } from '@/lib/session.tsx';
+import {
+  HeartIcon,
+  MoreHorizontalIcon,
+  Volume2Icon,
+} from 'lucide-react';
+import { PlayGlyph } from '@/components/transport-icons.tsx';
 
 /**
  * 「脏标签」徽标 —— **判断在后端**（`song_json` 里的 `ad_tags`），前端只负责画。
@@ -21,7 +28,7 @@ import { useSession } from '@/lib/session.tsx';
  */
 function DirtyTag() {
   return (
-    <span className="ml-1.5 inline-flex h-4 items-center rounded-xs bg-accent-soft px-1.5 text-micro tracking-[.04em] text-accent">
+    <span className="ml-1.5 inline-flex h-4 items-center rounded-xs bg-secondary px-1.5 text-xs tracking-[.04em] text-primary">
       脏标签
     </span>
   );
@@ -154,11 +161,7 @@ function RowMenu({ song, onRemove, onMoveUp, onMoveDown }: {
           : []),
       ]}
     >
-      <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor">
-        <circle cx="3.4" cy="8" r="1.3" />
-        <circle cx="8" cy="8" r="1.3" />
-        <circle cx="12.6" cy="8" r="1.3" />
-      </svg>
+      <MoreHorizontalIcon className="size-4" />
       </MenuButton>
       {reporting && (
         <ReportDialog
@@ -258,21 +261,21 @@ export default function SongTable({
     <div className="w-full overflow-x-auto">
       <table className="w-full min-w-0 table-fixed border-collapse text-sm">
         <thead>
-          <tr className="text-cap font-normal text-ink-4">
+          <tr className="text-xs font-normal text-foreground/40">
             {showIndex && (
-              <th className="w-[44px] border-b border-line px-3 pb-2.5 text-left max-[640px]:hidden">#</th>
+              <th className="w-[44px] border-b border-border px-3 pb-2.5 text-left max-[640px]:hidden">#</th>
             )}
-            <th className="border-b border-line px-3 pb-2.5 text-left">标题</th>
+            <th className="border-b border-border px-3 pb-2.5 text-left">标题</th>
             {showArtist && (
-              <th className="w-[20%] border-b border-line px-3 pb-2.5 text-left max-[900px]:hidden">歌手</th>
+              <th className="w-[20%] border-b border-border px-3 pb-2.5 text-left max-[900px]:hidden">歌手</th>
             )}
             {showAlbum && (
-              <th className="w-[22%] border-b border-line px-3 pb-2.5 text-left max-[1100px]:hidden">专辑</th>
+              <th className="w-[22%] border-b border-border px-3 pb-2.5 text-left max-[1100px]:hidden">专辑</th>
             )}
-            <th className="w-[96px] border-b border-line px-3 pb-2.5 text-left max-[1024px]:hidden">格式</th>
-            <th className="w-[58px] border-b border-line px-3 pb-2.5 text-right">时长</th>
-            <th className="w-[40px] border-b border-line px-2 pb-2.5 text-center max-[640px]:hidden" />
-            <th className="w-[38px] border-b border-line px-2 pb-2.5 text-left" />
+            <th className="w-[96px] border-b border-border px-3 pb-2.5 text-left max-[1024px]:hidden">格式</th>
+            <th className="w-[58px] border-b border-border px-3 pb-2.5 text-right">时长</th>
+            <th className="w-[40px] border-b border-border px-2 pb-2.5 text-center max-[640px]:hidden" />
+            <th className="w-[38px] border-b border-border px-2 pb-2.5 text-left" />
           </tr>
         </thead>
         <tbody>
@@ -311,38 +314,34 @@ export default function SongTable({
                   : undefined
               }
               className={[
-                "group relative cursor-pointer transition-colors hover:bg-surface-hover",
+                "group relative cursor-pointer transition-colors hover:bg-accent",
                 rowH,
-                "border-b border-line-weak",
+                "border-b border-border/60",
                 // 斑马纹极淡：只为「横着读一行不串行」，不该被看见
-                i % 2 === 1 ? "bg-white/[.015]" : "",
+                i % 2 === 1 ? "bg-foreground/[.015]" : "",
                 // 正在播放：左边一条 2px 的强调色竖线。用**行上的 inset 阴影**画，不占一格 ——
                 // 以前这里多渲染了一个 <td>，于是正在播放的那一行整行右移一列（标题跑到歌手列）。
                 // 阴影不参与表格布局，窄屏把序号列藏掉时也还在。
-                playingId === s.id ? "bg-accent-soft shadow-[inset_2px_0_0_var(--color-accent)]" : "",
+                playingId === s.id ? "bg-secondary shadow-[inset_2px_0_0_var(--ring)]" : "",
                 drag && drag.over === i && drag.from !== i
                   ? drag.from > i
-                    ? "shadow-[inset_0_2px_0_var(--color-accent)]"
-                    : "shadow-[inset_0_-2px_0_var(--color-accent)]"
+                    ? "shadow-[inset_0_2px_0_var(--ring)]"
+                    : "shadow-[inset_0_-2px_0_var(--ring)]"
                   : "",
                 drag && drag.from === i ? "opacity-40" : "",
               ].join(" ")}
             >
               {showIndex && (
-                <td className="px-3 text-xs text-ink-4 tabular-nums max-[640px]:hidden">
+                <td className="px-3 text-xs text-foreground/40 tabular-nums max-[640px]:hidden">
                   {playingId === s.id ? (
-                    <span className="inline-flex text-accent" aria-label="正在播放">
-                      <svg className="ico-xs" viewBox="0 0 16 16" fill="currentColor">
-                        <path d="M3 6h2.5L9 3v10L5.5 10H3z" />
-                      </svg>
+                    <span className="inline-flex text-primary" aria-label="正在播放">
+                      <Volume2Icon className="size-3.5" />
                     </span>
                   ) : (
                     <>
                       <span className="group-hover:hidden">{String(i + 1).padStart(2, "0")}</span>
-                      <span className="hidden text-ink group-hover:inline">
-                        <svg className="ico-xs" viewBox="0 0 16 16" fill="currentColor">
-                          <path d="M5 3.5v9L13 8z" />
-                        </svg>
+                      <span className="hidden text-foreground group-hover:inline">
+                        <PlayGlyph className="size-3.5" />
                       </span>
                     </>
                   )}
@@ -358,13 +357,13 @@ export default function SongTable({
                     <span
                       className={[
                         "block overflow-hidden font-medium text-ellipsis whitespace-nowrap",
-                        playingId === s.id ? "text-accent" : "text-ink",
+                        playingId === s.id ? "text-primary" : "text-foreground",
                       ].join(" ")}
                     >
                       {s.title ?? "（无标题）"}
                     </span>
                     {/* 窄屏没有单独的「歌手」列，副行补上，信息不丢 */}
-                    <span className="block overflow-hidden text-xs leading-5 text-ellipsis whitespace-nowrap text-ink-3 min-[901px]:hidden">
+                    <span className="block overflow-hidden text-xs leading-5 text-ellipsis whitespace-nowrap text-muted-foreground min-[901px]:hidden">
                       {s.artists ?? "（未知歌手）"}
                       {s.ad_tags && <DirtyTag />}
                     </span>
@@ -373,14 +372,14 @@ export default function SongTable({
               </td>
 
               {showArtist && (
-              <td className="overflow-hidden px-3 text-ellipsis whitespace-nowrap text-ink-2 max-[900px]:hidden">
+              <td className="overflow-hidden px-3 text-ellipsis whitespace-nowrap text-foreground/70 max-[900px]:hidden">
                 {s.artists ?? "—"}
                 {s.ad_tags && <DirtyTag />}
               </td>
               )}
 
               {showAlbum && (
-                <td className="overflow-hidden px-3 text-ellipsis whitespace-nowrap text-ink-3 max-[1100px]:hidden">
+                <td className="overflow-hidden px-3 text-ellipsis whitespace-nowrap text-muted-foreground max-[1100px]:hidden">
                   {s.album ?? "—"}
                 </td>
               )}
@@ -389,21 +388,18 @@ export default function SongTable({
                 <FormatBadge format={s.format} bitrate={s.bitrate_bps} />
               </td>
 
-              <td className="px-3 text-right text-ink-2 tabular-nums">{mmss(s.duration_ms)}</td>
+              <td className="px-3 text-right text-foreground/70 tabular-nums">{mmss(s.duration_ms)}</td>
 
               <td className="px-2 text-center max-[640px]:hidden">
-                <button
-                  onClick={(e) => void fav.toggle(s, e)}
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={(e: React.MouseEvent) => void fav.toggle(s, e)}
                   title={fav.ids.has(s.id) ? "取消收藏" : "收藏"}
-                  className={[
-                    "inline-flex size-7 items-center justify-center rounded-full transition-colors hover:bg-surface-hover",
-                    fav.ids.has(s.id) ? "text-like" : "text-ink-4",
-                  ].join(" ")}
+                  className={fav.ids.has(s.id) ? "text-red-400" : "text-foreground/40"}
                 >
-                  <svg className="ico-sm" viewBox="0 0 16 16" fill={fav.ids.has(s.id) ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.4}>
-                    <path d="M8 13.5S2.5 10.2 2.5 6.4A2.9 2.9 0 0 1 8 5a2.9 2.9 0 0 1 5.5 1.4c0 3.8-5.5 7.1-5.5 7.1z" />
-                  </svg>
-                </button>
+                  <HeartIcon fill={fav.ids.has(s.id) ? "currentColor" : "none"} />
+                </Button>
               </td>
 
               <td className="px-2">

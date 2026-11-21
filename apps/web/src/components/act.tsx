@@ -13,6 +13,7 @@ export function Act({
   disabled,
   danger,
   primary,
+  secondary,
 }: {
   children: ReactNode;
   onClick: () => void;
@@ -20,14 +21,12 @@ export function Act({
   danger?: boolean;
   /** 主操作（一行里只该有一颗） */
   primary?: boolean;
+  /** 次要强调：描边，不是实底。列表里重复出现的主操作该用它 */
+  secondary?: boolean;
 }) {
+  const variant = danger ? 'danger' : primary ? 'primary' : secondary ? 'secondary' : 'ghost';
   return (
-    <Button
-      size="sm"
-      variant={danger ? 'danger' : primary ? 'primary' : 'ghost'}
-      onClick={onClick}
-      disabled={disabled}
-    >
+    <Button size="sm" variant={variant} onClick={onClick} disabled={disabled}>
       {children}
     </Button>
   );

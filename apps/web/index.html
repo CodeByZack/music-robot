@@ -1,9 +1,20 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <meta name="theme-color" content="#14121b" />
+    <!-- 装成 PWA 之后的状态栏 / 地址栏底色。和 --background（暗色）同一个值。 -->
+    <meta name="theme-color" content="#0a0a0a" />
+    <!-- 可安装：只需要 manifest + 图标，**不需要 service worker**
+         （2026-11-21 用 Chrome 158 的 Page.getInstallabilityErrors 实测：
+         manifest + 192/512 图标 → 错误列表为空；不注册 SW 也能装）。
+         ⚠️ 前提是**安全上下文**：http://127.0.0.1 / localhost 算，
+         http://<局域网 IP> 不算 —— 那里连 navigator.serviceWorker 都不存在。 -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-title" content="music-robot" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>music-robot</title>
   </head>
   <body>

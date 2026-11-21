@@ -1,11 +1,18 @@
+import { Skeleton as SkeletonPrimitive } from '@/components/ui/skeleton.tsx';
+
 /**
- * 骨架屏。以前载入态是一行「读取中…」灰字 —— 页面会先塌下去再撑开，
- * 观感上比慢本身更糟。骨架至少把版式先占住。
+ * 骨架屏。载入态先把版式占住，避免「塌下去再撑开」。
  *
- * \`motion-safe:\` 前缀：系统里开了「减少动态效果」就不闪。
+ * 底色与闪动来自 shadcn 的 Skeleton（bg-muted + animate-pulse），
+ * 这里只补一条：系统开了「减少动态效果」就不闪（motion-reduce）。
+ * 行高与真表一致（56px），载入完成时不会跳。
  */
 export function Skeleton({ className = '' }: { className?: string }) {
-  return <div className={`motion-safe:animate-pulse rounded-md bg-white/[.06] ${className}`} />;
+  return (
+    <SkeletonPrimitive
+      className={['rounded-md motion-reduce:animate-none', className].join(' ')}
+    />
+  );
 }
 
 /** 曲目表 / 列表的骨架。行高与真表一致（56px），载入完成时不会跳。 */
@@ -26,7 +33,7 @@ export function ListSkeleton({ rows = 8 }: { rows?: number }) {
   );
 }
 
-/** 网格骨架（专辑 / 歌手 / 歌单）。卡片尺寸与真网格一致，避免载入完跳一下。 */
+/** 网格骨架（专辑 / 歌手 / 歌单）。卡片尺寸与真网格一致。 */
 export function GridSkeleton({ count = 12 }: { count?: number }) {
   return (
     <div

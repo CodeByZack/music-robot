@@ -1,4 +1,6 @@
 import { useNavigate } from 'react-router';
+import { ChevronLeftIcon } from 'lucide-react';
+import { Button } from '@/components/button.tsx';
 
 /**
  * 详情页左上角的「返回」。
@@ -15,23 +17,9 @@ export function BackLink({ fallback }: { fallback: string }) {
   const canGoBack = (window.history.state?.idx ?? 0) > 0;
 
   return (
-    <button
-      type="button"
-      onClick={() => (canGoBack ? navigate(-1) : navigate(fallback))}
-      className="inline-flex h-8 items-center gap-1 rounded-md pr-2 text-nav text-ink-3 transition-colors hover:text-ink"
-    >
-      <svg
-        className="ico-xs"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth={1.8}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M10 3.5 5 8l5 4.5" />
-      </svg>
+    <Button variant="ghost" size="sm" onClick={() => (canGoBack ? navigate(-1) : navigate(fallback))}>
+      <ChevronLeftIcon className="size-3.5" />
       返回
-    </button>
+    </Button>
   );
 }

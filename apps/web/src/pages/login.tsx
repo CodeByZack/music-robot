@@ -1,6 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { api } from '@/lib/client.ts';
 import { messageOf, useSession } from '@/lib/session.tsx';
+import { Button } from '@/components/button.tsx';
+import { Checkbox } from '@/components/ui/checkbox.tsx';
+import { Field, FieldError, FieldLabel } from '@/components/ui/field.tsx';
+import { Input } from '@/components/ui/input.tsx';
+import { Label } from '@/components/ui/label.tsx';
+import { MusicIcon } from 'lucide-react';
 
 /**
  * 登录页。形态照 fnOS 那版（不对称构图 + 宽字距全大写小标签 + 白底主按钮），
@@ -17,11 +26,30 @@ import { messageOf, useSession } from '@/lib/session.tsx';
  *   · `false`                    → 只显示登录，跟以前一样。
  * 建号成功后**直接登录**（register 不返回令牌，顺手调一次 login）。
  */
+/**
+ * 登录 / 建号表单的校验规则。**两种模式共用一份** —— 只有「要不要校验再来一次密码」
+ * 随模式变，拆成两个 schema 只会让同一句话写两遍。
+ *
+ * 不在这里 `.trim()`：那会让 zod 的输入类型和输出类型分叉，RHF 的泛型跟着变复杂；
+ * 用户名在提交时 trim 一次就够了。
+ */
+const makeSchema = (registering: boolean) =>
+  z
+    .object({
+      username: z.string().min(1, '请输入用户名'),
+      password: z.string().min(1, '请输入密码'),
+      confirm: z.string(),
+    })
+    .superRefine((v, ctx) => {
+      if (registering && v.password !== v.confirm) {
+        ctx.addIssue({ code: 'custom', path: ['confirm'], message: '两次输入的密码不一致' });
+      }
+    });
+
+type LoginValues = z.infer<ReturnType<typeof makeSchema>>;
+
 export default function LoginPage() {
   const { login } = useSession();
-  const [username, setUsername] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   /** 库里有没有用户 —— null = 还在问后端，按钮先不给。 */
@@ -45,20 +73,23 @@ export default function LoginPage() {
   }, []);
 
   const registering = mode === 'register';
+  const schema = useMemo(() => makeSchema(registering), [registering]);
+  const form = useForm<LoginValues>({
+    resolver: zodResolver(schema),
+    defaultValues: { username: '', password: '', confirm: '' },
+  });
+  const { errors } = form.formState;
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  /** 到这里说明 zod 已经过了；剩下的错误只可能是服务端给的。 */
+  async function submit(values: LoginValues) {
     setError(null);
-    if (registering && password !== confirm) {
-      setError('两次输入的密码不一致');
-      return;
-    }
     setBusy(true);
+    const username = values.username.trim();
     try {
       if (registering) {
-        await api.auth.register(username.trim(), password);
+        await api.auth.register(username, values.password);
       }
-      await login(username.trim(), password);
+      await login(username, values.password);
     } catch (err) {
       setError(messageOf(err));
     } finally {
@@ -66,100 +97,107 @@ export default function LoginPage() {
     }
   }
 
-  const field =
-    'h-11 w-full rounded-lg border-0 bg-surface px-4 text-ink outline-0 transition-shadow placeholder:text-ink-4 focus:shadow-[0_0_0_3px_color-mix(in_srgb,var(--color-accent)_34%,transparent)]';
+  // 登录页的输入框比设置页大一档：这一屏只有三个字段，留白优先
+  const inputCls = 'h-11 rounded-lg border-0 bg-secondary px-4 text-base placeholder:text-foreground/40';
 
   return (
     <div className="fixed inset-0 z-50 flex">
-      <span className="absolute top-[38px] left-[40px] text-micro tracking-[.28em] text-ink-4 uppercase max-[640px]:hidden">
+      <span className="absolute top-[38px] left-[40px] text-xs tracking-[.28em] text-foreground/40 uppercase max-[640px]:hidden">
         Personal Music Archive
       </span>
-      <span className="absolute bottom-[38px] left-[40px] text-micro tracking-[.28em] text-ink-4 uppercase max-[640px]:hidden">
+      <span className="absolute bottom-[38px] left-[40px] text-xs tracking-[.28em] text-foreground/40 uppercase max-[640px]:hidden">
         Tracks // Albums // Artists
       </span>
-      <span className="absolute top-1/2 right-[34px] -translate-y-1/2 text-micro tracking-[.3em] text-ink-4 uppercase [writing-mode:vertical-rl] max-[640px]:hidden">
+      <span className="absolute top-1/2 right-[34px] -translate-y-1/2 text-xs tracking-[.3em] text-foreground/40 uppercase [writing-mode:vertical-rl] max-[640px]:hidden">
         music-robot
       </span>
 
       <form
-        onSubmit={submit}
+        onSubmit={form.handleSubmit(submit)}
         className="mr-[14%] ml-auto w-[340px] self-center max-[900px]:mx-auto max-[640px]:w-[calc(100%-40px)]"
       >
         <div className="mb-8 flex items-center gap-3">
-          <span className="flex size-[52px] items-center justify-center rounded-2xl bg-accent-strong text-canvas shadow-[0_1px_4px_#0006]">
-            <svg className="ico-xl" viewBox="0 0 16 16" fill="currentColor">
-              <path d="M6 12.5a2 2 0 1 1-1.5-1.94V4.2l7-1.6v7.4a2 2 0 1 1-1.5-1.94V5.1L6 6.1z" />
-            </svg>
+          <span className="flex size-[52px] items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-sm">
+            <MusicIcon className="size-7 fill-current" />
           </span>
           <span>
-            <b className="block text-brand leading-8 font-semibold">music-robot</b>
-            <span className="text-xs text-ink-3">
+            <b className="block text-3xl leading-8 font-semibold">music-robot</b>
+            <span className="text-xs text-muted-foreground">
               {registering ? '首次使用：创建管理员' : '自建音乐服务器'}
             </span>
           </span>
         </div>
 
-        <label className="mb-4 block">
-          <span className="mb-2 block text-xs text-ink-3">用户名</span>
-          <input
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
+        <Field className="mb-4" data-invalid={errors.username ? true : undefined}>
+          <FieldLabel htmlFor="login-username">用户名</FieldLabel>
+          <Input
+            id="login-username"
+            {...form.register('username')}
             autoComplete="username"
             placeholder="请输入用户名"
-            className={field}
+            aria-invalid={!!errors.username}
+            className={inputCls}
           />
-        </label>
+          <FieldError errors={[errors.username]} />
+        </Field>
 
-        <label className="mb-4 block">
-          <span className="mb-2 block text-xs text-ink-3">密码</span>
-          <input
+        <Field className="mb-4" data-invalid={errors.password ? true : undefined}>
+          <FieldLabel htmlFor="login-password">密码</FieldLabel>
+          <Input
+            id="login-password"
             type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            {...form.register('password')}
             autoComplete={registering ? 'new-password' : 'current-password'}
             placeholder="请输入密码"
-            className={field}
+            aria-invalid={!!errors.password}
+            className={inputCls}
           />
-        </label>
+          <FieldError errors={[errors.password]} />
+        </Field>
 
         {registering && (
-          <label className="mb-4 block">
-            <span className="mb-2 block text-xs text-ink-3">再输一次密码</span>
-            <input
+          <Field className="mb-4" data-invalid={errors.confirm ? true : undefined}>
+            <FieldLabel htmlFor="login-confirm">再输一次密码</FieldLabel>
+            <Input
+              id="login-confirm"
               type="password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
+              {...form.register('confirm')}
               autoComplete="new-password"
               placeholder="请再次输入密码"
-              className={field}
+              aria-invalid={!!errors.confirm}
+              className={inputCls}
             />
-          </label>
+            <FieldError errors={[errors.confirm]} />
+          </Field>
         )}
 
         {error && (
-          <p className="mb-4 rounded-md bg-accent-soft px-4 py-3 text-note leading-[18px] text-accent">
+          <p className="mb-4 rounded-md bg-secondary px-4 py-3 text-sm leading-[18px] text-primary">
             {error}
           </p>
         )}
 
-        <div className="mt-1 mb-5 flex items-center justify-between text-xs text-ink-3">
+        <div className="mt-1 mb-5 flex items-center justify-between text-xs text-muted-foreground">
           {registering ? (
             <span>第一个账号自动成为管理员</span>
           ) : (
-            <label className="flex cursor-pointer items-center gap-2">
-              <input type="checkbox" className="accent-accent" />
-              记住账号
-            </label>
+            <div className="flex items-center gap-2">
+              <Checkbox id="login-remember" />
+              <Label htmlFor="login-remember" className="text-xs text-muted-foreground">
+                记住账号
+              </Label>
+            </div>
           )}
         </div>
 
-        <button
+        <Button
           type="submit"
-          disabled={busy || !username || !password || (registering && !confirm)}
-          className="h-11 w-full rounded-lg bg-ink text-sm font-medium text-canvas transition-opacity hover:opacity-[.88] disabled:cursor-not-allowed disabled:opacity-40"
+          variant="primary"
+          disabled={busy}
+          className="h-11 w-full rounded-lg text-sm font-medium"
         >
           {busy ? (registering ? '创建中…' : '登录中…') : registering ? '创建管理员' : '登录'}
-        </button>
+        </Button>
 
         {canRegister === true && (
           <button
@@ -167,8 +205,9 @@ export default function LoginPage() {
             onClick={() => {
               setMode(registering ? 'login' : 'register');
               setError(null);
+              form.reset();
             }}
-            className="mt-4 w-full text-center text-xs text-ink-3 transition-colors hover:text-ink"
+            className="mt-4 w-full text-center text-xs text-muted-foreground transition-colors hover:text-foreground"
           >
             {registering ? '已经有账号？去登录' : '首次使用？创建管理员'}
           </button>

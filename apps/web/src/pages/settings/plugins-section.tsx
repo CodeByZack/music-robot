@@ -136,16 +136,16 @@ export function PluginsSection() {
         }
       >
         {/* 目录这一行就是这一节的前提条件：路径不存在时，下面「没有插件」不是空列表，是错的。 */}
-        <div className="flex flex-wrap items-center gap-2.5 border-b border-line-weak py-3.5">
+        <div className="flex flex-wrap items-center gap-2.5 border-b border-border/60 py-3.5">
           <code
-            className="min-w-0 flex-1 truncate font-mono text-note text-ink"
+            className="min-w-0 flex-1 truncate font-mono text-sm text-foreground"
             title={data.dirs.scraper}
           >
             {data.dirs.scraper}
           </code>
           {/* 只有「目录不存在」需要点出来 —— 正常时这一行就是路径 + 启用数。 */}
           {!data.dir_exists && <Tag tone="accent">目录不存在</Tag>}
-          <span className="shrink-0 text-cap text-ink-4 tabular-nums">
+          <span className="shrink-0 text-xs text-foreground/40 tabular-nums">
             启用 {scrapers.filter((p) => p.enabled).length} / {total}
           </span>
         </div>
@@ -168,14 +168,14 @@ export function PluginsSection() {
 
         {/* 三种「一个都没有」要说清是哪一种：目录不在 / 目录是空的 / 全被跳过了。 */}
         {!data.dir_exists && (
-          <p className="py-3 text-note leading-5 text-accent">
+          <p className="py-3 text-sm leading-5 text-primary">
             服务端看不到这个目录：刮削会把每首歌都标成<b>失败</b>（不是崩溃）。改配置里的{' '}
             <code className="font-mono">plugins.dir</code> 或环境变量{' '}
             <code className="font-mono">MR_DATA_DIR</code>（插件目录跟着数据根走）后重启服务。
           </p>
         )}
         {data.dir_exists && total === 0 && data.skipped.length === 0 && (
-          <p className="py-3 text-note leading-5 text-accent">
+          <p className="py-3 text-sm leading-5 text-primary">
             目录是空的。放一个单文件插件进去（可参考{' '}
             <code className="font-mono">plugins/examples/example.js</code>）再点「重新加载」。
           </p>
@@ -190,7 +190,7 @@ export function PluginsSection() {
           {data.skipped.map((item) => (
             <Row
               key={`${item.file}-${item.reason}`}
-              label={<code className="font-mono text-note">{item.file}</code>}
+              label={<code className="font-mono text-sm">{item.file}</code>}
               hint={item.reason}
             />
           ))}

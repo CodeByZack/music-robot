@@ -36,18 +36,20 @@ function Gate() {
 
   // 没问完 /auth/me 之前先别渲染 —— 否则刷新页面会闪一下登录页
   if (!ready) {
-    return <div className="grid h-full place-items-center text-nav text-ink-4">载入中…</div>;
+    return <div className="grid h-full place-items-center text-sm text-foreground/40">载入中…</div>;
   }
   if (!user) return <LoginPage />;
 
   return (
     <PlayerProvider>
       <Shell>
-        {/* 页面切换淡入。**只动透明度**：带 transform 的祖先会把 fixed 浮层定位搞坏。
+        {/* 页面切换**不做淡入**（2026-11-21 删掉 `.anim-page`）。
+            整页 opacity 0→1 看起来就是「点一下闪一下」—— 用户反馈的原话。
+            全屏浮层（设置 / 播放 / 编辑）仍然有自己的进出场动画，那才是需要过渡的地方。
+            key 保留：一级路径变了就重挂，页面状态（排序、分页）不该跨页串。
             key 取**一级路径**而不是完整 pathname：/settings/library 与 /settings/stats 是
-            同一页的不同分节，按完整路径变化就会整页重挂 —— 表现为切分节时「闪一下」
-            （全屏浮层的入场动画重放一遍，数据也全部重新拉）。 */}
-        <div key={pageKey} className="anim-page flex min-h-0 flex-1 flex-col">
+            同一页的不同分节，按完整路径变化会整页重挂、数据全部重新拉。 */}
+        <div key={pageKey} className="flex min-h-0 flex-1 flex-col">
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/library" element={<LibraryPage />} />

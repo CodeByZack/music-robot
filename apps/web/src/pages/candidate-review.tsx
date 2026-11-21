@@ -8,6 +8,8 @@ import { mmss } from '@/lib/format.ts';
 import { messageOf } from '@/lib/session.tsx';
 import { ErrorNote, LoadingNote, useAsync } from '@/lib/use-async.tsx';
 import { useOverlayClose } from '@/lib/use-overlay-close.ts';
+import { Input } from '@/components/ui/input.tsx';
+import { Button } from '@/components/button.tsx';
 
 /**
  * 入库前的**确认页**（/candidates/:id）。
@@ -103,43 +105,34 @@ export default function CandidateReviewPage() {
   const tags = query.data?.tags;
 
   return (
-    <div data-overlay className="bg-canvas fixed inset-0 z-50 overflow-y-auto">
+    <div data-overlay className="bg-background fixed inset-0 z-50 overflow-y-auto">
       <div className="mx-auto flex min-h-full max-w-[1000px] flex-col px-8 py-6">
         <header className="mb-5 flex items-start justify-between gap-4">
           <div>
-            <h1 className="text-title text-ink">入库前确认</h1>
-            <p className="mt-1 text-lead text-ink-3">
+            <h1 className="text-title text-foreground">入库前确认</h1>
+            <p className="mt-1 text-base text-muted-foreground">
               下面这些就是文件里真实的内容 —— 觉得对了再入库。改字段只写这个候选文件，不碰曲库。
             </p>
           </div>
-          <button
-            type="button"
-            onClick={close}
-            aria-label="关闭"
-            className="rounded-md p-2 text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
-          >
+          <Button type="button" onClick={close} aria-label="关闭" variant="secondary">
             ✕
-          </button>
+          </Button>
         </header>
 
-        {query.loading && <LoadingNote />}
+        {query.initialLoading && <LoadingNote />}
         {query.error && <ErrorNote message={query.error} />}
 
         {/* 文件已经不在（被新的一次获取取代 / 被清理）：页面上必须说清楚，
             而不是留一整片空白 —— 实测就是这样，人看到一个空页面完全不知道发生了什么。 */}
         {candidate && !tags && (
-          <div className="flex flex-col items-start gap-3 rounded-lg border border-line-weak bg-black/25 p-4">
-            <p className="text-lead text-ink-2">这条候选的文件已经不在了。</p>
-            <p className="text-cap text-ink-4">
+          <div className="flex flex-col items-start gap-3 rounded-lg border border-border/60 bg-muted/60 p-4">
+            <p className="text-base text-foreground/70">这条候选的文件已经不在了。</p>
+            <p className="text-xs text-foreground/40">
               通常是又搜了一次（新候选会顶替旧的），或者临时文件被清理过。回到列表重新搜一次即可。
             </p>
-            <button
-              type="button"
-              onClick={() => navigate('/settings/requests')}
-              className="h-9 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95"
-            >
+            <Button variant="primary" onClick={() => navigate('/settings/requests')}>
               回列表重新搜索
-            </button>
+            </Button>
           </div>
         )}
 
@@ -147,9 +140,9 @@ export default function CandidateReviewPage() {
           <div className="flex flex-col gap-4">
             <div className="grid grid-cols-[228px_minmax(0,1fr)] items-start gap-6">
               <div className="flex flex-col gap-3">
-                <div className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg bg-surface-hover">
+                <div className="flex aspect-square w-full items-center justify-center overflow-hidden rounded-lg bg-primary">
                   {coverBroken || tags.cover_count === 0 ? (
-                    <span className="text-cap text-ink-4">没有封面</span>
+                    <span className="text-xs text-foreground/40">没有封面</span>
                   ) : (
                     <img
                       src={api.candidates.coverUrl(candidate.id)}
@@ -159,7 +152,7 @@ export default function CandidateReviewPage() {
                     />
                   )}
                 </div>
-                <div className="text-cap text-ink-4">
+                <div className="text-xs text-foreground/40">
                   {candidate.provider}
                   {candidate.format ? ' · ' + candidate.format : ''}
                   {tags.bitrate_bps ? ' · ' + Math.round(tags.bitrate_bps / 1000) + ' kbps' : ''}
@@ -167,16 +160,16 @@ export default function CandidateReviewPage() {
                   {candidate.duration_ms ? ' · ' + mmss(candidate.duration_ms) : ''}
                 </div>
                 {tags.has_lyrics || tags.has_lyrics_timed ? (
-                  <div className="text-cap text-ink-3">已写入歌词</div>
+                  <div className="text-xs text-muted-foreground">已写入歌词</div>
                 ) : null}
                 {candidate.source_url && (
-                  <div className="min-w-0 text-cap">
-                    <span className="mr-1.5 text-ink-4">原始链接</span>
+                  <div className="min-w-0 text-xs">
+                    <span className="mr-1.5 text-foreground/40">原始链接</span>
                     <a
                       href={candidate.source_url}
                       target="_blank"
                       rel="noreferrer"
-                      className="break-all text-accent underline decoration-dotted underline-offset-2 hover:brightness-110"
+                      className="break-all text-primary underline decoration-dotted underline-offset-2 hover:brightness-110"
                     >
                       {candidate.source_url}
                     </a>
@@ -195,7 +188,7 @@ export default function CandidateReviewPage() {
                   <Field label="音轨" value={form.track} onChange={(v) => set('track', v)} />
                   <Field label="碟号" value={form.disc} onChange={(v) => set('disc', v)} />
                 </div>
-                <p className="mt-2 text-cap text-ink-4">多个歌手 / 流派用「 / 」分隔</p>
+                <p className="mt-2 text-xs text-foreground/40">多个歌手 / 流派用「 / 」分隔</p>
               </Panel>
             </div>
 
@@ -211,44 +204,29 @@ export default function CandidateReviewPage() {
               }
             >
               {tags.lyrics_timed || tags.lyrics ? (
-                <pre className="max-h-[260px] overflow-y-auto whitespace-pre-wrap break-words font-[inherit] text-lead leading-relaxed text-ink-2">
+                <pre className="max-h-[260px] overflow-y-auto whitespace-pre-wrap break-words font-[inherit] text-base leading-relaxed text-foreground/70">
                   {tags.lyrics_timed ?? tags.lyrics}
                 </pre>
               ) : (
-                <p className="text-lead text-ink-4">这首歌没有抓到歌词</p>
+                <p className="text-base text-foreground/40">这首歌没有抓到歌词</p>
               )}
             </Panel>
 
             <audio className="w-full" controls preload="none" src={api.candidates.audioUrl(candidate.id)} />
 
             <div className="flex items-center gap-2">
-              <span className="flex-1 text-cap text-ink-4">
+              <span className="flex-1 text-xs text-foreground/40">
                 {dirty ? '字段有改动，先保存再入库' : '确认无误就可以入库'}
               </span>
-              <button
-                type="button"
-                onClick={() => void save()}
-                disabled={!dirty || busy}
-                className="h-9 rounded-full border border-line px-4 text-nav text-ink transition-colors hover:bg-surface-hover disabled:opacity-40"
-              >
+              <Button variant="secondary" onClick={() => void save()} disabled={!dirty || busy}>
                 保存修改
-              </button>
-              <button
-                type="button"
-                onClick={() => void discard()}
-                disabled={busy}
-                className="h-9 rounded-full border border-transparent px-4 text-nav text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
-              >
+              </Button>
+              <Button variant="ghost" onClick={() => void discard()} disabled={busy}>
                 不要这条
-              </button>
-              <button
-                type="button"
-                onClick={() => void approve()}
-                disabled={busy || dirty}
-                className="h-9 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95 disabled:opacity-40"
-              >
+              </Button>
+              <Button variant="primary" onClick={() => void approve()} disabled={busy || dirty}>
                 接受并入库
-              </button>
+              </Button>
             </div>
           </div>
         )}
@@ -292,11 +270,11 @@ function Field({
 }) {
   return (
     <>
-      <span className="text-right text-lead text-ink-4">{label}</span>
-      <input
+      <span className="text-right text-base text-foreground/40">{label}</span>
+      <Input
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="h-9 min-w-0 rounded-md border-0 bg-surface-hover px-3 text-lead text-ink outline-0"
+        className="h-9 min-w-0 text-base"
       />
     </>
   );

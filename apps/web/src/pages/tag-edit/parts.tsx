@@ -10,6 +10,7 @@
  */
 import { cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from 'react';
 import type { Song, SongMetaPatch, TagFieldPatch } from '@music-robot/core';
+import { Textarea } from '@/components/ui/textarea.tsx';
 
 /**
  * 表单形态：全部用字符串表示，提交时再转成后端的类型。
@@ -171,16 +172,6 @@ export function fileFieldsOf(song: Song): TagFieldPatch {
   return fields;
 }
 
-/**
- * 输入框底色用 `black/25` 而**不是** `surface`：
- * 面板本身就是 8% 白，输入框再用 8% 白的话两者边界完全看不出来（第一版就是这样，整片糊在一起）。
- *
- * ⚠️ 这里**不含宽度**：宽度由调用处给（`w-full` 或固定宽）。
- * 放进来的话会和局部的 `w-[78px]` 撞车 —— 谁生效取决于 Tailwind 产物里的先后顺序，
- * 实测是 `w-full` 赢，于是「音轨 / 总数」两个框被拉成了满宽（已踩）。
- */
-export const INPUT =
-  'rounded-md bg-black/25 px-3 py-2 text-lead text-ink outline-none transition-colors placeholder:text-ink-4 focus:bg-black/40';
 
 /**
  * 一行「标签 + 输入」。
@@ -211,14 +202,14 @@ export function Row({ label, hint, children }: { label: string; hint?: string; c
     : children;
   return (
     <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-x-4">
-      <span id={labelId} className="text-lead text-ink-3">
+      <span id={labelId} className="text-base text-muted-foreground">
         {label}
       </span>
       <div className="min-w-0 py-1">{labelled}</div>
       {hint ? (
         <>
           <span />
-          <span className="pb-1 text-cap text-ink-4">{hint}</span>
+          <span className="pb-1 text-xs text-foreground/40">{hint}</span>
         </>
       ) : null}
     </div>
@@ -247,9 +238,9 @@ export function ListInput({
   placeholder?: string;
 }) {
   return (
-    <textarea
+    <Textarea
       rows={1}
-      className={`${INPUT} field-sizing-content max-h-[132px] w-full resize-none leading-5`}
+      className="field-sizing-content max-h-[132px] w-full resize-none leading-5"
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
@@ -260,8 +251,8 @@ export function ListInput({
 /** 分组卡片。 */
 export function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-xl bg-surface p-4">
-      <h3 className="mb-3 text-note tracking-[.18em] text-ink-4 uppercase">{title}</h3>
+    <section className="rounded-xl bg-secondary p-4">
+      <h3 className="mb-3 text-sm tracking-[.18em] text-foreground/40 uppercase">{title}</h3>
       {children}
     </section>
   );
@@ -277,8 +268,8 @@ export function Section({ title, children }: { title: string; children: ReactNod
 export function Meta({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline gap-2">
-      <dt className="w-[58px] shrink-0 text-ink-4">{label}</dt>
-      <dd className="min-w-0 flex-1 truncate text-ink-3">{value}</dd>
+      <dt className="w-[58px] shrink-0 text-foreground/40">{label}</dt>
+      <dd className="min-w-0 flex-1 truncate text-muted-foreground">{value}</dd>
     </div>
   );
 }

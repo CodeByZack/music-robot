@@ -10,6 +10,7 @@ import {
 import { ApiError, type User } from '@music-robot/core';
 import { api, setUnauthorizedHandler, tokens } from '@/lib/client.ts';
 import { clearPlayerSave } from '@/lib/player.tsx';
+import { clearListCache } from '@/lib/use-paged.tsx';
 
 interface SessionValue {
   user: User | null;
@@ -29,6 +30,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     tokens.clear();
     // 队列 / 当前曲目是「上一个人的东西」，别让下一个人登录后还接着看到
     clearPlayerSave();
+    clearListCache();
     setUser(null);
   }, []);
 
@@ -37,6 +39,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(() => {
       tokens.clear();
       clearPlayerSave();
+      clearListCache();
       setUser(null);
     });
     return () => setUnauthorizedHandler(null);

@@ -4,6 +4,8 @@ import { Button } from '@/components/button.tsx';
 import { Dialog } from '@/components/dialog.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf } from '@/lib/session.tsx';
+import { Input } from '@/components/ui/input.tsx';
+import { NativeSelect } from '@/components/ui/native-select.tsx';
 
 /**
  * 试跑一个刮削插件（2026-11-17）。
@@ -63,10 +65,10 @@ export function ProbeDialog({
     <Dialog title={`测试 ${file}`} onClose={onClose} width={560}>
       <div className="space-y-4 px-4 pb-4">
         {songs.length > 0 && (
-          <label className="block text-cap text-ink-3">
+          <label className="block text-xs text-muted-foreground">
             从曲库挑一首
-            <select
-              className="mt-1 w-full rounded-md border border-line bg-surface px-3 py-2 text-note text-ink outline-0 focus:border-ink-4"
+            <NativeSelect
+              className="mt-1 w-full"
               defaultValue=""
               onChange={(e) => {
                 const s = songs.find((x) => String(x.id) === e.target.value);
@@ -82,49 +84,49 @@ export function ProbeDialog({
                   {(s.title ?? '（无标题）') + ' — ' + (s.artists ?? '未知')}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </label>
         )}
 
         <div className="grid grid-cols-2 gap-2">
-          <label className="text-cap text-ink-3">
+          <label className="text-xs text-muted-foreground">
             歌名
-            <input
+            <Input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="mt-1 w-full rounded-md border border-line bg-surface px-3 py-2 text-note text-ink outline-0 focus:border-ink-4"
+              className="mt-1 w-full"
             />
           </label>
-          <label className="text-cap text-ink-3">
+          <label className="text-xs text-muted-foreground">
             歌手
-            <input
+            <Input
               value={artist}
               onChange={(e) => setArtist(e.target.value)}
-              className="mt-1 w-full rounded-md border border-line bg-surface px-3 py-2 text-note text-ink outline-0 focus:border-ink-4"
+              className="mt-1 w-full"
             />
           </label>
         </div>
 
         {result && (
-          <div className="space-y-2 rounded-md border border-line bg-surface px-3 py-2.5">
-            <p className={result.ok ? 'text-note text-ink' : 'text-note text-danger'}>
+          <div className="space-y-2 rounded-md border border-border bg-secondary px-3 py-2.5">
+            <p className={result.ok ? 'text-sm text-foreground' : 'text-sm text-destructive'}>
               {result.ok
                 ? `通过 · ${result.ms} ms · 候选 ${result.candidates.length} 条`
                 : `失败 · ${result.ms} ms`}
             </p>
             {!result.ok && result.error && (
-              <p className="text-cap text-ink-3">{result.error}</p>
+              <p className="text-xs text-muted-foreground">{result.error}</p>
             )}
             {result.ok && result.candidates.length === 0 && (
-              <p className="text-cap text-ink-4">插件能跑，但这个关键词没有搜到结果 —— 换一首再试。</p>
+              <p className="text-xs text-foreground/40">插件能跑，但这个关键词没有搜到结果 —— 换一首再试。</p>
             )}
             {result.candidates.map((c, i) => (
-              <div key={i} className="flex items-baseline gap-2 text-cap text-ink-2">
-                <span className="w-4 shrink-0 text-ink-4 tabular-nums">{i + 1}</span>
+              <div key={i} className="flex items-baseline gap-2 text-xs text-foreground/70">
+                <span className="w-4 shrink-0 text-foreground/40 tabular-nums">{i + 1}</span>
                 <span className="min-w-0 flex-1 truncate">
                   {[c.title, c.artist, c.album].filter(Boolean).join(' · ') || '（无标签）'}
                 </span>
-                <span className="shrink-0 text-ink-4 tabular-nums">
+                <span className="shrink-0 text-foreground/40 tabular-nums">
                   {c.confidence.toFixed(2)}
                 </span>
               </div>
@@ -132,7 +134,7 @@ export function ProbeDialog({
           </div>
         )}
 
-        {error && <p className="rounded-md bg-surface px-3 py-2 text-cap text-danger">{error}</p>}
+        {error && <p className="rounded-md bg-secondary px-3 py-2 text-xs text-destructive">{error}</p>}
 
         <div className="flex items-center justify-end gap-2 pt-1">
           <Button variant="secondary" onClick={onClose}>

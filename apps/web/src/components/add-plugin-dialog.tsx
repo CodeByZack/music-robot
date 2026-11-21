@@ -5,6 +5,8 @@ import { Dialog } from '@/components/dialog.tsx';
 import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf } from '@/lib/session.tsx';
+import { Checkbox } from '@/components/ui/checkbox.tsx';
+import { Textarea } from '@/components/ui/textarea.tsx';
 
 /**
  * 添加插件（2026-11-17；2026-11-20 去掉「解析并预览」这步）。
@@ -193,9 +195,9 @@ export function AddPluginDialog({
       <div className="space-y-4 px-4 pb-4">
         {!preview ? (
           <>
-            <label className="flex h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-line text-cap text-ink-3 transition-colors hover:border-ink-4 hover:text-ink-2">
+            <label className="flex h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border text-xs text-muted-foreground transition-colors hover:border-ring/60 hover:text-foreground/70">
               <span>{fileName ? `已选择 ${fileName}` : '拖动插件文件到这里，或点击选择'}</span>
-              <span className="text-ink-4">.js / .py / .sh · 不超过 2 MB · 选中即解析</span>
+              <span className="text-foreground/40">.js / .py / .sh · 不超过 2 MB · 选中即解析</span>
               <input
                 type="file"
                 accept=".js,.py,.sh"
@@ -206,14 +208,14 @@ export function AddPluginDialog({
 
             {/* 目录形式插件（要带 bin/ 的，比如 yt-dlp）：只有下载源这一栏需要 */}
             {kind === 'provider' && (
-            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-cap text-ink-3 transition-colors hover:border-ink-4 hover:text-ink-2">
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground transition-colors hover:border-ring/60 hover:text-foreground/70">
               <span className="min-w-0">
                 或者选整个插件文件夹
-                <span className="ml-2 text-ink-4">
+                <span className="ml-2 text-foreground/40">
                   {folderName ? folderName : '带 bin/ 等附属文件时用这个 · 最大 128 MB'}
                 </span>
               </span>
-              <span className="shrink-0 rounded-md border border-line px-2 py-1 text-ink-2">
+              <span className="shrink-0 rounded-md border border-border px-2 py-1 text-foreground/70">
                 选择文件夹
               </span>
               <input
@@ -229,12 +231,12 @@ export function AddPluginDialog({
             )}
 
             <div className="flex items-center gap-3">
-              <span className="h-px flex-1 bg-line-weak" />
-              <span className="text-cap text-ink-4">或者直接粘贴代码</span>
-              <span className="h-px flex-1 bg-line-weak" />
+              <span className="h-px flex-1 bg-border/60" />
+              <span className="text-xs text-foreground/40">或者直接粘贴代码</span>
+              <span className="h-px flex-1 bg-border/60" />
             </div>
 
-            <textarea
+            <Textarea
               value={content}
               onChange={(e) => {
                 const v = e.target.value;
@@ -245,49 +247,48 @@ export function AddPluginDialog({
               }}
               spellCheck={false}
               placeholder={'#!/usr/bin/env node\n// @music-robot\n// {"name":"my-source","kind":"scraper","protocol":1}\n// @end'}
-              className="h-40 w-full resize-none rounded-md border border-line bg-surface px-3 py-2 font-mono text-cap text-ink outline-0 placeholder:text-ink-4 focus:border-ink-4"
+              className="h-40 w-full resize-none font-mono text-xs"
             />
           </>
         ) : (
           <div className="space-y-3">
-            <p className="rounded-md bg-danger-ink/10 px-3 py-2 text-note font-semibold text-danger-ink">
+            <p className="rounded-md bg-destructive-ink/10 px-3 py-2 text-sm font-semibold text-destructive">
               插件会以服务进程权限执行代码，只装你信任的来源。
             </p>
-            <dl className="grid grid-cols-[72px_1fr] gap-x-3 gap-y-2 text-note">
-              <dt className="text-ink-4">名称</dt>
-              <dd className="text-ink">{preview.name}</dd>
-              <dt className="text-ink-4">类型</dt>
-              <dd className="text-ink">
+            <dl className="grid grid-cols-[72px_1fr] gap-x-3 gap-y-2 text-sm">
+              <dt className="text-foreground/40">名称</dt>
+              <dd className="text-foreground">{preview.name}</dd>
+              <dt className="text-foreground/40">类型</dt>
+              <dd className="text-foreground">
                 {preview.kind === 'scraper' ? '刮削插件' : preview.kind === 'provider' ? '下载源插件' : 'MV 源插件'}
               </dd>
-              <dt className="text-ink-4">协议</dt>
-              <dd className="text-ink tabular-nums">{preview.protocol}</dd>
-              <dt className="text-ink-4">能力</dt>
-              <dd className="text-ink-2">{preview.capabilities.join(' · ') || '未声明'}</dd>
-              <dt className="text-ink-4">超时</dt>
-              <dd className="text-ink-2 tabular-nums">
+              <dt className="text-foreground/40">协议</dt>
+              <dd className="text-foreground tabular-nums">{preview.protocol}</dd>
+              <dt className="text-foreground/40">能力</dt>
+              <dd className="text-foreground/70">{preview.capabilities.join(' · ') || '未声明'}</dd>
+              <dt className="text-foreground/40">超时</dt>
+              <dd className="text-foreground/70 tabular-nums">
                 {Math.round(preview.timeout_ms / 1000)}s · 并发 {preview.max_concurrency}
               </dd>
-              <dt className="text-ink-4">文件</dt>
-              <dd className="font-mono text-ink-2">
+              <dt className="text-foreground/40">文件</dt>
+              <dd className="font-mono text-foreground/70">
                 {preview.dest}（{(preview.bytes / 1024).toFixed(1)} KB）
               </dd>
             </dl>
 
             {preview.kind !== kind && (
-              <p className="text-cap text-ink-3">
+              <p className="text-xs text-muted-foreground">
                 这是{preview.kind === 'provider' ? '下载源' : '刮削'}插件，装完会出现在「
                 {preview.kind === 'provider' ? '歌曲请求' : '刮削管理'}」那一栏。
               </p>
             )}
 
             {preview.exists && (
-              <label className="flex items-start gap-2 rounded-md border border-line bg-surface px-3 py-2 text-cap text-ink-2">
-                <input
-                  type="checkbox"
+              <label className="flex items-start gap-2 rounded-md border border-border bg-secondary px-3 py-2 text-xs text-foreground/70">
+                <Checkbox
                   checked={overwrite}
-                  onChange={(e) => setOverwrite(e.target.checked)}
-                  className="mt-0.5 accent-[var(--color-accent-strong)]"
+                  onCheckedChange={(v) => setOverwrite(Boolean(v))}
+                  className="mt-0.5"
                 />
                 <span>目录里已有同名文件，勾选表示替换它（旧文件会被覆盖）</span>
               </label>
@@ -296,12 +297,12 @@ export function AddPluginDialog({
           </div>
         )}
 
-        {error && <p className="rounded-md bg-surface px-3 py-2 text-cap text-danger">{error}</p>}
+        {error && <p className="rounded-md bg-secondary px-3 py-2 text-xs text-destructive">{error}</p>}
         {!preview && busy === 'validate' && (
-          <p className="text-cap text-ink-4">解析中…</p>
+          <p className="text-xs text-foreground/40">解析中…</p>
         )}
         {busy === 'folder' && (
-          <p className="text-cap text-ink-3">上传中 {uploadLabel}</p>
+          <p className="text-xs text-muted-foreground">上传中 {uploadLabel}</p>
         )}
 
         <div className="flex items-center gap-2 pt-1">

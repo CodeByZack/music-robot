@@ -4,9 +4,8 @@ import { Dialog } from '@/components/dialog.tsx';
 import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf } from '@/lib/session.tsx';
-
-const INPUT =
-  'h-9 w-full rounded-lg border-0 bg-surface px-3 text-nav text-ink outline-0 placeholder:text-ink-4';
+import { Input } from '@/components/ui/input.tsx';
+import { Button } from '@/components/button.tsx';
 
 /**
  * 「请求这首歌」的弹窗表单。
@@ -74,51 +73,43 @@ export function RequestSongDialog({
     <Dialog title="请求这首歌" onClose={onClose}>
       <form onSubmit={submit} className="p-4">
           <div className="flex flex-col gap-2">
-            <input
+            <Input
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="歌名（必填）"
-              className={INPUT}
+             
             />
-            <input
+            <Input
               value={artist}
               onChange={(e) => setArtist(e.target.value)}
               placeholder="歌手"
-              className={INPUT}
+             
             />
-            <input
+            <Input
               value={album}
               onChange={(e) => setAlbum(e.target.value)}
               placeholder="专辑"
-              className={INPUT}
+             
             />
-            <input
+            <Input
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="备注（比如「要现场版」）"
-              className={INPUT}
+             
             />
           </div>
           {/* 去重规则写出来 —— 不然用户会怀疑「我提过了怎么还能再提」 */}
-          <p className="mt-2.5 text-micro leading-4 text-ink-4">
+          <p className="mt-2.5 text-xs leading-4 text-foreground/40">
             同一首歌（名称 + 歌手归一化后相同）只会有一条请求，重复提交是给它加一票。
           </p>
-          {err && <p className="mt-2.5 text-cap text-accent">{err}</p>}
+          {err && <p className="mt-2.5 text-xs text-primary">{err}</p>}
           <div className="mt-4 flex gap-2">
-            <button
-              type="submit"
-              disabled={busy || !title.trim()}
-              className="h-9 rounded-full bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95 disabled:opacity-40"
-            >
+            <Button type="submit" disabled={busy || !title.trim()} variant="primary">
               {busy ? '提交中…' : '提交'}
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-9 rounded-full px-4 text-nav text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
-            >
+            </Button>
+            <Button type="button" onClick={onClose} variant="secondary">
               取消
-            </button>
+            </Button>
           </div>
         </form>
     </Dialog>

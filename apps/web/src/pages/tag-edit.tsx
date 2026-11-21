@@ -49,7 +49,6 @@ import {
   dbPatchOf,
   fileFieldsOf,
   formFromSong,
-  INPUT,
   ListInput,
   Meta,
   propText,
@@ -62,6 +61,10 @@ import { Dialog } from '@/components/dialog.tsx';
 import { useToast } from '@/components/toast.tsx';
 import { ScrapeSuggestions } from './tag-edit/scrape-suggestions.tsx';
 import { changeCount, SyncDialog, syncStateOf, type FileOnlyField } from './tag-edit/sync-dialog.tsx';
+import { Input } from '@/components/ui/input.tsx';
+import { Textarea } from '@/components/ui/textarea.tsx';
+import { Button } from '@/components/button.tsx';
+import { XIcon } from 'lucide-react';
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -364,19 +367,15 @@ export default function SongEditPage() {
    */
   if (!isAdmin) {
     return (
-      <div className="bg-canvas fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 px-6">
-        <p className="text-lead font-medium">编辑歌曲信息仅管理员可用</p>
-        <p className="max-w-[380px] text-center text-nav text-ink-3">
+      <div className="bg-background fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 px-6">
+        <p className="text-base font-medium">编辑歌曲信息仅管理员可用</p>
+        <p className="max-w-[380px] text-center text-sm text-muted-foreground">
           改库和写文件都会影响所有人的曲库，所以只开放给管理员。
           你可以继续使用曲库、播放、歌单与点歌。
         </p>
-        <button
-          type="button"
-          onClick={close}
-          className="h-9 rounded-full bg-surface px-4 text-nav transition-colors hover:bg-surface-hover"
-        >
+        <Button type="button" onClick={close} variant="secondary">
           返回
-        </button>
+        </Button>
       </div>
     );
   }
@@ -388,30 +387,25 @@ export default function SongEditPage() {
   return (
     // 2026-11-06 重排：**编辑就是主角**。右栏那条常驻的「刮削 / 同步」抽走了，
     // 「写文件」降级成顶栏的一颗按钮 → 弹窗里看差异 → 确认才写。
-    <div data-overlay className="bg-canvas fixed inset-0 z-50 flex flex-col overflow-hidden">
+    <div data-overlay className="bg-background fixed inset-0 z-50 flex flex-col overflow-hidden">
       {/* 顶栏：标题 + 文件信息 + 两个动作 + 关闭 */}
-      <header className="flex h-[60px] shrink-0 items-center gap-3 border-b border-line-weak px-6">
-        <h2 className="shrink-0 text-section font-medium">编辑歌曲信息</h2>
-        <span className="min-w-0 truncate text-note text-ink-4">
+      <header className="flex h-[60px] shrink-0 items-center gap-3 border-b border-border/60 px-6">
+        <h2 className="shrink-0 text-lg font-medium">编辑歌曲信息</h2>
+        <span className="min-w-0 truncate text-sm text-foreground/40">
           {fileName}
           {format ? ` · ${format}` : ''}
           {size ? ` · ${size}` : ''}
         </span>
         <span className="flex-1" />
         {isAdmin && (
-          <button
-            type="button"
-            onClick={openScrape}
-            disabled={scrapeBusy}
-            className="h-9 shrink-0 rounded-md border border-line px-3.5 text-note text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink disabled:opacity-40"
-          >
+          <Button type="button" onClick={openScrape} disabled={scrapeBusy} variant="secondary" className="shrink-0">
             {scrapeBusy ? '查询中…' : '刮削建议'}
-          </button>
+          </Button>
         )}
         <button
           type="button"
           onClick={() => setSyncOpen(true)}
-          className="h-9 shrink-0 rounded-md border border-line px-3.5 text-note text-ink-2 transition-colors hover:bg-surface-hover hover:text-ink"
+          className="h-9 shrink-0 rounded-md border border-border px-3.5 text-sm text-foreground/70 transition-colors hover:bg-accent hover:text-foreground"
         >
           同步到文件
         </button>
@@ -420,15 +414,13 @@ export default function SongEditPage() {
           onClick={close}
           title="关闭"
           aria-label="关闭歌曲信息编辑"
-          className="flex size-8 shrink-0 items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+          className="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
         >
-          <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
-            <path d="M4 4l8 8M12 4l-8 8" />
-          </svg>
+          <XIcon className="size-4" />
         </button>
       </header>
 
-      {songQ.loading ? (
+      {songQ.initialLoading ? (
         <div className="p-6">
           <LoadingNote />
         </div>
@@ -457,7 +449,7 @@ export default function SongEditPage() {
                   }}
                   onRefresh={() => setCoverNonce((n) => n + 1)}
                 >
-                  <dl className="space-y-1.5 text-cap">
+                  <dl className="space-y-1.5 text-xs">
                     <Meta label="格式" value={format || '—'} />
                     <Meta label="大小" value={size || '—'} />
                     <Meta
@@ -487,39 +479,39 @@ export default function SongEditPage() {
               <div className="min-w-0 flex-1 space-y-7">
                 <Section title="基本信息">
                   <Row label="标题">
-                    <input className={`${INPUT} w-full`} value={form.title} onChange={(e) => set('title', e.target.value)} />
+                    <Input className="w-full" value={form.title} onChange={(e) => set('title', e.target.value)} />
                   </Row>
                   <Row label="歌手" hint="多个用「 / 」分隔">
                     <ListInput value={form.artists} onChange={(v) => set('artists', v)} />
                   </Row>
                   <Row label="专辑">
-                    <input className={`${INPUT} w-full`} value={form.album} onChange={(e) => set('album', e.target.value)} />
+                    <Input className="w-full" value={form.album} onChange={(e) => set('album', e.target.value)} />
                   </Row>
                   <Row label="专辑艺术家" hint="留空则按第一个歌手算">
-                    <input
-                      className={`${INPUT} w-full`}
+                    <Input
+                      className="w-full"
                       value={form.album_artist}
                       onChange={(e) => set('album_artist', e.target.value)}
                     />
                   </Row>
                   <Row label="年份">
-                    <input className={`${INPUT} w-full`} value={form.year} onChange={(e) => set('year', e.target.value)} />
+                    <Input className="w-full" value={form.year} onChange={(e) => set('year', e.target.value)} />
                   </Row>
                 </Section>
 
                 <Section title="编号与分类">
                   <div className="grid gap-x-6 min-[701px]:grid-cols-2">
                     <Row label="音轨">
-                      <input
-                        className={`${INPUT} w-[92px] text-center`}
+                      <Input
+                        className="w-[92px] text-center"
                         inputMode="numeric"
                         value={form.track}
                         onChange={(e) => set('track', e.target.value)}
                       />
                     </Row>
                     <Row label="碟号">
-                      <input
-                        className={`${INPUT} w-[92px] text-center`}
+                      <Input
+                        className="w-[92px] text-center"
                         inputMode="numeric"
                         value={form.disc}
                         onChange={(e) => set('disc', e.target.value)}
@@ -535,11 +527,11 @@ export default function SongEditPage() {
                   <div className="space-y-4">
                     <div>
                       <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2">
-                        <span className="text-lead text-ink-2">歌词</span>
-                        <span className="text-note text-ink-4">{form.lyrics.length} 字 · 播放页读这份</span>
+                        <span className="text-base text-foreground/70">歌词</span>
+                        <span className="text-sm text-foreground/40">{form.lyrics.length} 字 · 播放页读这份</span>
                       </div>
-                      <textarea
-                        className={`${INPUT} h-[180px] w-full resize-y py-2.5 font-mono text-note leading-5`}
+                      <Textarea
+                        className="h-[180px] w-full resize-y py-2.5 font-mono text-sm leading-5"
                         value={form.lyrics}
                         onChange={(e) => set('lyrics', e.target.value)}
                         placeholder="（数据库里没有歌词）"
@@ -547,17 +539,17 @@ export default function SongEditPage() {
                     </div>
                     <div>
                       <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2">
-                        <span className="text-lead text-ink-2">同步歌词</span>
-                        <span className="text-note text-ink-4">每行形如 [00:12.34]歌词</span>
+                        <span className="text-base text-foreground/70">同步歌词</span>
+                        <span className="text-sm text-foreground/40">每行形如 [00:12.34]歌词</span>
                       </div>
-                      <textarea
-                        className={`${INPUT} h-[180px] w-full resize-y py-2.5 font-mono text-note leading-5`}
+                      <Textarea
+                        className="h-[180px] w-full resize-y py-2.5 font-mono text-sm leading-5"
                         value={form.timed_lyrics}
                         onChange={(e) => set('timed_lyrics', e.target.value)}
                         placeholder="（数据库里没有带时间轴的歌词）"
                       />
                       {noTimedLyrics && (
-                        <p className="mt-1.5 text-cap leading-4 text-ink-4">
+                        <p className="mt-1.5 text-xs leading-4 text-foreground/40">
                           FLAC 没有存放同步歌词的位置 —— 同步到文件时跳过它（数据库里这份照留，播放页仍然能用）。
                         </p>
                       )}
@@ -570,30 +562,25 @@ export default function SongEditPage() {
 
           {/* 底部动作条：这一页唯一的常驻操作区。左边是「现在是什么状态」，
               右边是「放弃 / 保存」。 */}
-          <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-line-weak bg-canvas px-6 py-3">
+          <footer className="flex shrink-0 flex-wrap items-center gap-3 border-t border-border/60 bg-background px-6 py-3">
             {/* 封面 2026-11-06 起是**普通字段**（存进 song_covers 表），
                 所以这里只有两种状态：有改动 / 与数据库一致。 */}
-            <span className="text-cap text-ink-4">
+            <span className="text-xs text-foreground/40">
               {dirty ? `${saveCount} 处待保存` : '与数据库一致'}
             </span>
             {patch.invalid.length > 0 && (
-              <span className="text-cap text-accent">{patch.invalid.join('、')} 需要非负整数</span>
+              <span className="text-xs text-primary">{patch.invalid.join('、')} 需要非负整数</span>
             )}
-            {failure && <span className="text-cap text-accent">{failure}</span>}
+            {failure && <span className="text-xs text-primary">{failure}</span>}
             <span className="flex-1" />
-            <button
-              type="button"
-              onClick={reset}
-              disabled={(!dirty && !coverDirty) || busy}
-              className="h-9 rounded-full px-4 text-note text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
-            >
+            <Button type="button" onClick={reset} disabled={(!dirty && !coverDirty) || busy} variant="secondary">
               撤销改动
-            </button>
+            </Button>
             <button
               type="button"
               disabled={busy || !dirty || patch.invalid.length > 0}
               onClick={() => void save()}
-              className="h-9 rounded-full bg-accent-strong px-5 text-note font-medium text-canvas transition-colors hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
+              className="h-9 rounded-full bg-primary px-5 text-sm font-medium text-primary-foreground transition-colors hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-40"
             >
               {busy ? '保存中…' : dirty ? `保存 (${saveCount})` : '保存'}
             </button>

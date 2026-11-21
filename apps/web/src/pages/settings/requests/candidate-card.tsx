@@ -23,9 +23,9 @@ export function CandidateCard({
   onReject: (id: number) => void;
 }) {
   return (
-    <div className="mt-3 rounded-lg border border-line-weak bg-black/30 p-3">
+    <div className="mt-3 rounded-lg border border-border/60 bg-muted/60 p-3">
               <div className="flex items-start gap-3">
-                <div className="h-14 w-14 shrink-0 overflow-hidden rounded-md bg-surface-hover">
+                <div className="h-14 w-14 shrink-0 overflow-hidden rounded-md bg-secondary">
                   <img
                     src={api.candidates.coverUrl(candidate.id)}
                     alt=""
@@ -37,14 +37,14 @@ export function CandidateCard({
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
-                    <span className="truncate text-lead text-ink">
+                    <span className="truncate text-base text-foreground">
                       {candidate.title ?? req.title}
                     </span>
-                    <span className="shrink-0 rounded-md bg-accent-soft px-2 py-0.5 text-cap text-accent">
+                    <span className="shrink-0 rounded-md bg-secondary px-2 py-0.5 text-xs text-primary">
                       待确认
                     </span>
                   </div>
-                  <div className="mt-0.5 truncate text-cap text-ink-4">
+                  <div className="mt-0.5 truncate text-xs text-foreground/40">
                     {candidate.artist || '未知歌手'}
                     {candidate.album ? ` · ${candidate.album}` : ''}
                     {candidate.format ? ` · ${candidate.format}` : ''}
@@ -52,15 +52,15 @@ export function CandidateCard({
                     {candidate.duration_ms ? ` · ${mmss(candidate.duration_ms)}` : ''}
                     {` · 匹配 ${Math.round(candidate.score * 100)}%`}
                   </div>
-                  <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-cap">
-                    <span className="shrink-0 text-ink-4">来自 {candidate.provider}</span>
+                  <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs">
+                    <span className="shrink-0 text-foreground/40">来自 {candidate.provider}</span>
                     {candidate.source_url && (
                       <a
                         href={candidate.source_url}
                         target="_blank"
                         rel="noreferrer"
                         title={candidate.source_url}
-                        className="min-w-0 truncate text-accent underline decoration-dotted underline-offset-2 hover:brightness-110"
+                        className="min-w-0 truncate text-primary underline decoration-dotted underline-offset-2 hover:brightness-110"
                       >
                         原始链接
                       </a>
@@ -73,7 +73,7 @@ export function CandidateCard({
                   </Act>
                   <a
                     href={'/candidates/' + candidate.id}
-                    className="rounded-md px-3.5 py-1.5 text-cap text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
+                    className="rounded-md px-3.5 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                   >
                     详细确认
                   </a>

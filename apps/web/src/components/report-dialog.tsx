@@ -8,6 +8,8 @@ import { useState } from 'react';
 import { Dialog } from '@/components/dialog.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf } from '@/lib/session.tsx';
+import { Textarea } from '@/components/ui/textarea.tsx';
+import { Button } from '@/components/button.tsx';
 
 /** 与后端 `MAX_NOTE_CHARS` 对齐（前端先拦，报错更快）。 */
 const MAX_NOTE = 128;
@@ -50,20 +52,17 @@ export function ReportDialog({
     <Dialog title="标记问题" onClose={onClose}>
       {sent ? (
         <div className="px-4 pb-4">
-          <p className="text-nav text-ink-2">已标记。管理员会看到这条提醒。</p>
+          <p className="text-sm text-foreground/70">已标记。管理员会看到这条提醒。</p>
           <div className="mt-3 flex justify-end">
-            <button
-              onClick={onClose}
-              className="h-[34px] rounded-full bg-accent-strong px-4 text-note font-medium text-canvas transition-colors hover:brightness-95"
-            >
+            <Button onClick={onClose} variant="primary">
               好
-            </button>
+            </Button>
           </div>
         </div>
       ) : (
         <div className="px-4 pb-4">
           {(song?.title || song?.artists) && (
-            <p className="mb-2.5 text-note text-ink-3">
+            <p className="mb-2.5 text-sm text-muted-foreground">
               {song?.title ?? '（无标题）'}
               {song?.artists ? ` · ${song.artists}` : ''}
             </p>
@@ -76,43 +75,36 @@ export function ReportDialog({
                 aria-pressed={reason === r}
                 onClick={() => setReason(reason === r ? null : r)}
                 className={[
-                  'h-7 rounded-full border px-3 text-cap transition-colors',
+                  'h-7 rounded-full border px-3 text-xs transition-colors',
                   reason === r
-                    ? 'border-white/20 bg-white/10 text-ink'
-                    : 'border-line text-ink-3 hover:text-ink',
+                    ? 'border-foreground/20 bg-foreground/10 text-foreground'
+                    : 'border-border text-muted-foreground hover:text-foreground',
                 ].join(' ')}
               >
                 {r}
               </button>
             ))}
           </div>
-          <label className="block text-cap text-ink-3" htmlFor="report-note">
+          <label className="block text-xs text-muted-foreground" htmlFor="report-note">
             补充说明（可选）
           </label>
-          <textarea
+          <Textarea
             id="report-note"
             value={note}
             onChange={(e) => setNote(e.target.value)}
             rows={3}
             maxLength={MAX_NOTE}
             placeholder="哪里不对？"
-            className="mt-1.5 w-full resize-none rounded-md border border-line bg-black/20 px-3 py-2.5 text-nav text-ink outline-none transition-colors placeholder:text-ink-4 focus:border-white/20 focus:bg-black/30"
+            className="mt-1.5 w-full resize-none"
           />
-          {err && <p className="mt-2 text-cap leading-4 text-accent">{err}</p>}
+          {err && <p className="mt-2 text-xs leading-4 text-primary">{err}</p>}
           <div className="mt-3 flex justify-end gap-2">
-            <button
-              onClick={onClose}
-              className="h-[34px] rounded-full border border-line px-4 text-note text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
-            >
+            <Button onClick={onClose} variant="secondary">
               取消
-            </button>
-            <button
-              onClick={submit}
-              disabled={busy}
-              className="h-[34px] rounded-full bg-accent-strong px-4 text-note font-medium text-canvas transition-colors hover:brightness-95 disabled:opacity-40"
-            >
+            </Button>
+            <Button onClick={submit} disabled={busy} variant="primary">
               {busy ? '提交中…' : '提交'}
-            </button>
+            </Button>
           </div>
         </div>
       )}

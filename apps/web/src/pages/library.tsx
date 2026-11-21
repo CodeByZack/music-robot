@@ -10,6 +10,8 @@ import { api } from '@/lib/client.ts';
 import { useDensity } from '@/lib/density.ts';
 import { ErrorNote } from '@/lib/use-async.tsx';
 import { LoadMore, usePagedList } from '@/lib/use-paged.tsx';
+import { ListIcon } from 'lucide-react';
+import { Button } from '@/components/button.tsx';
 
 const PAGE_SIZE = 100;
 
@@ -45,19 +47,19 @@ export default function LibraryPage() {
     (page) => api.library.list({ page_size: PAGE_SIZE, sort, page }),
     [sort],
   );
-  const { items: songs, total, loading, loadingMore, error, hasMore, loadMore } = list;
+  const { items: songs, total, initialLoading, loadingMore, error, hasMore, loadMore } = list;
 
   return (
     <Page>
       <PageHeader
         title="音乐库"
-        subtitle={error ? '读取失败' : loading ? '读取中…' : `共 ${total} 首`}
+        subtitle={error ? '读取失败' : initialLoading ? '读取中…' : `共 ${total} 首`}
       />
 
       <div className="pb-4">
         {error ? (
           <ErrorNote message={error} hint={<>检查后端是否在 <code>127.0.0.1:8080</code>。</>} />
-        ) : loading ? (
+        ) : initialLoading ? (
           <ListSkeleton rows={10} />
         ) : songs.length === 0 ? (
           <EmptyState
@@ -69,34 +71,23 @@ export default function LibraryPage() {
         ) : (
           <>
             <PlayAllBar songs={songs}>
-              <label className="flex items-center gap-1.5 text-cap text-ink-4">
+              <label className="flex items-center gap-1.5 text-xs text-foreground/40">
                 排序
                 <select
                   value={sort}
                   onChange={(e) => setSort(e.target.value as Sort)}
-                  className="h-8 rounded-md bg-transparent pr-1 text-nav text-ink-2 outline-0 transition-colors hover:text-ink"
+                  className="h-8 rounded-md bg-transparent pr-1 text-sm text-foreground/70 outline-0 transition-colors hover:text-foreground"
                 >
                   {SORTS.map((s) => (
-                    <option key={s.value} value={s.value} className="bg-panel">
+                    <option key={s.value} value={s.value} className="bg-card">
                       {s.label}
                     </option>
                   ))}
                 </select>
               </label>
-              <button
-                type="button"
-                onClick={toggleDensity}
-                title={density === 'cozy' ? '切换成紧凑列表' : '切换成宽松列表'}
-                aria-label="切换列表密度"
-                className="hidden size-8 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink min-[641px]:flex"
-              >
-                <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor">
-                  <rect x="2" y="3.6" width="2.6" height="2.6" rx="0.7" />
-                  <rect x="6.4" y="4.2" width="7.6" height="1.4" rx="0.7" />
-                  <rect x="2" y="8.2" width="2.6" height="2.6" rx="0.7" />
-                  <rect x="6.4" y="8.8" width="7.6" height="1.4" rx="0.7" />
-                </svg>
-              </button>
+              <Button variant="ghost" size="icon" onClick={toggleDensity} title={density === 'cozy' ? '切换成紧凑列表' : '切换成宽松列表'} aria-label="切换列表密度" className="hidden min-[641px]:flex">
+                <ListIcon className="size-4" />
+              </Button>
             </PlayAllBar>
 
             <SongTable songs={songs} density={density} />

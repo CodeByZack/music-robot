@@ -6,6 +6,21 @@ import { api } from '@/lib/client.ts';
 import { useOverlayClose, useEscapeToClose } from '@/lib/use-overlay-close.ts';
 import { usePlayer } from '@/lib/player.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
+import {
+  ChevronDownIcon,
+  ListMusicIcon,
+  AlignJustifyIcon,
+  Repeat1Icon,
+  RepeatIcon,
+  ShuffleIcon,
+  Volume1Icon,
+  Volume2Icon,
+  VolumeXIcon,
+  XIcon,
+} from 'lucide-react';
+import { Button } from '@/components/button.tsx';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs.tsx';
+import { NextGlyph, PauseGlyph, PlayGlyph, PrevGlyph } from '@/components/transport-icons.tsx';
 
 type SongWithLyrics = Song & { lyrics?: string | null; timed_lyrics?: string | null };
 
@@ -50,25 +65,18 @@ const MODE_LABEL: Record<PlayMode, string> = {
 function ModeIcon({ mode }: { mode: PlayMode }) {
   if (mode === 'shuffle') {
     return (
-      <svg className="ico-lg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
-        <path d="M2 5h2.5l7 6H14" /><path d="M2 11h2.5l7-6H14" />
-        <path d="M12 3.2 14 5l-2 1.8" /><path d="M12 9.2 14 11l-2 1.8" />
-      </svg>
+      <ShuffleIcon className="size-5" />
     );
   }
   if (mode === 'order') {
     return (
-      <svg className="ico-lg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">
-        <path d="M2 4h12M2 8h12M2 12h7" />
-      </svg>
+      <AlignJustifyIcon className="size-5" />
     );
   }
-  return (
-    <svg className="ico-lg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
-      <path d="M3 8a5 5 0 0 1 5-5h3.5" /><path d="M9.5 1.2 11.7 3 9.5 4.8" />
-      <path d="M13 8a5 5 0 0 1-5 5H4.5" /><path d="M6.5 14.8 4.3 13l2.2-1.8" />
-      {mode === 'repeat-one' && <path d="M8 6.6v3" />}
-    </svg>
+  return mode === 'repeat-one' ? (
+    <Repeat1Icon className="size-5" />
+  ) : (
+    <RepeatIcon className="size-5" />
   );
 }
 
@@ -90,8 +98,8 @@ function IconBtn({
       title={title}
       aria-label={title}
       className={[
-        'flex size-10 items-center justify-center rounded-full transition-colors hover:bg-surface-hover',
-        on ? 'text-accent' : 'text-ink-2 hover:text-ink',
+        'flex size-10 items-center justify-center rounded-full transition-colors hover:bg-accent',
+        on ? 'text-primary' : 'text-foreground/70 hover:text-foreground',
       ].join(' ')}
     >
       {children}
@@ -116,16 +124,17 @@ function VolumeBtn({ volume, setVolume }: { volume: number; setVolume: (v: numbe
   return (
     <div ref={wrap} className="relative">
       <IconBtn title="音量" on={volume === 0} onClick={() => setOpen((v) => !v)}>
-        <svg className="ico-lg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
-          <path d="M3 6h2l3-2.5v9L5 10H3z" />
-          {volume > 0.05 && <path d="M10.5 6.2a2.6 2.6 0 0 1 0 3.6" />}
-          {volume > 0.6 && <path d="M12.2 4.6a5 5 0 0 1 0 6.8" />}
-          {volume <= 0.05 && <path d="M11 6.5 14 10M14 6.5 11 10" />}
-        </svg>
+        {volume <= 0.05 ? (
+          <VolumeXIcon className="size-5" />
+        ) : volume > 0.6 ? (
+          <Volume2Icon className="size-5" />
+        ) : (
+          <Volume1Icon className="size-5" />
+        )}
       </IconBtn>
 
       {open && (
-        <div className="absolute bottom-[46px] left-1/2 z-20 flex h-[122px] w-11 -translate-x-1/2 flex-col items-center rounded-lg border border-line bg-[#0a0a0eb8] py-2 backdrop-blur-xl">
+        <div className="absolute bottom-[46px] left-1/2 z-20 flex h-[122px] w-11 -translate-x-1/2 flex-col items-center rounded-lg border border-border bg-popover/80 py-2 backdrop-blur-xl">
           <input
             type="range"
             min={0}
@@ -136,7 +145,7 @@ function VolumeBtn({ volume, setVolume }: { volume: number; setVolume: (v: numbe
             style={{ writingMode: 'vertical-lr', direction: 'rtl' }}
             className="h-[82px] accent-accent"
           />
-          <span className="mt-1 text-micro text-ink-3 tabular-nums">{Math.round(volume * 100)}</span>
+          <span className="mt-1 text-xs text-muted-foreground tabular-nums">{Math.round(volume * 100)}</span>
         </div>
       )}
     </div>
@@ -253,7 +262,7 @@ export default function NowPage() {
   return (
     /* 全屏浮层（对齐飞牛）：盖住侧边栏与顶栏，不换路由。
        没有进场 / 退场动画 —— 2026-11-06 用户让去掉，和设置页一致。 */
-    <div data-overlay className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-canvas">
+    <div data-overlay className="fixed inset-0 z-50 flex flex-col overflow-hidden bg-background">
       {/* ── 背景：整幅封面重度模糊 + 径向暗角 + 底部收到纯色 ──
           参考 Navidrome / Feishin 那类自托管播放器的通用做法：背景取当前封面的颜色，
           但必须压到「只提供氛围、不抢内容」的程度。 */}
@@ -266,7 +275,7 @@ export default function NowPage() {
             className="absolute inset-0 size-full scale-[1.7] object-cover opacity-65 blur-[90px] saturate-[1.5]"
           />
           <div className="absolute inset-0 bg-[radial-gradient(110%_80%_at_50%_0%,rgba(8,8,10,.18),rgba(8,8,10,.88))]" />
-          <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(9,9,11,.22)_0%,rgba(9,9,11,.70)_55%,var(--color-canvas)_100%)]" />
+          <div className="absolute inset-0 bg-[linear-gradient(to_bottom,rgba(9,9,11,.22)_0%,rgba(9,9,11,.70)_55%,var(--background)_100%)]" />
         </div>
       ) : (
         <div className="pointer-events-none absolute -inset-[120px] bg-[radial-gradient(60%_55%_at_28%_32%,rgba(255,255,255,.08)_0%,transparent_62%)] opacity-60 blur-[110px]" />
@@ -275,29 +284,25 @@ export default function NowPage() {
       {/* 顶栏：左收起，中间一个克制的「正在播放」，右关闭 */}
       <header className="relative z-10 flex h-14 shrink-0 items-center gap-3 px-5">
         <IconBtn title="收起" onClick={back}>
-          <svg className="ico-lg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
-            <path d="M3.5 6 8 10.5 12.5 6" />
-          </svg>
+          <ChevronDownIcon className="size-5" />
         </IconBtn>
         <span className="flex-1" />
-        <span className="text-micro tracking-[.22em] text-ink-4 uppercase max-[640px]:hidden">正在播放</span>
+        <span className="text-xs tracking-[.22em] text-foreground/40 uppercase max-[640px]:hidden">正在播放</span>
         <span className="flex-1" />
         <IconBtn title="关闭" onClick={back}>
-          <svg className="ico-lg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">
-            <path d="M4 4l8 8M12 4l-8 8" />
-          </svg>
+          <XIcon className="size-5" />
         </IconBtn>
       </header>
 
       {!p.song ? (
         <div className="relative z-10 grid flex-1 place-items-center px-6">
           <div className="text-center">
-            <p className="text-section text-ink-2">还没有在放的歌</p>
-            <p className="mt-1.5 text-nav text-ink-3">去音乐库随便点一首，这里会显示封面和歌词。</p>
+            <p className="text-lg text-foreground/70">还没有在放的歌</p>
+            <p className="mt-1.5 text-sm text-muted-foreground">去音乐库随便点一首，这里会显示封面和歌词。</p>
             <Link
               to="/library"
               onClick={back}
-              className="mt-5 inline-flex h-9 items-center rounded-md bg-accent-strong px-4 text-nav font-medium text-canvas transition-colors hover:brightness-95"
+              className="mt-5 inline-flex h-9 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:brightness-95"
             >
               去音乐库
             </Link>
@@ -306,20 +311,13 @@ export default function NowPage() {
       ) : (
         <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-auto">
           {/* 窄屏的封面 / 歌词 切换 */}
-          <div className="flex shrink-0 justify-center gap-0.5 self-center rounded-md bg-black/25 p-1 min-[901px]:hidden">
-            {(['cover', 'lyrics'] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setPane(k)}
-                className={[
-                  'rounded-sm px-4 py-1.5 text-nav transition-colors',
-                  pane === k ? 'bg-surface text-ink' : 'text-ink-3',
-                ].join(' ')}
-              >
-                {k === 'cover' ? '封面' : '歌词'}
-              </button>
-            ))}
+          <div className="flex shrink-0 justify-center min-[901px]:hidden">
+            <Tabs value={pane} onValueChange={(v: string) => setPane(v as 'cover' | 'lyrics')}>
+              <TabsList>
+                <TabsTrigger value="cover">封面</TabsTrigger>
+                <TabsTrigger value="lyrics">歌词</TabsTrigger>
+              </TabsList>
+            </Tabs>
           </div>
 
           <div className="mx-auto grid w-full max-w-[900px] flex-1 grid-cols-1 items-center gap-10 px-6 pt-6 pb-16 min-[901px]:grid-cols-[380px_470px] min-[901px]:justify-center min-[901px]:gap-12 min-[901px]:px-0 min-[901px]:pt-10 min-[901px]:pb-28">
@@ -340,7 +338,7 @@ export default function NowPage() {
                   id={p.song.id}
                   className="relative size-[210px] shadow-[0_26px_70px_-18px_rgba(0,0,0,.95)] ring-1 ring-white/15 min-[901px]:size-[330px]"
                   rounded="rounded-2xl"
-                  glyphClass="text-glyph"
+                  glyphClass="text-7xl"
                 />
               </div>
 
@@ -348,20 +346,20 @@ export default function NowPage() {
                 <h1 className="truncate text-[24px] leading-8 font-semibold tracking-[-.01em] min-[901px]:text-[26px]">
                   {p.song.title ?? '（无标题）'}
                 </h1>
-                <p className="mt-1 truncate text-nav text-ink-3">
+                <p className="mt-1 truncate text-sm text-muted-foreground">
                   {[p.song.artists ?? '（未知歌手）', p.song.album].filter(Boolean).join(' · ')}
                 </p>
                 <div className="mt-2.5 flex flex-wrap items-center justify-center gap-1.5">
                   {p.song.format && (
-                    <span className="rounded-sm bg-white/8 px-1.5 py-px text-micro tracking-[.12em] text-ink-3 uppercase">
+                    <span className="rounded-sm bg-white/8 px-1.5 py-px text-xs tracking-[.12em] text-muted-foreground uppercase">
                       {p.song.format}
                     </span>
                   )}
                   {p.song.year && (
-                    <span className="text-cap text-ink-4 tabular-nums">{p.song.year}</span>
+                    <span className="text-xs text-foreground/40 tabular-nums">{p.song.year}</span>
                   )}
                   {p.song.duration_ms ? (
-                    <span className="text-cap text-ink-4 tabular-nums">{clock(p.song.duration_ms)}</span>
+                    <span className="text-xs text-foreground/40 tabular-nums">{clock(p.song.duration_ms)}</span>
                   ) : null}
                 </div>
               </div>
@@ -376,14 +374,14 @@ export default function NowPage() {
                   className="group/sl relative cursor-pointer py-2"
                 >
                   <div className="h-[3px] rounded-full bg-white/18">
-                    <i className="block h-full rounded-full bg-ink" style={{ width: pct + '%' }} />
+                    <i className="block h-full rounded-full bg-primary" style={{ width: pct + '%' }} />
                   </div>
                   <b
-                    className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-0 shadow-[0_1px_6px_#000a] transition-opacity group-hover/sl:opacity-100"
+                    className="absolute top-1/2 size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-0 shadow-sm transition-opacity group-hover/sl:opacity-100"
                     style={{ left: pct + '%' }}
                   />
                 </div>
-                <div className="mt-0.5 flex justify-between text-cap text-ink-3 tabular-nums">
+                <div className="mt-0.5 flex justify-between text-xs text-muted-foreground tabular-nums">
                   <span>{clock(p.positionMs)}</span>
                   <span>{clock(p.durationMs)}</span>
                 </div>
@@ -395,74 +393,44 @@ export default function NowPage() {
                   <ModeIcon mode={p.queue.mode} />
                 </IconBtn>
                 <IconBtn onClick={p.prev} title="上一首">
-                  <svg className="ico-lg" viewBox="0 0 16 16" fill="currentColor">
-                    <path d="M12.5 4v8l-6-4z" /><path d="M3.5 4h1.2v8H3.5z" />
-                  </svg>
+                  <PrevGlyph className="size-5" />
                 </IconBtn>
                 <button
                   type="button"
                   onClick={p.toggle}
                   title={p.playing ? '暂停' : '播放'}
                   aria-label={p.playing ? '暂停' : '播放'}
-                  className="mx-3 flex size-16 items-center justify-center rounded-full bg-ink text-canvas shadow-[0_14px_38px_-8px_rgba(0,0,0,.85)] transition-transform hover:scale-[1.04] active:scale-95"
+                  className="mx-3 flex size-16 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-[0_14px_38px_-8px_rgba(0,0,0,.85)] transition-transform hover:scale-[1.04] active:scale-95"
                 >
                   {p.playing ? (
-                    <svg className="ico-lg" viewBox="0 0 16 16" fill="currentColor">
-                      <path d="M5 3.5h2.4v9H5zM8.6 3.5H11v9H8.6z" />
-                    </svg>
+                    <PauseGlyph className="size-6" />
                   ) : (
-                    <svg className="ico-lg" viewBox="0 0 16 16" fill="currentColor">
-                      <path d="M5 3.5v9L13 8z" />
-                    </svg>
+                    <PlayGlyph className="size-6 translate-x-[1px]" />
                   )}
                 </button>
                 <IconBtn onClick={p.next} title="下一首">
-                  <svg className="ico-lg" viewBox="0 0 16 16" fill="currentColor">
-                    <path d="M3.5 4v8l6-4z" /><path d="M11.3 4h1.2v8h-1.2z" />
-                  </svg>
+                  <NextGlyph className="size-5" />
                 </IconBtn>
                 <VolumeBtn volume={p.volume} setVolume={p.setVolume} />
                 {p.queueSongs.length > 0 && (
                   <div className="relative">
 
-                    <button
-                      type="button"
-                      onClick={() => setQueueOpen((v) => !v)}
-                      title="播放队列"
-                      aria-label="播放队列"
-                      className={[
-                        'relative ml-1 flex size-10 items-center justify-center rounded-md transition-colors',
-                        queueOpen
-                          ? 'bg-surface-press text-ink'
-                          : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
-                      ].join(' ')}
-                    >
-                      <svg className="ico-lg" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round">
-                        <path d="M2 4.5h12M2 8h12M2 11.5h7" />
-                        <circle cx="12.4" cy="11.5" r="1.7" fill="currentColor" stroke="none" />
-                      </svg>
-                      <span className="absolute -top-1 -right-1 rounded-full bg-ink px-1 text-[10px] leading-4 font-medium text-canvas tabular-nums ring-2 ring-[#111113]">
+                    <Button variant="ghost" size="icon" onClick={() => setQueueOpen((v) => !v)} title="播放队列" aria-label="播放队列" className={['relative ml-1', queueOpen ? 'bg-primary/80 text-foreground' : 'text-muted-foreground'].join(' ')}>
+                      <ListMusicIcon className="size-5" />
+                      <span className="absolute -top-1 -right-1 rounded-full bg-primary px-1 text-[10px] leading-4 font-medium text-primary-foreground tabular-nums ring-2 ring-background">
                         {p.queueSongs.length}
                       </span>
-                    </button>
+                    </Button>
 
                   {queueOpen && (
-                <div className="absolute right-0 bottom-full z-30 mb-3 max-h-[min(56vh,420px)] w-[min(340px,calc(100vw-40px))] overflow-auto rounded-xl border border-line bg-panel/95 p-2 shadow-[0_18px_48px_#000a] backdrop-blur-xl">
+                <div className="absolute right-0 bottom-full z-30 mb-3 max-h-[min(56vh,420px)] w-[min(340px,calc(100vw-40px))] overflow-auto rounded-xl border border-border bg-card/95 p-2 shadow-xl backdrop-blur-xl">
                   <div className="flex items-center gap-2 px-2.5 py-1.5">
-                    <b className="text-note font-normal text-ink-2">播放队列</b>
-                    <span className="text-cap text-ink-4">{p.queueSongs.length}</span>
+                    <b className="text-sm font-normal text-foreground/70">播放队列</b>
+                    <span className="text-xs text-foreground/40">{p.queueSongs.length}</span>
                     <span className="flex-1" />
-                    <button
-                      type="button"
-                      onClick={() => setQueueOpen(false)}
-                      title="关闭队列"
-                      aria-label="关闭队列"
-                      className="flex size-6 items-center justify-center rounded-md text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
-                    >
-                      <svg className="ico-xs" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round">
-                        <path d="M4 4l8 8M12 4l-8 8" />
-                      </svg>
-                    </button>
+                    <Button variant="ghost" size="icon-xs" onClick={() => setQueueOpen(false)} title="关闭队列" aria-label="关闭队列">
+                      <XIcon className="size-3.5" />
+                    </Button>
                   </div>
                   {p.queueSongs.map((s, i) => (
                     <button
@@ -470,22 +438,22 @@ export default function NowPage() {
                       key={s.id + '-' + i}
                       onClick={() => p.jumpToQueueIndex(i)}
                       className={[
-                        'flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-surface',
-                        p.song?.id === s.id ? 'bg-surface' : '',
+                        'flex w-full items-center gap-3 rounded-md px-2.5 py-2 text-left transition-colors hover:bg-secondary',
+                        p.song?.id === s.id ? 'bg-secondary' : '',
                       ].join(' ')}
                     >
-                      <span className="w-4 shrink-0 text-center text-cap text-ink-4 tabular-nums">
+                      <span className="w-4 shrink-0 text-center text-xs text-foreground/40 tabular-nums">
                         {p.song?.id === s.id ? '▶' : i + 1}
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className={['block overflow-hidden text-nav text-ellipsis whitespace-nowrap', p.song?.id === s.id ? 'text-ink' : 'text-ink-2'].join(' ')}>
+                        <span className={['block overflow-hidden text-sm text-ellipsis whitespace-nowrap', p.song?.id === s.id ? 'text-foreground' : 'text-foreground/70'].join(' ')}>
                           {s.title ?? '（无标题）'}
                         </span>
-                        <span className="block overflow-hidden text-cap text-ellipsis whitespace-nowrap text-ink-3">
+                        <span className="block overflow-hidden text-xs text-ellipsis whitespace-nowrap text-muted-foreground">
                           {s.artists ?? '（未知歌手）'}
                         </span>
                       </span>
-                      <span className="shrink-0 text-cap text-ink-3 tabular-nums">
+                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                         {clock(s.duration_ms ?? 0)}
                       </span>
                     </button>
@@ -510,7 +478,7 @@ export default function NowPage() {
                 className="min-h-0 flex-1 overflow-auto pr-4 [mask-image:linear-gradient(to_bottom,transparent_0%,transparent_2%,black_26%,black_74%,transparent_98%,transparent_100%)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               >
                 {lines.length === 0 ? (
-                  <p className="text-nav text-ink-3">这首歌没有内嵌歌词。</p>
+                  <p className="text-sm text-muted-foreground">这首歌没有内嵌歌词。</p>
                 ) : (
                   <>
                     {/* 上下垫半屏空白：第一句 / 最后一句也能滚到正中，
@@ -527,8 +495,8 @@ export default function NowPage() {
                       className={[
                         'mx-auto block w-fit origin-left py-1.5 text-left transition-all duration-300',
                         i === activeLine
-                          ? 'scale-[1.06] text-[26px] leading-10 font-semibold text-ink'
-                          : 'text-[17px] leading-8 text-ink-3 hover:text-ink-2',
+                          ? 'scale-[1.06] text-[26px] leading-10 font-semibold text-foreground'
+                          : 'text-[17px] leading-8 text-muted-foreground hover:text-foreground/70',
                       ].join(' ')}
                     >
                       {line.text || '♪'}

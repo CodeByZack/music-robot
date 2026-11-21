@@ -38,7 +38,7 @@ export function StatsSection({ embedded = false }: { embedded?: boolean }) {
     () => api.history.stats({ days, top: 10, tz_offset_minutes: tz }),
     [days, tz],
   );
-  const { data, error, loading } = useAsync<PlayStats>(load, [days]);
+  const { data, error, initialLoading } = useAsync<PlayStats>(load, [days]);
 
   const totals = data?.totals;
 
@@ -57,7 +57,7 @@ export function StatsSection({ embedded = false }: { embedded?: boolean }) {
             <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">
               播放统计
             </h1>
-            <div className="mt-1 text-nav text-ink-3">
+            <div className="mt-1 text-sm text-muted-foreground">
               {data ? `统计范围：${RANGES.find((r) => r.days === days)?.label}` : '读取中…'}
             </div>
           </div>
@@ -68,11 +68,11 @@ export function StatsSection({ embedded = false }: { embedded?: boolean }) {
 
       {error ? (
         <ErrorNote message={error} />
-      ) : loading ? (
+      ) : initialLoading ? (
         <LoadingNote />
       ) : !totals || totals.plays === 0 ? (
         /* 空状态把「为什么是空的」说清：可能是这段范围里没听，也可能是从来没用过 */
-        <p className="py-10 text-center text-nav text-ink-3">
+        <p className="py-10 text-center text-sm text-muted-foreground">
           {days === 0 ? '还没有播放记录。' : '这段时间里没有播放记录。'}
           {days !== 0 && '试试切到「全部时间」。'}
         </p>
@@ -129,10 +129,10 @@ function RangePills({ days, onPick }: { days: number; onPick: (days: number) => 
           type="button"
           onClick={() => onPick(r.days)}
           className={[
-            'rounded-md px-3 py-1.5 text-cap transition-colors',
+            'rounded-md px-3 py-1.5 text-xs transition-colors',
             days === r.days
-              ? 'bg-surface text-ink'
-              : 'text-ink-3 hover:bg-surface-hover hover:text-ink',
+              ? 'bg-secondary text-foreground'
+              : 'text-muted-foreground hover:bg-accent hover:text-foreground',
           ].join(' ')}
         >
           {r.label}
@@ -155,14 +155,14 @@ function DailyChart({ daily, days }: { daily: DailyPlayRow[]; days: number }) {
   const cells = buildDailyCells(daily, span);
 
   if (daily.length === 0) {
-    return <p className="py-6 text-center text-nav text-ink-4">这段时间里没有播放记录。</p>;
+    return <p className="py-6 text-center text-sm text-foreground/40">这段时间里没有播放记录。</p>;
   }
   const max = Math.max(...cells.map((c) => c.plays), 1);
 
   return (
     <div>
       {/* 用 div 而不是 SVG：柱高就是百分比，天然自适应宽度、也不用算 viewBox */}
-      <div className="flex h-[120px] items-end gap-[2px]">
+      <div className="flex h-[120px] items-end gap-0.5">
         {cells.map((c) => (
           <div
             key={c.day}
@@ -175,7 +175,7 @@ function DailyChart({ daily, days }: { daily: DailyPlayRow[]; days: number }) {
               <div
                 className={[
                   'w-full rounded-t-[2px] transition-colors',
-                  c.plays > 0 ? 'bg-accent/70 group-hover:bg-accent' : 'bg-white/[.06]',
+                  c.plays > 0 ? 'bg-primary/70 group-hover:bg-accent' : 'bg-muted',
                 ].join(' ')}
                 style={{ height: `${Math.max((c.plays / max) * 100, c.plays > 0 ? 4 : 1)}%` }}
               />
@@ -183,7 +183,7 @@ function DailyChart({ daily, days }: { daily: DailyPlayRow[]; days: number }) {
           </div>
         ))}
       </div>
-      <div className="mt-2 flex justify-between text-micro text-ink-4">
+      <div className="mt-2 flex justify-between text-xs text-foreground/40">
         <span>{cells[0]?.day}</span>
         <span>峰值 {max} 次/天</span>
         <span>{cells[cells.length - 1]?.day}</span>
@@ -223,7 +223,7 @@ function SongRank({ rows }: { rows: TopSongRow[] }) {
   const player = usePlayer();
   const songs = rows.map((r) => r.song).filter((s): s is Song => s !== null);
   if (rows.length === 0) {
-    return <p className="py-6 text-center text-nav text-ink-4">这段时间里没有播放记录。</p>;
+    return <p className="py-6 text-center text-sm text-foreground/40">这段时间里没有播放记录。</p>;
   }
   return (
     <div>
@@ -233,9 +233,9 @@ function SongRank({ rows }: { rows: TopSongRow[] }) {
         return (
           <div
             key={song?.id ?? `gone-${i}`}
-            className="flex items-center gap-3 border-b border-line-weak py-2.5 last:border-b-0"
+            className="flex items-center gap-3 border-b border-border/60 py-2.5 last:border-b-0"
           >
-            <span className="w-[22px] shrink-0 text-cap text-ink-4 tabular-nums">{i + 1}</span>
+            <span className="w-[22px] shrink-0 text-xs text-foreground/40 tabular-nums">{i + 1}</span>
             {song ? (
               <button
                 type="button"
@@ -243,23 +243,23 @@ function SongRank({ rows }: { rows: TopSongRow[] }) {
                 className="flex min-w-0 flex-1 items-center gap-3 text-left"
                 title={`播放《${song.title ?? '（无标题）'}》`}
               >
-                <Cover id={song.id} className="size-9" rounded="rounded-md" glyphClass="text-note" />
+                <Cover id={song.id} className="size-9" rounded="rounded-md" glyphClass="text-sm" />
                 <span className="min-w-0">
-                  <span className="block truncate text-nav text-ink">{song.title ?? '（无标题）'}</span>
-                  <span className="block truncate text-xs text-ink-3">
+                  <span className="block truncate text-sm text-foreground">{song.title ?? '（无标题）'}</span>
+                  <span className="block truncate text-xs text-muted-foreground">
                     {song.artists ?? '（未知歌手）'}
                   </span>
                 </span>
               </button>
             ) : (
               /* 聚合与取曲目之间刚被软删 —— 如实说，别让这一行变成空白 */
-              <span className="min-w-0 flex-1 truncate text-nav text-ink-4">
+              <span className="min-w-0 flex-1 truncate text-sm text-foreground/40">
                 这首歌已不在库里
               </span>
             )}
             <span className="shrink-0 text-right">
-              <b className="block text-nav tabular-nums">{row.plays} 次</b>
-              <span className="block text-cap text-ink-4">{fmtDuration(row.listened_ms)}</span>
+              <b className="block text-sm tabular-nums">{row.plays} 次</b>
+              <span className="block text-xs text-foreground/40">{fmtDuration(row.listened_ms)}</span>
             </span>
           </div>
         );
@@ -276,7 +276,7 @@ function SongRank({ rows }: { rows: TopSongRow[] }) {
 function ArtistRank({ rows }: { rows: TopArtistRow[] }) {
   if (rows.length === 0) {
     return (
-      <p className="py-6 text-center text-nav text-ink-4">
+      <p className="py-6 text-center text-sm text-foreground/40">
         这段时间里没有播放记录（歌手榜会跳过已不在库里的歌）。
       </p>
     );
@@ -287,22 +287,22 @@ function ArtistRank({ rows }: { rows: TopArtistRow[] }) {
       {rows.map((row, i) => (
         <div
           key={`${row.name}-${i}`}
-          className="flex items-center gap-3 border-b border-line-weak py-2.5 last:border-b-0"
+          className="flex items-center gap-3 border-b border-border/60 py-2.5 last:border-b-0"
         >
-          <span className="w-[22px] shrink-0 text-cap text-ink-4 tabular-nums">{i + 1}</span>
+          <span className="w-[22px] shrink-0 text-xs text-foreground/40 tabular-nums">{i + 1}</span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-nav text-ink">{row.name}</span>
+            <span className="block truncate text-sm text-foreground">{row.name}</span>
             {/* 进度条：一眼看出「比第二名多多少」。宽度用百分比，不用绝对像素 */}
-            <span className="mt-1 block h-1 overflow-hidden rounded-full bg-white/[.08]">
+            <span className="mt-1 block h-1 overflow-hidden rounded-full bg-foreground/8">
               <span
-                className="block h-full rounded-full bg-accent/60"
+                className="block h-full rounded-full bg-primary/60"
                 style={{ width: `${(row.plays / max) * 100}%` }}
               />
             </span>
           </span>
           <span className="shrink-0 text-right">
-            <b className="block text-nav tabular-nums">{row.plays} 次</b>
-            <span className="block text-cap text-ink-4">{fmtDuration(row.listened_ms)}</span>
+            <b className="block text-sm tabular-nums">{row.plays} 次</b>
+            <span className="block text-xs text-foreground/40">{fmtDuration(row.listened_ms)}</span>
           </span>
         </div>
       ))}

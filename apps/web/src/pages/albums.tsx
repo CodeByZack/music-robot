@@ -24,18 +24,18 @@ export default function AlbumsPage() {
     (page) => api.albums.list({ page_size: PAGE_SIZE, page }),
     [],
   );
-  const { items, total, loading, loadingMore, error, hasMore, loadMore } = list;
+  const { items, total, initialLoading, loadingMore, error, hasMore, loadMore } = list;
 
   return (
     <Page>
       <PageHeader
         title="专辑"
-        subtitle={error ? '读取失败' : loading ? '读取中…' : `共 ${total} 张`}
+        subtitle={error ? '读取失败' : initialLoading ? '读取中…' : `共 ${total} 张`}
       />
 
       {error ? (
         <ErrorNote message={error} />
-      ) : loading ? (
+      ) : initialLoading ? (
         <GridSkeleton count={12} />
       ) : items.length === 0 ? (
         <EmptyState
@@ -58,10 +58,10 @@ export default function AlbumsPage() {
                 glyphClass="text-3xl"
                 label={a.name}
               />
-              <div className="mt-2.5 overflow-hidden text-nav font-medium text-ellipsis whitespace-nowrap group-hover:text-ink">
+              <div className="mt-2.5 overflow-hidden text-sm font-medium text-ellipsis whitespace-nowrap group-hover:text-foreground">
                 {a.name}
               </div>
-              <div className="overflow-hidden text-xs leading-5 text-ellipsis whitespace-nowrap text-ink-3">
+              <div className="overflow-hidden text-xs leading-5 text-ellipsis whitespace-nowrap text-muted-foreground">
                 {a.album_artist ?? '未知歌手'}
                 {a.year ? ` · ${a.year}` : ''}
               </div>

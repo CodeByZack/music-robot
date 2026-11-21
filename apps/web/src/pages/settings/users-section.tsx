@@ -8,6 +8,7 @@ import { useToast } from '@/components/toast.tsx';
 import { api } from '@/lib/client.ts';
 import { messageOf, useSession } from '@/lib/session.tsx';
 import { useAsync } from '@/lib/use-async.tsx';
+import { Input } from '@/components/ui/input.tsx';
 
 /**
  * 设置 → 用户管理（**是设置页的一个分节，不是独立页面**，仅 admin 可见）。
@@ -26,7 +27,7 @@ import { useAsync } from '@/lib/use-async.tsx';
 export function UsersSection() {
   const { user: me } = useSession();
   const load = useCallback(() => api.users.list(), []);
-  const { data, error, loading, reload } = useAsync(load, []);
+  const { data, error, initialLoading, reload } = useAsync(load, []);
 
   const items = data?.items ?? [];
   const [creating, setCreating] = useState(false);
@@ -37,7 +38,7 @@ export function UsersSection() {
         title={
           <>
             账号
-            <span className="ml-2 text-cap font-normal text-ink-4 tabular-nums">共 {items.length} 个</span>
+            <span className="ml-2 text-xs font-normal text-foreground/40 tabular-nums">共 {items.length} 个</span>
           </>
         }
         actions={
@@ -48,7 +49,7 @@ export function UsersSection() {
       >
         {error ? (
           <PanelState tone="bad">{error}</PanelState>
-        ) : loading ? (
+        ) : initialLoading ? (
           <PanelState>读取中…</PanelState>
         ) : items.length === 0 ? (
           <PanelState>还没有用户。</PanelState>
@@ -88,11 +89,11 @@ export function UsersSection() {
 function UserRow({ user, isMe }: { user: User; isMe: boolean }) {
   return (
     <TableRow>
-      <span className="min-w-0 flex-1 truncate text-lead text-ink">
+      <span className="min-w-0 flex-1 truncate text-base text-foreground">
         {user.username}
-        {isMe && <span className="ml-2 text-cap text-ink-4">你</span>}
+        {isMe && <span className="ml-2 text-xs text-foreground/40">你</span>}
       </span>
-      <span className="w-[150px] shrink-0 truncate text-cap text-ink-4 tabular-nums max-[900px]:hidden">
+      <span className="w-[150px] shrink-0 truncate text-xs text-foreground/40 tabular-nums max-[900px]:hidden">
         {user.last_login ? fmtTime(user.last_login) : '从未登录'}
       </span>
       <span className="flex w-[76px] shrink-0 justify-end">
@@ -138,27 +139,25 @@ function CreateUserDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
     }
   }
 
-  const INPUT =
-    'h-9 w-full rounded-lg border-0 bg-surface px-3 text-nav text-ink outline-0 placeholder:text-ink-4';
 
   return (
     <Dialog title="新建用户" onClose={onClose}>
       <form onSubmit={submit} className="p-4">
         <div className="flex flex-col gap-2">
-          <input
+          <Input
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="用户名（最多 64 个字符）"
             autoComplete="off"
-            className={INPUT}
+           
           />
-          <input
+          <Input
             type="password"
             value={pw}
             onChange={(e) => setPw(e.target.value)}
             placeholder="口令（至少 8 位）"
             autoComplete="new-password"
-            className={INPUT}
+           
           />
                     <Segmented
             grow
@@ -177,23 +176,19 @@ function CreateUserDialog({ onClose, onDone }: { onClose: () => void; onDone: ()
             原句只写「曲库、播放与点歌」漏了歌单与收藏，会让人以为建不了歌单。
             关于口令哈希的那段（argon2id / 随机盐）删了：它是实现细节，
             建号的人不需要知道，需要知道的在 `docs/` 里。 */}
-        <p className="mt-2.5 text-cap leading-5 text-ink-4">
+        <p className="mt-2.5 text-xs leading-5 text-foreground/40">
           {role === 'admin'
             ? '管理员：普通用户的功能之外，还能扫描入库、刮削、编辑歌曲、管理用户与点歌请求。'
             : '普通用户：曲库、播放、收藏、歌单、点歌。扫描刮削与用户管理只有管理员能操作。'}
         </p>
-        {err && <p className="mt-2.5 text-cap text-accent">{err}</p>}
+        {err && <p className="mt-2.5 text-xs text-primary">{err}</p>}
         <div className="mt-4 flex gap-2">
           <Button type="submit" variant="primary" disabled={!canSubmit || busy}>
             {busy ? '创建中…' : '创建'}
           </Button>
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-9 rounded-md px-4 text-nav text-ink-3 transition-colors hover:bg-surface-hover hover:text-ink"
-          >
+          <Button type="button" onClick={onClose} variant="secondary">
             取消
-          </button>
+          </Button>
         </div>
       </form>
     </Dialog>

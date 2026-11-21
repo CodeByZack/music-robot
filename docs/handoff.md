@@ -90,6 +90,7 @@ curl -X POST localhost:8080/api/auth/register -H "content-type: application/json
    删「曲库概况」；左栏按标签字数重排。新增 `--text-section: 18px` token，Panel 标题从
    **11px + 42% 最弱色** 提到 **18px + 主文字色** —— 改 `components/panel.tsx` 一处，**23 处面板**一起受益。
    侧边栏图标 16→18px、文字 14→15px（只改 `shell.tsx`，没动全站共用的 `--icon-*` 令牌）。
+   ⚠️ 2026-11-20：`--icon-*` / `.ico-*` 已删除，图标改成 Tailwind 的 `size-*`（见 design.md §4）。
 2. **断点续播整体移除**：用户判定「歌曲做这个没意义，从中间放太奇怪」。core/web 的 `resume.ts` 与单测、
    player 的全部调用点、后端 `RESUME_KEY_PREFIX` 全删。**最近播放本来就有**（`play_history` + `/api/history`）。
 3. **库根改成「数据库权威」**：`server_settings.library.roots` 有行就听它，没有才用 env/config（**首次种子**）。
@@ -252,15 +253,40 @@ bak 备份的就可以删了，不要留着。」
   带数据的旧库与全新库**都实测过**（旧库 v5→v6、songs/users 不受影响；全新库不会有这张表）。
 * `GET /api/library/stats` 的 `counts` 字段：界面上的「曲库概况」已删，字段还在（admin-only 小字段）。
 
-### 前端依赖（**就这四个**，别乱加）
+### PWA（2026-11-21 加的最小可安装集）
+
+`apps/web/public/manifest.webmanifest` + 4 个图标（192 / 512 / maskable-512 / apple-touch-icon），
+`index.html` 里三行 `<link>`/`<meta>`。**没有 service worker，也不需要** ——
+Chrome 158 的 `Page.getInstallabilityErrors` 实测：manifest + 192/512 图标 → 错误列表为空，
+注册 SW 前后没差别。
+
+⚠️ 可安装的硬前提是**安全上下文**（实测）：
+`http://127.0.0.1` / `localhost` 算；`http://<局域网 IP>` 不算 —— 那里
+`isSecureContext=false`、`navigator.serviceWorker` 连 API 都不存在，
+安装报 `not-from-secure-origin`。要让手机/别的电脑也能装，必须给它一个
+HTTPS 入口（反向代理 + 可信证书，或 Tailscale 那种自带证书的）。plain HTTP 无解。
+
+离线能力**不做**：曲库、搜索、播放全在后端，缓存一个空壳没有意义。
+
+### 前端依赖（每一条都有理由，加之前先问用户）
 
 ```
-dependencies:     @music-robot/core(workspace) · react 19 · react-dom 19 · react-router 8
-devDependencies:  vite 8 · @vitejs/plugin-react · tailwindcss 4 + @tailwindcss/vite · typescript 7 · @types/*
+dependencies:
+  react 19 · react-dom 19 · react-router 8      框架与路由
+  @music-robot/core(workspace)                   API 客户端 + 共享类型（零依赖零构建）
+  @base-ui/react 1                              shadcn base-nova 的底层基元
+  class-variance-authority · cn · lucide-react    shadcn 组件三件套（变体 / 类名合并 / 图标）
+  tw-animate-css · @fontsource-variable/geist    入场动画 + 内置 Geist（不连 CDN）
+  react-hook-form 7 · zod 4 · @hookform/resolvers 表单：状态 + 校验
+devDependencies:
+  vite 8 · @vitejs/plugin-react · tailwindcss 4 + @tailwindcss/vite · typescript 7 · @types/*
+  @playwright/test · shadcn(CLI)
 ```
 
-**没有** axios、没有 UI 组件库、没有 react-query、没有状态管理库。
+**没有** axios、没有 react-query、没有状态管理库、没有组件库的运行时（组件源码在我们仓库里）。
 `packages/core` 是**零依赖零构建**的（源码直接被 Vite/Metro 编，不建 dist）。
+
+2026-11-20 清掉 `next-themes`（`ui/sonner` 删掉后没人用了，留着只是让「依赖表=理由表」失真）。
 
 ---
 

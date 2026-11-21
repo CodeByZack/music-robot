@@ -5,6 +5,14 @@ export interface AsyncState<T> {
   data: T | null;
   error: string | null;
   loading: boolean;
+  /**
+   * **第一次**加载（手上还没有任何数据）。
+   *
+   * 界面上的骨架/「读取中…」只能用它，不能用 `loading` —— 换筛选条件时
+   * `loading` 会变成 true，用 `loading` 就会把已经显示出来的内容换成一屏骨架
+   * （用户 2026-11-21 反馈「点按钮页面老是闪一下」）。
+   */
+  initialLoading: boolean;
   /** 手动重取（比如写完设置后刷新）。 */
   reload: () => void;
 }
@@ -44,20 +52,26 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []): AsyncSt
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, nonce]);
 
-  return { data, error, loading, reload: () => setNonce((n) => n + 1) };
+  return {
+    data,
+    error,
+    loading,
+    initialLoading: loading && data === null,
+    reload: () => setNonce((n) => n + 1),
+  };
 }
 
 /** 页面通用的「读了但没读成」提示。 */
 export function ErrorNote({ message, hint }: { message: string; hint?: ReactNode }) {
   return (
-    <div className="rounded-lg bg-surface p-5 text-nav text-ink-2">
+    <div className="rounded-lg bg-secondary p-5 text-sm text-foreground/70">
       {message}
-      {hint && <div className="mt-2 text-xs text-ink-4">{hint}</div>}
+      {hint && <div className="mt-2 text-xs text-foreground/40">{hint}</div>}
     </div>
   );
 }
 
 /** 正在读。别用 spinner —— 一行字够了，也不会因为抽搐让人分心。 */
 export function LoadingNote() {
-  return <p className="py-6 text-nav text-ink-4">读取中…</p>;
+  return <p className="py-6 text-sm text-foreground/40">读取中…</p>;
 }

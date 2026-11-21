@@ -43,15 +43,15 @@ export function Panel({
   return (
     // 2026-11-20：用户希望设置页从「带底色的卡片」换成「分割线」——
     // 去掉圆角、描边和底色，只保留节与节之间的线；版式不动。
-    <section className="border-t border-line/70 py-6 first:border-t-0 first:pt-0 last:pb-0">
+    <section className="border-t border-border/70 py-6 first:border-t-0 first:pt-0 last:pb-0">
       {bar && (
         <div className="mb-2 flex items-center gap-3">
-          {title !== undefined && <h2 className="text-lead font-medium text-ink">{title}</h2>}
+          {title !== undefined && <h2 className="text-base font-medium text-foreground">{title}</h2>}
           <span className="flex-1" />
           {actions}
         </div>
       )}
-      {hint && <p className="mb-2 text-note leading-5 text-ink-3">{hint}</p>}
+      {hint && <p className="mb-2 text-sm leading-5 text-muted-foreground">{hint}</p>}
       {children}
     </section>
   );
@@ -87,8 +87,8 @@ export function PanelRow({
       {/* 标题块给一个最小宽度：窄屏时右边的控件宁可整体换到下一行，
           也不要把它挤成一字一行（520px 下「定时扫描」被挤成竖排过）。 */}
       <div className="min-w-[8rem] flex-1">
-        <span className="block text-lead text-ink">{label}</span>
-        {hint && <span className="mt-0.5 block text-note leading-5 text-ink-3">{hint}</span>}
+        <span className="block text-base text-foreground">{label}</span>
+        {hint && <span className="mt-0.5 block text-sm leading-5 text-muted-foreground">{hint}</span>}
       </div>
       <div className="flex shrink-0 items-center justify-end gap-2">{children}</div>
     </div>
@@ -98,7 +98,7 @@ export function PanelRow({
 /**
  * 分节里「没有正文」的三种情况：读取中 / 读取失败 / 真的空。
  *
- * 收成一处是因为以前每节各写一遍 `py-8 text-center text-nav text-ink-4`，
+ * 收成一处是因为以前每节各写一遍 `py-8 text-center text-sm text-foreground/40`，
  * 结果同一页里三种空白的字号、上下留白、颜色都对不上，看着像没做完。
  */
 export function PanelState({
@@ -111,8 +111,8 @@ export function PanelState({
   return (
     <p
       className={[
-        'py-10 text-center text-note',
-        tone === 'bad' ? 'text-accent' : 'text-ink-4',
+        'py-10 text-center text-sm',
+        tone === 'bad' ? 'text-primary' : 'text-foreground/40',
       ].join(' ')}
     >
       {children}
@@ -134,7 +134,7 @@ export function PanelButton({
   // 2026-11-16 起统一走 Button（secondary）。保留这个导出名只因为调用点多，
   // 它已经不是一套独立样式了。
   return (
-    <Button variant="secondary" className={className} {...rest}>
+    <Button variant="secondary" size="sm" className={className} {...rest}>
       {children}
     </Button>
   );
@@ -151,7 +151,7 @@ export function TableHead({ children }: { children: ReactNode }) {
   return (
     // 表头：13px（不是 12 的元信息档，用户说太小）+ 上下留白 —— 它和上面那排工具条
     // 之间必须有空气，否则读起来像工具条的一部分。
-    <div className="flex items-center gap-4 border-b border-line-weak pt-4 pb-2.5 text-note text-ink-3">
+    <div className="flex items-center gap-4 border-b border-border/60 pt-4 pb-2.5 text-sm text-muted-foreground">
       {children}
     </div>
   );
@@ -168,7 +168,7 @@ export function TableRow({
   return (
     <div
       className={[
-        'flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line-weak py-2.5 last:border-b-0',
+        'flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-border/60 py-2.5 last:border-b-0',
         className,
       ].join(' ')}
     >
@@ -180,7 +180,7 @@ export function TableRow({
 /** 页面顶部的一条错误提示（整块失败，不属于某一行）。四处本来各写一份。 */
 export function PanelAlert({ children }: { children: ReactNode }) {
   return (
-    <p className="mb-4 rounded-md bg-danger/12 px-4 py-2.5 text-note text-danger">{children}</p>
+    <p className="mb-4 rounded-md bg-destructive/12 px-4 py-2.5 text-sm text-destructive">{children}</p>
   );
 }
 
@@ -201,9 +201,9 @@ export function Tag({
 }) {
   const cls =
     tone === 'ok'
-      ? 'bg-white/8 text-ink-2'
+      ? 'bg-foreground/8 text-foreground/70'
       : tone === 'accent'
-        ? 'bg-danger/12 text-danger'
-        : 'bg-white/6 text-ink-3';
-  return <span className={'shrink-0 rounded-full px-2 py-[3px] text-cap ' + cls}>{children}</span>;
+        ? 'bg-destructive/12 text-destructive'
+        : 'bg-foreground/6 text-muted-foreground';
+  return <span className={'shrink-0 rounded-full px-2 py-[3px] text-xs ' + cls}>{children}</span>;
 }

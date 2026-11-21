@@ -3,6 +3,10 @@ import type { Song } from '@music-robot/core';
 import { Button } from '@/components/button.tsx';
 import { useToast } from '@/components/toast.tsx';
 import { usePlayer } from '@/lib/player.tsx';
+import {
+  ShuffleIcon,
+} from 'lucide-react';
+import { PlayGlyph } from '@/components/transport-icons.tsx';
 
 /**
  * 集合的主操作：「播放全部」+「随机」。
@@ -42,18 +46,11 @@ export function PlayAllBar({ songs, children }: { songs: Song[]; children?: Reac
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2">
       <Button variant="primary" disabled={disabled} onClick={() => player.playList(songs, 0)}>
-        <svg className="ico-sm" viewBox="0 0 16 16" fill="currentColor" aria-hidden>
-          <path d="M5 3.5v9L13 8z" />
-        </svg>
+        <PlayGlyph className="size-4" />
         播放全部
       </Button>
       <Button variant="secondary" disabled={disabled} onClick={shuffle}>
-        <svg className="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-          <path d="M2 5h2.5l7 6H14" />
-          <path d="M2 11h2.5l7-6H14" />
-          <path d="M12 3.2 14 5l-2 1.8" />
-          <path d="M12 9.2 14 11l-2 1.8" />
-        </svg>
+        <ShuffleIcon className="size-4" />
         随机
       </Button>
       {children}
