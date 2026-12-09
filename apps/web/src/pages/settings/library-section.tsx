@@ -185,7 +185,7 @@ function RootsPanel({ stats, onChanged }: { stats: LibraryStats; onChanged: () =
 
 export function LibrarySection() {
   const stats = useAsync(useCallback(() => api.library.stats(), []));
-  const [scanJob, setScanJob] = useJobPoll();
+  const [scanJob, setScanJob, resumeScan] = useJobPoll('scan');
   // 自动扫描的状态**只取一次**，给「扫描」和「定时扫描」两张卡共用（两处都要显示它）
   const auto = useAsync(useCallback(() => api.jobs.autoScan(), []));
   const [err, setErr] = useState<string | null>(null);
@@ -213,6 +213,12 @@ export function LibrarySection() {
       setScanJob({ ...job, ...first });
       toast('已开始扫描');
     } catch (e) {
+      // 409 = 已有扫描在跑（常见于「切页面回来再点」）。这时不该把错误糊到用户脸上，
+      // 而是接管那一批，让进度条重新出现。
+      if (await resumeScan()) {
+        toast('已接管正在运行的扫描');
+        return;
+      }
       setErr(messageOf(e));
     }
   }

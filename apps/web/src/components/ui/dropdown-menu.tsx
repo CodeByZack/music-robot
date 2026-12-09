@@ -27,6 +27,17 @@ export interface MenuItem {
   disabled?: boolean;
 }
 
+/**
+ * 菜单项的点击不再往上传。
+ *
+ * 面板虽然 portal 到 body，React 合成事件仍按组件树冒泡：曲目表每行都是
+ * 「点行 = 播放」，所以点「编辑歌曲信息 / 添加到歌单 / 标记有问题」会顺带播起来。
+ * trigger 早就 stopPropagation 了，这里补上菜单项这一半。
+ */
+function stopRowClick(e: React.MouseEvent) {
+  e.stopPropagation();
+}
+
 export function MenuButton({
   items,
   title = '更多操作',
@@ -85,7 +96,12 @@ export function MenuButton({
               const key = `${it.label}-${idx}`;
               if (it.to) {
                 return (
-                  <Menu.LinkItem key={key} render={<Link to={it.to} />} className={cls}>
+                  <Menu.LinkItem
+                    key={key}
+                    render={<Link to={it.to} onClick={stopRowClick} />}
+                    onClick={stopRowClick}
+                    className={cls}
+                  >
                     {inner}
                   </Menu.LinkItem>
                 );
@@ -94,7 +110,12 @@ export function MenuButton({
                 <Menu.Item
                   key={key}
                   disabled={it.disabled}
-                  onClick={() => void it.onClick?.()}
+                  onClick={(e) => {
+                    // 面板 portal 到 body，但 React 的合成事件仍沿组件树冒泡 ——
+                    // 表格行上有「点行 = 播放」，不拦住的话点「编辑歌曲信息」会先播起来。
+                    stopRowClick(e);
+                    void it.onClick?.();
+                  }}
                   className={cls}
                 >
                   {inner}

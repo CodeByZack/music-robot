@@ -30,7 +30,6 @@ import {
   LayersIcon,
   ListMusicIcon,
   MenuIcon,
-  MusicIcon,
   PlusIcon,
   SearchIcon,
   SettingsIcon,
@@ -112,8 +111,10 @@ function SideNav() {
           rail ? 'justify-center' : 'gap-2 px-2',
         ].join(' ')}
       >
-        <span className="flex size-[28px] shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-          <MusicIcon className="size-4 fill-current" />
+        {/* 品牌标用 App 图标本身（由 assets/logo.svg 生成，见 make icons），
+            和飞牛桌面 / 浏览器标签页上的标识一致；不再用 lucide 的音符。 */}
+        <span className="flex size-[28px] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary text-primary-foreground">
+          <img src="/icon-192.png" alt="" className="size-full object-cover" draggable={false} />
         </span>
         {/* 品牌字 2026-11-06：15 → 18 → 22（用户两次说「再调大一点」）。
             21 字符宽的字放在 196 的栏宽里刚好不折行。 */}

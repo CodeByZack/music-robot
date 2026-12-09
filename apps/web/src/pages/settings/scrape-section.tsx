@@ -31,7 +31,7 @@ import { PlayGlyph } from '@/components/transport-icons.tsx';
  * 「重新刮削」读的是同一个值，否则两处语义不同、用户没法解释。
  */
 export function ScrapeSection() {
-  const [scrapeJob, setScrapeJob] = useJobPoll();
+  const [scrapeJob, setScrapeJob, resumeScrape] = useJobPoll('scrape');
   const writeFiles = useWriteFiles();
   const [ack, setAck] = useState(false); // 打开写入后还要再确认一次
   const [err, setErr] = useState<string | null>(null);
@@ -109,6 +109,11 @@ export function ScrapeSection() {
             : '已开始重刮失败项',
       );
     } catch (e) {
+      // 409 = 已有一批在跑（切页面回来再点就会撞上）。接管它，别把错误糊到脸上。
+      if (await resumeScrape()) {
+        toast('已接管正在运行的刮削');
+        return;
+      }
       setErr(messageOf(e));
     }
   }

@@ -9,7 +9,6 @@ import { Checkbox } from '@/components/ui/checkbox.tsx';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field.tsx';
 import { Input } from '@/components/ui/input.tsx';
 import { Label } from '@/components/ui/label.tsx';
-import { MusicIcon } from 'lucide-react';
 
 /**
  * 登录页。形态照 fnOS 那版（不对称构图 + 宽字距全大写小标签 + 白底主按钮），
@@ -117,8 +116,8 @@ export default function LoginPage() {
         className="mr-[14%] ml-auto w-[340px] self-center max-[900px]:mx-auto max-[640px]:w-[calc(100%-40px)]"
       >
         <div className="mb-8 flex items-center gap-3">
-          <span className="flex size-[52px] items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-sm">
-            <MusicIcon className="size-7 fill-current" />
+          <span className="flex size-[52px] items-center justify-center overflow-hidden rounded-2xl bg-primary text-primary-foreground shadow-sm">
+            <img src="/icon-192.png" alt="" className="size-full object-cover" draggable={false} />
           </span>
           <span>
             <b className="block text-3xl leading-8 font-semibold">music-robot</b>
