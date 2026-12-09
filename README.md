@@ -34,9 +34,9 @@ HTTP ─┘        ↑
 | 点歌请求 | ✅ |
 | **Web 前端（Vite + React，16 个页面跑真数据）** | ✅ |
 | 文件整理（按标签重命名 / 移动） | ❌ 未开始 |
-| 发布工程（本地打包 / Makefile / Logo） | ✅ |
+| 发布工程（本地打包 / Makefile / Logo / 飞牛 fpk） | ✅ |
 
-> 发布还剩 fpk 与 GitHub Actions / Releases（feat-016）；本地打包、产物结构与校验见 [`deploy/README.md`](deploy/README.md)。
+> 发布还剩 GitHub Actions / Releases 与 fpk 应用签名（feat-016）；本地打包、产物结构与校验见 [`deploy/README.md`](deploy/README.md)，飞牛打包见 [`deploy/fpk/README.md`](deploy/fpk/README.md)。
 
 ### 一个已知缺口（不是 bug）
 

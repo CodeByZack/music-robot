@@ -1,7 +1,7 @@
 # deploy —— 发布产物
 
-**这个目录下的二进制与压缩包是构建产物，不入库**（见仓库根 `.gitignore`）。
-只有本文件（说明）进版本控制。
+**`linux-*/`、`darwin-*/`、`*.tar.gz` 是构建产物，不入库**（见仓库根 `.gitignore`）。
+`deploy/fpk/` 是源码（manifest、生命周期脚本、图标），和本文件一起进版本控制。
 
 ## 一键命令
 
@@ -14,8 +14,9 @@
 | `make package-linux` | 只打 Linux 双架构 |
 | `make package-linux-amd64` / `package-linux-arm64` | 只打一个 Linux 架构 |
 | `make package-macos` | 只打 macOS 通用二进制（Apple Silicon + Intel） |
+| `make package-fpk` | 飞牛 fnOS 的 `.fpk`（`ARCH=arm\|x86`，默认按本机架构，见 [fpk/](fpk/README.md)） |
 | `make package-windows` | 暂不支持，会打印原因并失败 |
-| `make clean` | 清掉本目录产物，保留本文件 |
+| `make clean` | 清掉本目录产物（含 fpk 的 dist），保留本文件与 fpk 源码 |
 
 底层是 `scripts/package.sh`：前端 `pnpm build` → Linux 走 `cargo zigbuild`（glibc 2.28）、
 macOS 走两个 target 再 `lipo` 合成通用二进制 → 组装目录 → `SHA256SUMS` → `tar.gz`。
@@ -35,7 +36,12 @@ deploy/
 ├── darwin-universal/              # macOS 通用二进制（arm64 + x86_64）
 ├── music-robot-<版本>-linux-amd64.tar.gz
 ├── music-robot-<版本>-linux-arm64.tar.gz
-└── music-robot-<版本>-darwin-universal.tar.gz
+├── music-robot-<版本>-darwin-universal.tar.gz
+└── fpk/                           # 飞牛 fnOS 应用包源码（入库）
+    ├── manifest / ICON*.PNG / app/ui/
+    ├── cmd/ wizard/ config/
+    ├── build-fpk.sh
+    └── dist/music-robot-<版本>-<arch>.fpk   # 产物，不入库
 ```
 
 **目录与 tar.gz 是同一份东西**：tar 就是 `tar czf ... -C deploy linux-amd64`。
@@ -102,7 +108,12 @@ MR_DATA_DIR=./data ./music-robot serve --host 0.0.0.0 --port 8080
 
 可选依赖 `ffmpeg` / `ffprobe`：只有按需转码与 ffprobe 双通道需要，不装也能跑。
 
+## 飞牛 fnOS（`.fpk`）
+
+原生应用包（非 Docker）：`make package-fpk` → `deploy/fpk/dist/music-robot-<版本>-<arch>.fpk`，
+在飞牛应用中心手动安装。目录结构、fnpack 版本、数据目录与曲库说明见 [fpk/README.md](fpk/README.md)。
+
 ## 还没做的
 
-- 飞牛 fpk（`fnpack`）
 - GitHub Actions + tag 触发 GitHub Releases（见 `harness/feature_list.json` 的 feat-016）
+- fpk 的应用签名（上架应用中心需要开发者证书）

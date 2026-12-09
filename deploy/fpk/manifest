@@ -1,0 +1,21 @@
+# music-robot —— 飞牛 fnOS 应用清单
+# version / platform 由 build-fpk.sh 在打包前改写；其余字段是稳定的应用元数据。
+appname               = music-robot
+version               = 0.1.0
+display_name          = Music Robot
+desc                  = 自托管音乐服务器：自研标签引擎、扫描入库、流式播放与按需转码、歌单与点歌。前端已内嵌，单个二进制运行，不依赖 Node。
+platform              = arm
+source                = thirdparty
+
+maintainer            = CodeByZack
+maintainer_url        = https://github.com/CodeByZack/music-robot
+distributor           = CodeByZack
+distributor_url       = https://github.com/CodeByZack/music-robot
+
+desktop_uidir         = ui
+desktop_applaunchname = music-robot.Application
+
+# 有 start/stop/status 生命周期，应用中心显示运行控制
+ctl_stop              = true
+service_port          = 8080
+checkport             = true

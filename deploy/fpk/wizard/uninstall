@@ -1,0 +1,7 @@
+[{
+  "stepTitle": "卸载 Music Robot",
+  "items": [{
+    "type": "tips",
+    "helpText": "卸载不会删除应用数据目录里的数据库、封面和播放记录。需要彻底清理时，卸载后手动删除飞牛应用数据目录下的 music-robot 文件夹。"
+  }]
+}]

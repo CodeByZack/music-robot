@@ -61,6 +61,11 @@ apps/*/dist/
 playwright-report/
 test-results/
 
-# ── 发布产物（make package 生成，不入库；说明文件保留）──────────
-/deploy/*
-!/deploy/README.md
+# ── 发布产物（make package / make package-fpk 生成，不入库）──────────
+# 只忽略产物本身：deploy/fpk 的清单、脚本、图标是源码，要入库。
+/deploy/linux-amd64/
+/deploy/linux-arm64/
+/deploy/darwin-universal/
+/deploy/*.tar.gz
+/deploy/fpk/dist/
+/deploy/fpk/.build/

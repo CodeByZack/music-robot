@@ -1,0 +1,5 @@
+#!/bin/bash
+
+### This script is called after the user changes settings for the application.
+
+exit 0

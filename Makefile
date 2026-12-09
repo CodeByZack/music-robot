@@ -6,7 +6,7 @@
 SHELL := /bin/bash
 VERSION := $(shell sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 
-.PHONY: help dev icons build release package package-linux package-linux-amd64 package-linux-arm64 package-macos package-windows check clean
+.PHONY: help dev icons build release package package-linux package-linux-amd64 package-linux-arm64 package-macos package-fpk package-windows check clean
 
 help:
 	@echo "music-robot —— 常用命令（VERSION=$(VERSION)）"
@@ -24,6 +24,7 @@ help:
 	@echo "  make package-linux-amd64  Linux x86_64"
 	@echo "  make package-linux-arm64  Linux aarch64"
 	@echo "  make package-macos        macOS 通用二进制（arm64 + x86_64）"
+	@echo "  make package-fpk          飞牛 fnOS 的 .fpk（需 fnpack 在 PATH；ARCH=arm|x86）"
 	@echo "  make package-windows      暂不支持（会打印原因并失败）"
 	@echo ""
 	@echo "  make clean                删 deploy/ 产物（保留 deploy/README.md）"
@@ -58,6 +59,9 @@ package-linux-arm64:
 package-macos:
 	@VERSION="$(VERSION)" ./scripts/package.sh macos
 
+package-fpk:
+	@./deploy/fpk/build-fpk.sh
+
 package-windows:
 	@echo "Windows 暂不支持：代码里有 139 处 Unix 专属调用（sandbox / watcher / 权限），"
 	@echo "交叉编译会报 28 个错误。移植清单见 harness/feature_list.json 的 feat-017。"
@@ -68,4 +72,5 @@ check:
 
 clean:
 	@cd "$(CURDIR)" && rm -rf deploy/linux-amd64 deploy/linux-arm64 deploy/darwin-* && rm -f deploy/music-robot-*.tar.gz
-	@echo "已清理 deploy/ 产物（deploy/README.md 保留）"
+	@rm -rf deploy/fpk/dist deploy/fpk/.build
+	@echo "已清理 deploy/ 产物（deploy/README.md 与 deploy/fpk/ 源码保留）"

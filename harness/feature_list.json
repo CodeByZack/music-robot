@@ -1,7 +1,7 @@
 {
   "project": "music-robot",
   "updated": "2026-12-09",
-  "active_feature": "feat-010",
+  "active_feature": "feat-016",
   "legend": {
     "status": [
       "done",
@@ -150,13 +150,13 @@
     },
     {
       "id": "feat-016",
-      "name": "发布工程（fpk / GitHub Releases）",
-      "description": "第二段：飞牛 fpk 打包（fnpack，含 manifest / 图标 / 生命周期脚本）；GitHub Actions 双架构构建 + tag 触发 GitHub Release 挂 tar.gz。产品要上飞牛应用中心时再做。",
+      "name": "发布工程（飞牛 fpk / GitHub Releases）",
+      "description": "第一段已完成：deploy/fpk 的 manifest / 图标 / 生命周期脚本 / build-fpk.sh，fnpack 打出 arm 与 x86 两个 .fpk。未完成：GitHub Actions 双架构构建 + tag 触发 Release（tar.gz 与 fpk），以及应用签名（上架飞牛应用中心才需要）。",
       "dependencies": [
         "feat-015"
       ],
-      "status": "not-started",
-      "evidence": ""
+      "status": "in-progress",
+      "evidence": "打包：FNPACK_BIN=/tmp/fnpack ./deploy/fpk/build-fpk.sh → dist/music-robot-0.1.0-arm.fpk（3.5M）；ARCH=x86 … → -x86.fpk（3.7M）；make package-fpk 同样通过。解包核对：manifest platform/version 与本次构建一致、app/music-robot 为 aarch64 / x86-64 ELF（glibc 2.28）、ICON.PNG 64×64 与 ICON_256.PNG 256×256、cmd 脚本可执行。cmd/main 用 stub 二进制实测 start/status/stop = 0/0/0，停止后 status=3，serve 参数与 MR_DATA_DIR / MR_MUSIC_DIR 传参正确。入口 type=url（浏览器新标签页打开，不用桌面 iframe），重新打包后解包核对 app/ui/config 为 \"type\": \"url\"。未做：GitHub Actions、签名；未在真机安装验证。"
     },
     {
       "id": "feat-017",
@@ -165,6 +165,26 @@
       "dependencies": [],
       "status": "not-started",
       "evidence": "实测：cargo zigbuild --target x86_64-pc-windows-gnu 报 28 个编译错误（CommandExt::pre_exec / setrlimit / libc 等）"
+    },
+    {
+      "id": "feat-018",
+      "name": "后台任务进度跨页面保持",
+      "description": "设置页卸载（切路由 / 刷新）后扫描 / 刮削进度丢失，再点开始就撞后端单例锁（409「已有任务正在运行」）。useJobPoll 挂载时从 GET /api/jobs 接管运行中的同类任务，409 时同样接管而不是报错。",
+      "dependencies": [
+        "feat-004"
+      ],
+      "status": "done",
+      "evidence": "apps/web/src/components/job-progress.tsx 的 useJobPoll(kind) 增加 resume()（挂载自动接管 + 返回给调用方）；settings/library-section.tsx 与 scrape-section.tsx 在 409 时调用 resume。pnpm -C apps/web typecheck 通过。接口契约实测（临时库 + 300 个 wav）：POST /api/scan 后 GET /api/jobs 立刻返回 running scan（batch_id + 实时计数），重复触发返回 409 且 details.batch_id 正确。UI 未手动点（本机未起实例），未跑 e2e（阶段策略）。"
+    },
+    {
+      "id": "feat-019",
+      "name": "曲目行菜单点击误触播放",
+      "description": "曲目表的「⋯」菜单 portal 到 body，但 React 合成事件仍沿组件树冒泡到 <tr onClick>，于是点「编辑歌曲信息 / 添加到歌单 / 标记有问题」会先开始播放。trigger 早已 stopPropagation，菜单项这一半漏了。",
+      "dependencies": [
+        "feat-009"
+      ],
+      "status": "done",
+      "evidence": "apps/web/src/components/ui/dropdown-menu.tsx：新增 stopRowClick，Menu.Popup 内 Menu.Item 与 Menu.LinkItem（含 render 的 Link）都拦掉冒泡；trigger 原有拦截保留。pnpm -C apps/web typecheck 通过；未跑 e2e / 未手动点（阶段策略，本机未起实例）。"
     }
   ]
 }

@@ -38,7 +38,7 @@ music-robot/
 │       ├── ARCHITECTURE.md    # ★ 边界：这里不出现宿主 API
 │       └── src/               # 类型、API、播放队列、标签同步
 ├── assets/                    # 品牌资产母版（logo.svg → make icons）
-├── deploy/                    # 发布产物（不入库；只保留说明 README.md）
+├── deploy/                    # 发布产物（不入库）+ fpk/ 飞牛应用包源码
 ├── plugins/                   # 子进程插件：scraper / provider / examples
 ├── tests/                     # 11 个 Rust 集成测试（依赖 fixtures/）
 ├── docs/                      # design.md（界面规则）+ 架构画布

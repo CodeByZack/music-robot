@@ -35,4 +35,47 @@ resize 192 icon-192.png
 resize 512 icon-512.png
 resize 512 icon-maskable-512.png
 resize 180 apple-touch-icon.png
+
+# ── fnOS fpk 图标（64 / 256，圆角 + 透明角）──
+# 飞牛要求图标主体是圆角矩形，不要直角满铺；母版是满幅方图，这里用 Pillow 补圆角。
+# 产物已入库，只有换 logo 才需要重跑；没装 Pillow 时跳过并提示，不阻塞其它图标。
+FPK_DIR="deploy/fpk"
+if "${PYTHON:-python3}" -c 'import PIL' >/dev/null 2>&1; then
+  "${PYTHON:-python3}" - "$MASTER" "$FPK_DIR" <<'PY'
+import os
+import sys
+
+from PIL import Image, ImageDraw
+
+master, out_dir = sys.argv[1], sys.argv[2]
+size = 1024
+radius = int(size * 0.225)
+
+src = Image.open(master).convert("RGBA")
+if src.size != (size, size):
+    src = src.resize((size, size), Image.LANCZOS)
+
+mask = Image.new("L", (size, size), 0)
+ImageDraw.Draw(mask).rounded_rectangle([0, 0, size - 1, size - 1], radius=radius, fill=255)
+
+icon = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+icon.paste(src, (0, 0), mask)
+
+targets = [
+    ("ICON.PNG", 64),
+    ("ICON_256.PNG", 256),
+    ("app/ui/images/icon_64.png", 64),
+    ("app/ui/images/icon_256.png", 256),
+]
+for rel, n in targets:
+    path = os.path.join(out_dir, rel)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    icon.resize((n, n), Image.LANCZOS).save(path, "PNG")
+    print(f"  {path}  ({n}×{n})")
+PY
+  echo "  fnOS fpk 图标已更新（ICON.PNG / ICON_256.PNG / app/ui/images/）"
+else
+  echo "  ! 跳过 fnOS fpk 图标：当前 python3 没有 Pillow（需要时 pip3 install pillow，或用 PYTHON=... 指定解释器）"
+fi
+
 echo "✓ 完成"

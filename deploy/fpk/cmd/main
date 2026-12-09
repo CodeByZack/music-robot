@@ -1,0 +1,124 @@
+#!/bin/bash
+# music-robot —— 飞牛 fnOS 生命周期脚本（start / stop / status）
+#
+# 安装后的布局（飞牛文档「应用框架」）：
+#   ${TRIM_APPDEST}/music-robot     fpk 里的 app/music-robot（单二进制，前端已内嵌）
+#   ${TRIM_PKGVAR}                  数据库 / 封面 / 转码缓存 / 日志 / jwt.secret
+#   ${TRIM_DATA_SHARE_PATHS}         config/resource 声明的共享目录，":" 分隔
+#
+# 说明：
+#   * 曲库根只在该库第一次启动时用 MR_MUSIC_DIR 播种，之后以数据库里的设置为准。
+#   * 用户额外授权的目录（TRIM_DATA_ACCESSIBLE_PATHS）不自动进曲库 —— 到 Web 设置页添加。
+set -u
+
+LOG_FILE="${TRIM_PKGVAR}/music-robot.log"
+PID_FILE="${TRIM_PKGVAR}/music-robot.pid"
+APP_BIN="${TRIM_APPDEST}/music-robot"
+DATA_DIR="${TRIM_PKGVAR}"
+PORT="${TRIM_SERVICE_PORT:-8080}"
+# 多个共享目录用 : 分隔，取第一个作为曲库种子（通常就是 music-robot/music）
+MUSIC_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
+
+log_msg() {
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "${LOG_FILE}"
+}
+
+fail() {
+    # 飞牛会把这里的内容展示给用户
+    echo "$1" >> "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null
+    log_msg "$1"
+    exit 1
+}
+
+check_process() {
+    kill -0 "$1" 2>/dev/null
+}
+
+status_app() {
+    if [ -f "${PID_FILE}" ]; then
+        pid="$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')"
+        if [ -n "${pid}" ] && check_process "${pid}"; then
+            return 0
+        fi
+        rm -f "${PID_FILE}"
+    fi
+    return 1
+}
+
+start_app() {
+    if status_app; then
+        return 0
+    fi
+    [ -x "${APP_BIN}" ] || fail "找不到可执行文件：${APP_BIN}"
+    mkdir -p "${DATA_DIR}" || fail "数据目录不可写：${DATA_DIR}"
+
+    log_msg "Starting music-robot (port=${PORT}, data=${DATA_DIR}, music=${MUSIC_DIR:-<未设置>}) ..."
+    cd "${DATA_DIR}" || fail "无法进入数据目录：${DATA_DIR}"
+
+    MR_DATA_DIR="${DATA_DIR}" MR_MUSIC_DIR="${MUSIC_DIR}" \
+        nohup "${APP_BIN}" serve --host 0.0.0.0 --port "${PORT}" >> "${LOG_FILE}" 2>&1 &
+    pid=$!
+    echo "${pid}" > "${PID_FILE}"
+    log_msg "started, pid=${pid}"
+
+    # 等一秒确认进程还活着：配置错误 / 端口冲突时二进制会立刻退出，
+    # 这时 start 必须失败，不然应用中心显示「运行中」而页面打不开。
+    sleep 1
+    if ! check_process "${pid}"; then
+        rm -f "${PID_FILE}"
+        log_msg "process exited right after start, see ${LOG_FILE}"
+        tail -n 20 "${LOG_FILE}" >> "${TRIM_TEMP_LOGFILE:-/dev/null}" 2>/dev/null
+        return 1
+    fi
+    return 0
+}
+
+stop_app() {
+    log_msg "Stopping music-robot ..."
+
+    if [ ! -r "${PID_FILE}" ]; then
+        return 0
+    fi
+
+    pid="$(head -n 1 "${PID_FILE}" | tr -d '[:space:]')"
+    if [ -z "${pid}" ] || ! check_process "${pid}"; then
+        rm -f "${PID_FILE}"
+        return 0
+    fi
+
+    kill -TERM "${pid}" >> "${LOG_FILE}" 2>&1 || true
+    count=0
+    while check_process "${pid}" && [ "${count}" -lt 10 ]; do
+        sleep 1
+        count=$((count + 1))
+    done
+
+    if check_process "${pid}"; then
+        log_msg "process did not exit in 10s, sending KILL to pid=${pid}"
+        kill -KILL "${pid}" >> "${LOG_FILE}" 2>&1 || true
+    fi
+
+    rm -f "${PID_FILE}"
+    log_msg "stopped"
+    return 0
+}
+
+case "$1" in
+    start)
+        start_app
+        exit $?
+        ;;
+    stop)
+        stop_app
+        exit $?
+        ;;
+    status)
+        if status_app; then
+            exit 0
+        fi
+        exit 3
+        ;;
+    *)
+        fail "未知命令：$1（支持 start / stop / status）"
+        ;;
+esac

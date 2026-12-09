@@ -1,0 +1,7 @@
+[{
+  "stepTitle": "安装 Music Robot",
+  "items": [{
+    "type": "tips",
+    "helpText": "安装完成后从飞牛桌面打开 Music Robot，或浏览器访问 http://<NAS地址>:8080 创建管理员账号。曲库默认使用应用共享目录 music-robot/music；想用已有的音乐文件夹，先在这里选择存储位置并在应用设置里授权目录，再到 Music Robot 的设置页添加路径。"
+  }]
+}]
