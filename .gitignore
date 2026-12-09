@@ -60,3 +60,7 @@ apps/*/dist/
 # 不带前导 /：测试在 apps/web 下跑，产物落在那一层。
 playwright-report/
 test-results/
+
+# ── 发布产物（make package 生成，不入库；说明文件保留）──────────
+/deploy/*
+!/deploy/README.md

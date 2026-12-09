@@ -5,10 +5,10 @@
 
 ## 当前状态
 
-- **最后更新**：2026-11-21 16:45
-- **当前 feature**：feat-012 fixtures 可复现（下一个要做）
-- **上一项**：feat-013 仓库清理与 harness 重建 —— 已随本轮提交完成
-- **分支**：master，本轮改动已提交
+- **最后更新**：2026-12-09 18:40（补记：feat-015 本轮改动已提交）
+- **下一项**：feat-010 文件整理（README 里唯一用户可见的缺口，未开工）
+- **上一项**：feat-015 本地打包 + 入口 + Logo —— 已完成（2026-11-26）
+- **分支**：main，本地领先 origin/main（尚未推送）；feat-015 的改动已提交
 
 ## 这一轮做了什么
 
@@ -39,6 +39,22 @@
 （`scripts/lib/harness-utils.mjs:232-263`）且只在仓库根找文件，中文 harness + 子目录会被误判，
 **分数不作数**。
 
+### 4. 发布工程（feat-015，已完成，2026-12-09 提交）
+
+- `Makefile`：dev / icons / build / release / package / package-linux / package-linux-amd64|arm64 / package-macos / check / clean
+- `scripts/dev.sh`：后端 + Vite 一起起，trap 收尾
+- `scripts/package.sh`：前端 build → `cargo zigbuild`（glibc 2.28）→ 组装 `deploy/<target>/` → SHA256SUMS → tar.gz
+- `scripts/icons.sh`：由 `assets/logo.svg` 生成 PWA 四个尺寸（rsvg-convert 优先，macOS 退 qlmanage）
+- `assets/logo.svg`：占位 logo（机器人机头 + 播放三角）；换真 logo 只改这一个文件再 `make icons`
+- `deploy/README.md` 入库；`.gitignore` 忽略 `/deploy/*` 但保留说明
+- 追加 `make release`（本机 release 二进制）；`deploy/README.md` 补齐命令、目录与 tar 的关系、glibc/版本覆盖、zig 安装踩坑、升级时保留 data/ 的提醒
+- 移除包内 `start.sh`（用户要求：二进制直接跑即可）；数据目录默认回到 `~/.local/share/music-robot`，包内 README 给了显式 `MR_DATA_DIR` 的写法
+- 新增 macOS 产物：`make package-macos` 出 `deploy/darwin-universal/`（lipo 合 arm64 + x86_64，
+  16M / 压缩 7M），实测能直接跑并返回 healthz
+- 打包命令按平台分组：`package`（全平台 3 个）/ `package-linux` / `package-linux-amd64|arm64` /
+  `package-macos` / `package-windows`（明确失败并指向 feat-017）；`make` 输出分「开发 / 打包」两段
+- Windows 尝试交叉编译失败（28 个错误，12 个文件 139 处 Unix 专属调用）→ 记成 feat-017，不是打包问题
+
 ## 改了哪些文件
 
 - **删除**：`docs/{handoff,e2e-flows,expo-rn-ui-libs-research,scrape-worklog-2026-11,ui-plan-2026-11}.md`
@@ -57,6 +73,9 @@
 | 检查 | 命令 | 结果 |
 |---|---|---|
 | 基线（编译 + 类型检查） | `./harness/init.sh --quick` | ✅ 通过，cargo build 0.13s，tsc 无错 |
+| 基线复跑（2026-12-09） | `./harness/init.sh --quick` | ✅ 通过，cargo build 4.69s，tsc 无错 |
+| 服务冒烟（2026-12-09） | 临时 `MR_DATA_DIR` 起 `serve` + `GET /healthz` | ✅ 200 `{"status":"ok"}`，SIGTERM 优雅关闭 |
+| 打包产物冒烟（2026-12-09） | `deploy/darwin-universal/music-robot --version` | ✅ `music-robot 0.1.0` |
 | markdown 内链 | 遍历 6 个 md 的相对链接 | ✅ 0 悬空 |
 | Rust 测试 | `timeout 900 cargo test` | ⚠️ **本轮未跑** |
 | e2e | `npx playwright test` | ⚠️ 按规矩**不主动跑** |
@@ -80,9 +99,9 @@
 
 **阶段策略**：功能优先，只跑 `init.sh --quick`；测试统一压到 feat-014（功能冻结后）。
 
-1. **feat-012**（下一个）：fixtures 缺文件时跳过而不是 panic；3 个 WAV 收进仓库；重建配方不依赖 /vol1
-2. **feat-010**：文件整理（按标签重命名 / 移动）
-3. **feat-015**：发布工程 —— 单二进制 → Logo 源资产 → fpk → GitHub Actions
+1. **feat-010**（建议下一个）：文件整理（按标签重命名 / 移动）—— README 里唯一用户可见的缺口
+2. **feat-012**：fixtures 缺文件时跳过而不是 panic；3 个 WAV 收进仓库；重建配方不依赖 /vol1
+3. **feat-016**：发布第二段 —— 飞牛 fpk + GitHub Actions / Releases
 4. **feat-014**：功能冻结后统一补测试（含 e2e）
 
 ## 多 agent 扩展点（现在不需要，真并行时再改）

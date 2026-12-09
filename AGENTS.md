@@ -9,6 +9,7 @@ React + Vite 做 Web 端。在这个仓库里干活，只需要两件事：**改
 music-robot/
 ├── AGENTS.md                  # 入口：仓库地图 + 启动路径 + 验证命令（本文件）
 ├── README.md                  # 怎么跑、现状数字、两个已知缺口
+├── Makefile                   # 快捷入口：dev / build / release / package[-平台] / check
 ├── harness/                   # agent 的状态与验证
 │   ├── init.sh                # 唯一验证入口：编译 / 测试 / 类型检查
 │   ├── feature_list.json      # 每个 feature 的状态与 evidence
@@ -36,10 +37,12 @@ music-robot/
 │   └── core/                  # 两端共用的 TS（零依赖、零构建）
 │       ├── ARCHITECTURE.md    # ★ 边界：这里不出现宿主 API
 │       └── src/               # 类型、API、播放队列、标签同步
+├── assets/                    # 品牌资产母版（logo.svg → make icons）
+├── deploy/                    # 发布产物（不入库；只保留说明 README.md）
 ├── plugins/                   # 子进程插件：scraper / provider / examples
 ├── tests/                     # 11 个 Rust 集成测试（依赖 fixtures/）
 ├── docs/                      # design.md（界面规则）+ 架构画布
-└── scripts/                   # 手工小工具（API 客户端、接口自测、e2e 后端）
+└── scripts/                   # dev.sh / package.sh / icons.sh + 手工小工具
 ```
 
 三份 `ARCHITECTURE.md`（★）是各块的入口：文件地图、依赖方向、不能破的几条。

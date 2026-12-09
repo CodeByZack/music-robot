@@ -1,7 +1,7 @@
 {
   "project": "music-robot",
-  "updated": "2026-11-21",
-  "active_feature": "feat-012",
+  "updated": "2026-12-09",
+  "active_feature": "feat-010",
   "legend": {
     "status": [
       "done",
@@ -142,11 +142,29 @@
     },
     {
       "id": "feat-015",
-      "name": "发布工程（构建 / 打包 / 分发）",
-      "description": "把「能编译」变成「能交付」：先产出单二进制（release profile + aarch64 交叉编译到 NAS），再做 Logo / 图标源资产（SVG → PWA 与 fnOS 各尺寸）、飞牛 fpk 打包（可选 Docker）、GitHub Actions（构建 + 测试 + 发布产物）、版本单一来源与 changelog。目标：一条命令产出可安装产物，CI 上可重复。",
+      "name": "发布工程（本地打包 / 入口 / Logo）",
+      "description": "Makefile 统一入口（dev / icons / build / package / check / clean）；cargo-zigbuild 交叉编译出 linux-amd64 与 linux-arm64 单二进制，产物按 target 落到 deploy/<target>/ 并打 tar.gz + SHA256SUMS；assets/logo.svg 作为 Logo 母版，make icons 生成全站图标。fpk 与 GitHub Releases 拆到 feat-016。",
+      "dependencies": [],
+      "status": "done",
+      "evidence": "make package 31s 出两个产物；file 显示 x86-64 / ARM aarch64 ELF（glibc 最高 2.28）；shasum -c 全 OK；make dev 冒烟：后端 healthz + Vite 200，SIGTERM 后后端优雅关闭、端口释放；make check / build / clean 均通过"
+    },
+    {
+      "id": "feat-016",
+      "name": "发布工程（fpk / GitHub Releases）",
+      "description": "第二段：飞牛 fpk 打包（fnpack，含 manifest / 图标 / 生命周期脚本）；GitHub Actions 双架构构建 + tag 触发 GitHub Release 挂 tar.gz。产品要上飞牛应用中心时再做。",
+      "dependencies": [
+        "feat-015"
+      ],
+      "status": "not-started",
+      "evidence": ""
+    },
+    {
+      "id": "feat-017",
+      "name": "Windows 支持（移植 Unix-only 层）",
+      "description": "让项目能在 Windows 编译并运行：plugin sandbox 的 pre_exec/setrlimit/prctl 降级为 no-op 并在日志说明；watcher 换成轮询实现；文件权限与符号链接按平台分支；补齐 Windows 下的路径与信号处理。共 12 个文件、139 处 Unix 专属调用。",
       "dependencies": [],
       "status": "not-started",
-      "evidence": "现状盘点：无 .github/、无 .cargo/、无 Logo 源文件（只有生成的 4 个 PWA PNG 图标）；Cargo.toml 与 apps/web/package.json 的版本都是 0.1.0；Cargo.toml 没有 [profile.release] 配置"
+      "evidence": "实测：cargo zigbuild --target x86_64-pc-windows-gnu 报 28 个编译错误（CommandExt::pre_exec / setrlimit / libc 等）"
     }
   ]
 }

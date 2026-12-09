@@ -33,7 +33,10 @@ HTTP ─┘        ↑
 | 歌单 · 播放历史 · 收藏 · 设置 | ✅ |
 | 点歌请求 | ✅ |
 | **Web 前端（Vite + React，16 个页面跑真数据）** | ✅ |
-| 文件整理 · 发布工程（打包 / CI / Logo） | ❌ 未开始 |
+| 文件整理（按标签重命名 / 移动） | ❌ 未开始 |
+| 发布工程（本地打包 / Makefile / Logo） | ✅ |
+
+> 发布还剩 fpk 与 GitHub Actions / Releases（feat-016）；本地打包、产物结构与校验见 [`deploy/README.md`](deploy/README.md)。
 
 ### 一个已知缺口（不是 bug）
 
@@ -178,6 +181,9 @@ pnpm install                 # 必须用 pnpm：workspace 里用的是 workspace
 pnpm --filter @music-robot/web dev --host 127.0.0.1
 # → http://127.0.0.1:5173
 ```
+
+> 嫌两个终端麻烦：仓库根 `make dev` 一条命令把后端和 Vite 一起拉起来（Ctrl-C 两边都停）。
+> `make`（不带参数）会列出全部快捷命令，包括打包 `make package`。
 
 **第一次登录前要先建号**：`POST /api/auth/register` **只在库空时可用**，建出来的第一个用户就是 admin。
 
