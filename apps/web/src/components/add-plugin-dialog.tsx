@@ -197,10 +197,10 @@ export function AddPluginDialog({
           <>
             <label className="flex h-24 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border text-xs text-muted-foreground transition-colors hover:border-ring/60 hover:text-foreground/70">
               <span>{fileName ? `已选择 ${fileName}` : '拖动插件文件到这里，或点击选择'}</span>
-              <span className="text-foreground/40">.js / .py / .sh · 不超过 2 MB · 选中即解析</span>
+              <span className="text-foreground/40">.js（需要 Node.js 运行时）· 不超过 2 MB · 选中即解析</span>
               <input
                 type="file"
-                accept=".js,.py,.sh"
+                accept=".js"
                 className="hidden"
                 onChange={(e) => void pickFile(e.target.files?.[0] ?? null)}
               />

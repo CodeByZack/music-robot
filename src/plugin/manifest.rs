@@ -268,7 +268,10 @@ fn parse_lines(lines: &[String], path: &Path) -> Result<PluginMeta, ManifestErro
     })
 }
 
-/// 按扩展名推断启动命令（小写比较）
+/// 按扩展名推断启动命令（小写比较）。
+///
+/// 注意：`registry` 与上传现在**只收 `.js`**（插件跑在 Node.js 运行时上），
+/// 下面 `py` / `sh` 两条分支是协议层保留的能力，加载路径走不到。
 fn infer_command(path: &Path) -> Vec<String> {
     let p = path.to_string_lossy().into_owned();
     let ext = path

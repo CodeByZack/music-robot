@@ -1,6 +1,6 @@
 {
   "project": "music-robot",
-  "updated": "2026-12-09",
+  "updated": "2026-12-11",
   "active_feature": "feat-016",
   "legend": {
     "status": [
@@ -185,6 +185,44 @@
       ],
       "status": "done",
       "evidence": "apps/web/src/components/ui/dropdown-menu.tsx：新增 stopRowClick，Menu.Popup 内 Menu.Item 与 Menu.LinkItem（含 render 的 Link）都拦掉冒泡；trigger 原有拦截保留。pnpm -C apps/web typecheck 通过；未跑 e2e / 未手动点（阶段策略，本机未起实例）。"
+    },
+    {
+      "id": "feat-021",
+      "name": "插件运行时依赖（Node.js 24）",
+      "description": "NAS 上插件起不来（启动插件进程失败：No such file or directory (os error 2)）：.js 插件被推断成 [node, 脚本]，而飞牛把 Node 运行时只装在 /var/apps/nodejs_v24/target/bin，不进系统 PATH。fpk manifest 声明 install_dep_apps=nodejs_v24，cmd/main 启动时按 /var/apps/nodejs_v*/target/bin 注入 PATH；插件入口同时收口为只收 .js。",
+      "dependencies": [
+        "feat-016"
+      ],
+      "status": "in-progress",
+      "evidence": "deploy/fpk/manifest 加 install_dep_apps = nodejs_v24 + desc 改文案；deploy/fpk/cmd/main start_app() 加 glob PATH 注入；src/plugin/registry.rs（扫描 / find_entry / 新增 non_js_plugins_are_skipped_with_a_reason 用例）、src/server/plugin_admin.rs（ALLOWED_EXTS 只剩 js）、apps/web/src/components/add-plugin-dialog.tsx（accept=.js）、README + deploy/fpk/README 同步；删 plugins/examples/example.py 与 example.sh。实测：./harness/init.sh --quick 通过；cargo test --no-run 通过；cargo test --lib plugin:: 141 passed；cargo test --test plugin_e2e 2 passed；bash -n deploy/fpk/cmd/main 通过；/tmp/fake_nodejs 模拟 glob 验证 PATH 注入有/无 node 两种分支；重启 dev.sh 后 /healthz 200、6 插件全加载。未做：未打 fpk、未在真 NAS 安装验证（install_dep_apps 依据 media-robot 同名 manifest）；全量 cargo test 与 e2e 未跑（阶段策略）。"
+    },
+    {
+      "id": "feat-022",
+      "name": "封面缓存（ETag + 304）",
+      "description": "每次刷新所有封面都重新加载：song_covers 那条来源用了 Cache-Control: no-store，且全套封面接口没有校验器，浏览器只能每次重下整张图（一张 200 KB+）。改为三条来源统一带 ETag + If-None-Match → 304（空 body）；可变来源改 private, max-age=0, must-revalidate。标签编辑页那条仍 no-store。",
+      "dependencies": [
+        "feat-004"
+      ],
+      "status": "done",
+      "evidence": "src/server/routes/cover.rs：cover_response(image, cache, if_none_match) 输出 ETag（长度-内容哈希），命中回 304；新增 etag_of / etag_matches；CACHE_REVALIDATE = private, max-age=0, must-revalidate 用于 song_covers 路径；tags.rs 调用点补 None。实测：cargo test --lib routes::cover 9 passed（新增 3 条）；cargo test --quiet --lib 594 passed；./harness/init.sh --quick 通过；临时实例 curl 验证 200+ETag → 304 零字节（缓存文件路径与 song_covers 路径各一次），换图后旧 ETag → 200 新图。未在 NAS 浏览器实测。"
+    },
+    {
+      "id": "feat-023",
+      "name": "集合空态文案指错路",
+      "description": "收藏 / 歌单为空时显示「曲库为空，去加曲库根」—— SongTable 把曲库那套空态写死在组件里，所有集合共用。给 SongTable 加可选 empty（title/hint/action），收藏与歌单各自给文案与下一步；e2e flow-05 断言同步。",
+      "dependencies": [
+        "feat-009"
+      ],
+      "status": "done",
+      "evidence": "apps/web/src/components/song-table.tsx 增加 empty 属性（默认仍是曲库文案）；favorites.tsx / playlist.tsx 传入各自文案；apps/web/e2e/flow-05-playlists.spec.ts 两处断言改为「这个歌单还是空的」。pnpm -C apps/web typecheck 通过；./harness/init.sh --quick 通过；curl vite dev 的 favorites.tsx / playlist.tsx 转换产物能匹配到新文案。e2e 与手动点未做（阶段策略 / 本机无可登录账号）。"
+    },
+    {
+      "id": "feat-024",
+      "name": "插件机制重构：去掉 node 依赖、资产自下发",
+      "description": "目标：fpk 不再依赖 fnOS 应用中心的 nodejs_v24；外部二进制（yt-dlp / ffmpeg）由宿主按架构代下。方案：①fpk 自带 node（+40 MB）或 Rust 重写内置爬虫（1-2 周）；②插件清单声明 assets（urls + sha256 + arch map），宿主在安装/首次使用时代下、校验、写入 plugins/bin/；③cmd/main 注入 plugins/bin 到 PATH（先于系统 PATH）。详见 2026-12-11 会话讨论。",
+      "dependencies": [],
+      "status": "pending",
+      "evidence": "2026-12-11 用户讨论：'算了 目前先keep 这样就行了…之后处理这个插件的问题'。当前 workaround：install_dep_apps=nodejs_v24 + cmd/main PATH 注入 + bin/yt-dlp 手动放 aarch64 ELF + cookies.txt 手动放插件目录。"
     }
   ]
 }

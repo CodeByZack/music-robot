@@ -3,7 +3,7 @@
 appname               = music-robot
 version               = 0.1.0
 display_name          = Music Robot
-desc                  = 自托管音乐服务器：自研标签引擎、扫描入库、流式播放与按需转码、歌单与点歌。前端已内嵌，单个二进制运行，不依赖 Node。
+desc                  = 自托管音乐服务器：自研标签引擎、扫描入库、流式播放与按需转码、歌单与点歌。前端已内嵌，单个二进制运行；内置插件需要 Node.js 运行时，安装时自动拉取。
 platform              = arm
 source                = thirdparty
 
@@ -19,3 +19,8 @@ desktop_applaunchname = music-robot.Application
 ctl_stop              = true
 service_port          = 8080
 checkport             = true
+
+# 插件（刮削 / 下载源）是 .js 脚本，需要 Node.js 运行时。
+# fnOS 不会把运行时装进系统 PATH，只装到 /var/apps/nodejs_v24/target/bin，
+# 由 cmd/main 启动时自己补 PATH。版本号变了改这里 + 那里的 glob。
+install_dep_apps      = nodejs_v24

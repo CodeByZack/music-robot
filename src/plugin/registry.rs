@@ -85,6 +85,20 @@ fn strip_ext(name: &str) -> &str {
         .trim_end_matches(".sh")
 }
 
+/// 非 `.js` 的跳过原因。
+///
+/// 2026-12 起插件入口只收 `.js`：插件跑在 Node.js 运行时上（飞牛侧由
+/// fpk manifest 的 `install_dep_apps = nodejs_v24` 保证），`.py` / `.sh`
+/// 在 NAS 上没有可信的运行时来源，收进来只会变成「spawn 失败」这种谜语。
+const ONLY_JS: &str = "插件现在只支持 .js（需要 Node.js 运行时）";
+
+/// 扩展名是不是 js（大小写不敏感）。
+fn is_js_file(path: &Path) -> bool {
+    path.extension()
+        .map(|e| e.eq_ignore_ascii_case("js"))
+        .unwrap_or(false)
+}
+
 fn order_rank(order: &[String], id: &str) -> Option<usize> {
     order.iter().position(|f| f == id || strip_ext(f) == id)
 }
@@ -324,14 +338,17 @@ impl PluginRegistry {
                         Some(entry_file) => out.push((label, entry_file, Some(kind.to_string()))),
                         None => report.skipped.push((
                             label,
-                            "目录里没有带清单的入口脚本（plugin.js / plugin.py / plugin.sh）"
-                                .to_string(),
+                            "目录里没有带清单的入口脚本 plugin.js（非 .js 一律不收）".to_string(),
                         )),
                     }
                 }
                 // 老布局：直接平铺在 kind 目录下的单文件插件（权限等异常会走这里）
                 Ok(ft) if ft.is_file() => {
-                    out.push((label, entry.path(), Some(kind.to_string())));
+                    if is_js_file(&entry.path()) {
+                        out.push((label, entry.path(), Some(kind.to_string())));
+                    } else {
+                        report.skipped.push((label, ONLY_JS.to_string()));
+                    }
                 }
                 Ok(_) => {}
                 Err(e) => report.skipped.push((
@@ -366,7 +383,13 @@ impl PluginRegistry {
                 continue;
             }
             match entry.file_type() {
-                Ok(ft) if ft.is_file() => out.push((label, entry.path(), None)),
+                Ok(ft) if ft.is_file() => {
+                    if is_js_file(&entry.path()) {
+                        out.push((label, entry.path(), None));
+                    } else {
+                        report.skipped.push((label, ONLY_JS.to_string()));
+                    }
+                }
                 _ => {}
             }
         }
@@ -379,12 +402,8 @@ impl PluginRegistry {
             .flatten()
             .filter(|e| e.file_type().map(|t| t.is_file()).unwrap_or(false))
             .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
-            .filter(|e| {
-                let name = e.file_name().to_string_lossy().to_ascii_lowercase();
-                ["js", "py", "sh"]
-                    .iter()
-                    .any(|ext| name.ends_with(&format!(".{ext}")))
-            })
+            // 入口只认 .js：其他脚本没有可信的运行时来源（见 ONLY_JS）
+            .filter(|e| is_js_file(&e.path()))
             .map(|e| e.path())
             .collect();
         candidates.sort();
@@ -528,12 +547,12 @@ mod tests {
         // 故意乱序创建，且文件名顺序与插件 name 顺序不同：断言的是**文件名**顺序。
         write_scraper(&dir, "b.js", "bbb");
         write_scraper(&dir, "a.js", "aaa");
-        write_scraper(&dir, "c.py", "ccc");
+        write_scraper(&dir, "c.js", "ccc");
 
         let reg = load(&dir, &work_root(&tmp));
         assert_eq!(
             reg.report().loaded,
-            vec!["a.js", "b.js", "c.py"],
+            vec!["a.js", "b.js", "c.js"],
             "必须按文件名升序，不能依赖 read_dir 顺序"
         );
         assert!(reg.report().skipped.is_empty(), "没有坏文件不该有 skipped");
@@ -542,6 +561,26 @@ mod tests {
         assert!(!reg.report().is_empty());
         assert_eq!(reg.report().loaded_count(), 3);
         assert_eq!(reg.report().skipped_count(), 0);
+    }
+
+    /// 非 `.js` 一律跳过，并给出能看懂的原因。
+    ///
+    /// 2026-12 的决策：插件只跑在 Node.js 运行时上（.py / .sh 没有可信来源），
+    /// 静默忽略会让用户以为「传上去了只是没生效」。
+    #[test]
+    fn non_js_plugins_are_skipped_with_a_reason() {
+        let tmp = TempDir::new("only-js");
+        let dir = tmp.path().join("plugins");
+        fs::create_dir_all(&dir).expect("建插件目录");
+        write_scraper(&dir, "ok.js", "ok");
+        write_scraper(&dir, "old.py", "old");
+
+        let reg = load(&dir, &work_root(&tmp));
+        assert_eq!(reg.report().loaded, vec!["ok.js"]);
+        assert_eq!(reg.report().skipped.len(), 1, "旧的 .py 要被记进 skipped");
+        let reason = reason_of(reg.report(), "old.py");
+        assert!(reason.contains(".js"), "原因要说清只收 .js：{reason}");
+        assert_chinese(&reason);
     }
 
 
@@ -650,17 +689,17 @@ mod tests {
         // provider：合法插件，但属于下载那条线（2026-11 起会单独装载）。
         write_manifest(
             &dir,
-            "mb.py",
+            "mb.js",
             r#"{"name":"mb","kind":"provider","protocol":1}"#,
         );
 
         let reg = load(&dir, &work_root(&tmp));
         let mut loaded = reg.report().loaded.clone();
         loaded.sort_unstable();
-        assert_eq!(loaded, vec!["good.js", "mb.py"], "好插件与 provider 都要加载");
+        assert_eq!(loaded, vec!["good.js", "mb.js"], "好插件与 provider 都要加载");
         assert_eq!(reg.plugins().len(), 1, "providers 不能混进刮削插件表");
         assert_eq!(reg.providers().len(), 1, "provider 单独一张表");
-        assert_eq!(reg.report().skipped.iter().filter(|(n, _)| n == "mb.py").count(), 0);
+        assert_eq!(reg.report().skipped.iter().filter(|(n, _)| n == "mb.js").count(), 0);
 
         let mut skipped: Vec<&str> = reg
             .report()
@@ -695,12 +734,12 @@ mod tests {
         // 但「类型不支持」这条分支仍要测：用 mv_provider 顶替。
         write_manifest(
             &dir,
-            "mv.py",
+            "mv.js",
             r#"{"name":"mv","kind":"mv_provider","protocol":1}"#,
         );
         let reg = load(&dir, &work_root(&tmp));
         assert!(
-            reason_of(reg.report(), "mv.py").contains("mv_provider"),
+            reason_of(reg.report(), "mv.js").contains("mv_provider"),
             "类型不符要说明实际类型"
         );
     }

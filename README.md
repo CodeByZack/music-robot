@@ -69,14 +69,14 @@ HTTP ─┘        ↑
 
 ### 插件子系统
 
-插件默认是**单文件脚本**（`plugins/<kind>/<名字>.js|.py|.sh`）；需要带附属文件时做成**目录形式**（`plugins/<kind>/<名字>/plugin.js`，入口由清单自动识别，`yt-dlp` 就自带 `bin/yt-dlp` 这个 34 MB 的二进制）。运行时为**不可信子进程** —— 不做嵌入式 JS / WASM / .so。
+插件是**单文件 `.js` 脚本**（`plugins/<kind>/<名字>.js`；`.py` / `.sh` 暂时不收）；需要带附属文件时做成**目录形式**（`plugins/<kind>/<名字>/plugin.js`，入口由清单自动识别，`yt-dlp` 就自带 `bin/yt-dlp` 这个 34 MB 的二进制）。运行时为**不可信子进程** —— 不做嵌入式 JS / WASM / .so。
 
-- 命令由扩展名推断（`.js → node`、`.py → python3`、`.sh → sh`），**零外部依赖**，无声明式 YAML
+- 命令由扩展名推断（`.js → node`），**唯一外部依赖是 Node.js 运行时**：fpk 安装时经 `install_dep_apps = nodejs_v24` 自动拉取，`cmd/main` 启动时把 `/var/apps/nodejs_v*/target/bin` 补进 PATH（fnOS 不会替你加）。无声明式 YAML
 - 上传：**刮削只收单文件**；**下载源两种都行**（单文件，或整文件夹——带 `bin/` 的 yt-dlp 用后者）。目录上传是浏览器逐文件传到 `<plugins>/.drafts/`，确认后整体 `rename` 成 `<kind>/<id>/`，不用 zip、不会留下半个插件
 - 协议：stdin/stdout 一行一个 JSON（`protocol: 1`），响应必须原样回显 `action`，诊断信息一律走 stderr
 - 沙箱：`setsid` + 6×`setrlimit` + `NO_NEW_PRIVS` + `PDEATHSIG` + 降权
 - 尝试顺序在界面上**拖动**决定（存数据库），默认 `netease → qq → kugou → itunes → musicbrainz`、命中即停
-- 开箱即用的真插件是 `plugins/scraper/musicbrainz.js`；`plugins/examples/` 里那三个是**假数据示例**
+- 开箱即用的真插件是 `plugins/scraper/musicbrainz.js`；`plugins/examples/` 里那两个是**假数据示例**
   （写死「示例歌手」），只给测试当夹具，不参与你的刮削
 - **`musicbrainz.js` 优先从文件名解析「歌名-歌手」**，解析不出来才用标签 ——
   盗版资源的标签常被塞广告（`公众号：阿乐资源库`），拿它去查必然查不到，文件名反而干净。

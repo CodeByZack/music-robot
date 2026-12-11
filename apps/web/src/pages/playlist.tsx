@@ -188,6 +188,11 @@ export default function PlaylistPage() {
         density={density}
         onRemove={isOwner ? (s) => void removeSong(s) : undefined}
         onReorder={isOwner ? move : undefined}
+        empty={{
+          title: "这个歌单还是空的",
+          hint: "去音乐库，用歌曲行尾 ⋯ 菜单里的「添加到歌单」把歌加进来。",
+          action: { label: "去音乐库", to: "/library" },
+        }}
       />
 
       {editing && (

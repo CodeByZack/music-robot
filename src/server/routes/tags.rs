@@ -497,7 +497,7 @@ pub async fn file_cover(
     .map_err(|join| ApiError::internal(format!("封面提取任务异常退出：{join}")))??;
 
     match extracted {
-        Some(image) => super::cover::cover_response(image, super::cover::CACHE_NO_STORE),
+        Some(image) => super::cover::cover_response(image, super::cover::CACHE_NO_STORE, None),
         None => Err(ApiError::not_found("这个文件没有内嵌封面")),
     }
 }

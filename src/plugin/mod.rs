@@ -1,7 +1,7 @@
 //! 插件子系统 —— S9 清单解析 + S10 协议类型 + S11 worker 池 + S12 沙箱
 //! + 插件目录扫描（[`registry`]：把前三者接成有序的刮削插件表）。
 //!
-//! 插件是单文件可执行脚本（.js / .py / .sh / 无扩展名），元数据写在文件头注释里；
+//! 插件是单文件 `.js` 脚本（需要 Node.js 运行时；`.py` / `.sh` 暂时不收），元数据写在文件头注释里；
 //! 主服务与插件进程之间用 stdin/stdout 传 JSON（daemon 模式一行一个）。
 //! 插件是**不受信任的子进程**，所以起进程这件事统一交给 [`pool::WorkerPool`]：
 //! 它在 spawn 时经 [`sandbox::apply`] 挂上 rlimit / no_new_privs / pdeathsig / 降权。

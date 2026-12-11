@@ -36,7 +36,11 @@ use crate::server::state::AppState;
 /// 单文件插件的大小上限。插件是脚本，2 MiB 已经宽松。
 pub const MAX_PLUGIN_BYTES: usize = 2 * 1024 * 1024;
 /// 允许的扩展名。
-const ALLOWED_EXTS: [&str; 3] = ["js", "py", "sh"];
+///
+/// 只剩 `.js`：插件跑在 Node.js 运行时上（飞牛侧由 manifest 的
+/// `install_dep_apps = nodejs_v24` + `cmd/main` 的 PATH 注入保证），
+/// `.py` / `.sh` 没有可信的运行时来源，暂时不收。
+const ALLOWED_EXTS: [&str; 1] = ["js"];
 /// 探测一次插件最多等多久（插件自己的 timeout_ms 通常更短）。
 const PROBE_ACQUIRE_WAIT: Duration = Duration::from_secs(5);
 /// 试跑时希望插件回填的字段（与批量路径同一份口径）。
@@ -442,7 +446,7 @@ pub fn preview_draft(dir: &Path, id: &str) -> Result<PluginPreview, PluginEditEr
     let base = draft_dir(dir, id)?;
     let entry = crate::plugin::registry::PluginRegistry::find_entry(&base).ok_or_else(|| {
         PluginEditError::BadRequest(
-            "目录里没有带清单的入口脚本（plugin.js / plugin.py / plugin.sh）".to_string(),
+            "目录里没有带清单的入口脚本 plugin.js".to_string(),
         )
     })?;
     let meta = parse_manifest(&entry)

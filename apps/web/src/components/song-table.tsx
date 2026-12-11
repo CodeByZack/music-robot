@@ -195,6 +195,7 @@ export default function SongTable({
   showCover = true,
   showAlbum = true,
   showArtist = true,
+  empty,
 }: {
   songs: Song[];
   showIndex?: boolean;
@@ -230,6 +231,17 @@ export default function SongTable({
   showAlbum?: boolean;
   /** 是否显示「歌手」列。专辑 / 歌单详情里整张都是同一个歌手，传 false。 */
   showArtist?: boolean;
+  /**
+   * 空列表时的提示。**必须按页面给**：收藏为空时说「曲库为空」是纯误导 ——
+   * 用户曲库里明明有几百首，只是还没收藏过（2026-12 用户报的）。
+   *
+   * 不传就用曲库那套默认文案（默认文案只对「曲库为空」成立）。
+   */
+  empty?: {
+    title: string;
+    hint?: string;
+    action?: { label: string; to: string };
+  };
 }) {
   const player = usePlayer();
   const playingId = player.song?.id ?? null;
@@ -247,12 +259,19 @@ export default function SongTable({
   const rowH = compact ? 'h-12' : 'h-[60px]';
 
   if (songs.length === 0) {
+    // 默认文案是「曲库为空」—— 只对音乐库成立。收藏 / 歌单这些集合必须自己传，
+    // 否则会出现「曲库里有歌，收藏页却说去加曲库根」这种指错路。
+    const copy = empty ?? {
+      title: "这里还没有歌",
+      hint: "曲库为空。先去设置里加一个曲库根，然后扫描一次。",
+      action: { label: "去设置", to: "/settings" },
+    };
     return (
       <EmptyState
         icon={<span className="text-3xl">♪</span>}
-        title="这里还没有歌"
-        hint="曲库为空。先去设置里加一个曲库根，然后扫描一次。"
-        action={{ label: "去设置", to: "/settings" }}
+        title={copy.title}
+        hint={copy.hint}
+        action={copy.action}
       />
     );
   }

@@ -52,6 +52,19 @@ start_app() {
     [ -x "${APP_BIN}" ] || fail "找不到可执行文件：${APP_BIN}"
     mkdir -p "${DATA_DIR}" || fail "数据目录不可写：${DATA_DIR}"
 
+    # fnOS 只把 Node.js 运行时装在 /var/apps/<名字>/target/bin，**不进系统 PATH**。
+    # 内置的插件（刮削 / 下载源）都是 .js，必须在这里补上；manifest 的
+    # install_dep_apps 保证它存在。用 nodejs_v* 而不是写死版本号：飞牛以后
+    # 换 nodejs_v26 时这里不用跟着改。
+    for node_bin in /var/apps/nodejs_v*/target/bin; do
+        if [ -x "${node_bin}/node" ]; then
+            PATH="${node_bin}:${PATH}"
+            export PATH
+            log_msg "node: ${node_bin}/node"
+            break
+        fi
+    done
+
     log_msg "Starting music-robot (port=${PORT}, data=${DATA_DIR}, music=${MUSIC_DIR:-<未设置>}) ..."
     cd "${DATA_DIR}" || fail "无法进入数据目录：${DATA_DIR}"
 

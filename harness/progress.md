@@ -169,3 +169,90 @@ cmd / wizard / app/ui / build-fpk.sh。差别是 music-robot 是**单二进制**
 - `feature_list.json` 每个 feature 加 `owner`（哪个 agent）和 `files`（会碰哪些文件）
 - 本日志改成**追加式**：一条带 agent 名 + 时间，不覆盖前一条
 - 并行时分 `git worktree`；同一时间不许两个 agent 改同一批文件
+
+---
+
+## 2026-12-10 · 插件运行时依赖（worktree `fix-web-bug`）
+
+**起因**：NAS 上点「搜索下载」报 `yt-dlp: 借 worker 失败（启动插件进程失败：No such file or directory (os error 2)）`。
+根因不是 yt-dlp，是插件清单从 `.js` 推出的 `["node", …]` 里 **node 不在服务进程的 PATH 上**：
+飞牛把运行时只装在 `/var/apps/nodejs_v24/target/bin`，全家都不进系统 PATH。
+
+**做法**（对齐同作者 media-robot 的 fpk）：
+
+1. `deploy/fpk/manifest` 加 `install_dep_apps = nodejs_v24` —— 安装时由飞牛自动拉 Node 24 运行时；
+   `desc` 同步改成「内置插件需要 Node.js 运行时，安装时自动拉取」（原来写的是「不依赖 Node」）。
+2. `deploy/fpk/cmd/main` 的 `start_app()` 里用 `/var/apps/nodejs_v*/target/bin` **glob** 兜底注入 PATH
+   （不写死 v24，飞牛换版本不用改）；没有 node 时 PATH 原样不动。
+3. 插件入口**只收 `.js`**：`registry` 扫描 / `find_entry` / 上传白名单 / 前端上传框都收口，
+   非 `.js` 进 `skipped` 并写清原因；`plugins/examples/example.{py,sh}` 删除，e2e 只留 node 那条。
+
+**验证（实际跑过的命令）**
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 基线 | `./harness/init.sh --quick` | ✅ 编译 4.51s + `tsc --noEmit` 通过（改动后又跑了一遍） |
+| 测试编译 | `cargo test --no-run --quiet` | ✅ 通过 |
+| 插件单测 | `cargo test --quiet --lib plugin::` | ✅ 141 passed / 1 ignored |
+| 插件 e2e | `cargo test --quiet --test plugin_e2e` | ✅ 2 passed（node 端到端 + musicbrainz 离线自检） |
+| 启动脚本语法 | `bash -n deploy/fpk/cmd/main` | ✅ 通过 |
+| PATH 注入逻辑 | 用 `/tmp/fake_nodejs` 模拟 `/var/apps` glob | ✅ 有 node → 前置到 PATH 首位；无 node → PATH 不变 |
+| 服务冒烟 | 重启 `scripts/dev.sh` 后 `GET /healthz` | ✅ 200，6 个插件全加载、`skipped_count` 0 |
+
+**没做 / 下一棒**
+
+- **没打 fpk**（要走 zigbuild 交叉编译整条链），也**没在真 NAS 上装过**；`install_dep_apps` 字段的正确性依据是
+  media-robot 的同名 manifest（同 fnOS、同 fnpack）。下次出包要实测一次「安装即带 Node 24」。
+- 全量 `cargo test` 未跑（阶段策略）；e2e（Playwright）未跑。
+- 分支 `fix-web-bug` 未合并：合并时 `harness/feature_list.json` / 本文件会和主工作区的移动端改动冲突，手写一次即可。
+
+
+## 2026-12-10 · 封面每次刷新都重新加载（worktree `fix-web-bug`）
+
+**现象**：NAS 上每次刷新，所有封面都重新加载。
+
+**根因**：`GET /api/songs/{id}/cover` 有四条来源，其中「这首歌在 `song_covers` 表里自己有封面」
+（刮削写进来的）那条为了「换图立刻可见」直接返回 `Cache-Control: private, no-store`，而且全套
+接口都没实现 ETag —— 浏览器连存都不许，于是一屏几十张、每张 200 KB+ 的 JPEG 每次刷新全重下。
+刮削过的歌越多，看起来就越像「所有封面都在重载」。
+
+**改动**（`src/server/routes/cover.rs`，`tags.rs` 只跟一个签名）：
+
+- 三条来源统一带 **ETag**（`"长度-内容哈希"`），实现弱比较的 `If-None-Match` → **304 + 空 body**；
+- 可变的那条从 `no-store` 改成 `private, max-age=0, must-revalidate`（允许存、每次回源校验，
+  换图依然立刻可见）；
+- 标签编辑页专用的 `/tags/cover` 保持 `no-store`（它就是要一次看新图）。
+
+**验证**
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 单测（封面路由） | `cargo test --lib routes::cover` | ✅ 9 passed（新增 3 条：ETag 稳定 / 304 无 body / 换图后旧 ETag 失效） |
+| 全量 lib 单测 | `cargo test --quiet --lib` | ✅ 594 passed / 1 ignored |
+| 基线 | `./harness/init.sh --quick` | ✅ 编译 + tsc 通过 |
+| 实测（缓存文件路径） | `curl` 取 `/api/songs/73/cover` | ✅ 200 + `etag: "3bc90-…"` + `max-age=86400`；带 `If-None-Match` → **304，0 字节** |
+| 实测（库里封面） | 往 `song_covers` 插一行再取 | ✅ `cache-control: private, max-age=0, must-revalidate`；条件请求 → **304，0 字节** |
+| 实测（换图） | 改库里封面后带旧 ETag | ✅ 200 + 新图（254 字节）+ 新 ETag |
+
+**没做**：没在 NAS 的浏览器上实测（上面是 curl + 临时实例）；如果升级后仍看到整张重下，
+先看 DevTools 里该响应的 `cache-control` 与状态码，再排反代 / 「Disable cache」。
+
+
+## 2026-12-10 · 收藏 / 歌单的空态指错路（worktree `fix-web-bug`）
+
+**现象**：收藏页空着时提示「曲库为空。先去设置里加一个曲库根，然后扫描一次」，但曲库里明明有歌。
+
+**根因**：`SongTable` 把「曲库为空」写死在组件里。音乐库 / 收藏 / 歌单 / 歌手详情共用这一个表，
+于是**每个集合的空态都在喊曲库为空**。
+
+**改动**：
+
+- `song-table.tsx` 增加可选 `empty`（title / hint / action），不传才用曲库那套默认文案；
+- `favorites.tsx`：「还没有收藏的歌」+「点歌曲行尾的心形就收藏了」+「去音乐库」；
+- `playlist.tsx`：「这个歌单还是空的」+「⋯ 菜单里的『添加到歌单』」+「去音乐库」；
+- `e2e/flow-05-playlists.spec.ts` 的断言跟着改（原断言 `这里还没有歌` 会失效）。
+
+**验证**：`pnpm -C apps/web typecheck` 通过；`./harness/init.sh --quick` 通过；
+从 vite dev server 拉 `favorites.tsx` / `playlist.tsx` 的转换产物，能匹配到新文案（说明模块在 dev 下正常编译）。
+**未做**：e2e 未跑（阶段策略）、UI 未手动点（本机没有可登录账号）。
+

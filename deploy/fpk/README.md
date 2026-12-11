@@ -3,8 +3,13 @@
 把 music-robot 打成一个可在飞牛应用中心手动安装的 `.fpk`（**原生应用**，不是 Docker）。
 
 打包方式参考了同作者的 [media-robot](https://github.com/CodeByZack/media-robot) 的 `deploy/fpk/`，
-但 music-robot 是**单二进制**（前端已 embed），所以没有 Node 运行时、没有 node_modules、
-也没有 `app/server` 那层目录。
+但 music-robot 是**单二进制**（前端已 embed），所以没有 node_modules、也没有 `app/server` 那层目录。
+
+**唯一的外部依赖是 Node.js 运行时**：插件（刮削 / 下载源）都是 `.js` 脚本。
+manifest 里 `install_dep_apps = nodejs_v24` 让飞牛在安装时自动把运行时装上，
+`cmd/main` 启动时再把 `/var/apps/nodejs_v*/target/bin` 补进 PATH —— fnOS **不会**
+把依赖应用的 bin 目录塞进系统 PATH，这一步每个 app 都得自己做（参考 media-robot 的
+`deploy/fpk/cmd/main`）。
 
 ## 目录结构
 

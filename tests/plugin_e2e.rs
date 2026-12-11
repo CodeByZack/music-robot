@@ -1,4 +1,4 @@
-//! 插件子系统端到端 —— **真的拉起 node / python3** 把整条协议链跑通。
+//! 插件子系统端到端 —— **真的拉起 node** 把整条协议链跑通。
 //!
 //! ## 为什么单独有这个文件
 //!
@@ -8,7 +8,7 @@
 //! 在它们各自的测试里**没有一处被走通**。命令推断错了、插件进程没 flush、
 //! 响应少个字段，单元测试都不会红。
 //!
-//! 这里改用仓库里真实存在的 `plugins/examples/example.js` 与 `plugins/examples/example.py` 把整条链跑实。
+//! 这里改用仓库里真实存在的 `plugins/examples/example.js` 把整条链跑实。
 
 use music_robot::plugin::{
     parse_manifest, DownloadPrefer, DownloadRequest, ErrorCode, PluginRequest, PluginResponse,
@@ -174,17 +174,7 @@ fn node_plugin_end_to_end() {
     run_e2e("example.js", "node", "example-js", "node");
 }
 
-#[test]
-fn python_plugin_end_to_end() {
-    run_e2e("example.py", "python3", "example-py", "py");
-}
-
-#[test]
-fn shell_plugin_end_to_end() {
-    run_e2e("example.sh", "sh", "example-sh", "sh");
-}
-
-/// `plugins/musicbrainz.js` 的离线自检。
+/// `plugins/scraper/musicbrainz.js` 的离线自检。
 ///
 /// 真插件不能进上面那套 e2e —— 它要联网，测试会随机红。但它的**纯函数**
 /// （文件名解析 / 查询串规范化 / 歌手·时长分档与排序）恰恰是最容易悄悄写错、
@@ -192,10 +182,12 @@ fn shell_plugin_end_to_end() {
 /// 所以让插件自己带一个不联网的 `--selftest`，这里只负责把它的退出码带出来。
 #[test]
 fn musicbrainz_plugin_passes_its_offline_selftest() {
-    // 注意是 plugins/ 而不是 plugins_dir()（那个指向 plugins/examples/ 的示例夹具）：
+    // 注意是 plugins/scraper/ 而不是 plugins_dir()（那个指向 plugins/examples/ 的示例夹具）：
     // musicbrainz.js 是**真插件**，跟示例不在同一层。
+    // 2026-11 起插件按 kind 放进子目录，路径跟着搬过一次（这里原先漏改）。
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("plugins")
+        .join("scraper")
         .join("musicbrainz.js");
     let out = std::process::Command::new("node")
         .arg(&script)

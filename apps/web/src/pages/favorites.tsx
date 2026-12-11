@@ -35,7 +35,15 @@ export default function FavoritesPage() {
             coverId={null}
             actions={<PlayAllBar songs={songs} />}
           />
-          <SongTable songs={songs} density={density} />
+          <SongTable
+            songs={songs}
+            density={density}
+            empty={{
+              title: "还没有收藏的歌",
+              hint: "点歌曲行尾的心形就收藏了，之后会出现在这里。",
+              action: { label: "去音乐库", to: "/library" },
+            }}
+          />
         </>
       )}
     </Page>

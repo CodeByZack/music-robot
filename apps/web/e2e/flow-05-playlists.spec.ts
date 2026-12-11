@@ -32,7 +32,7 @@ test.describe('流程 5 · 歌单', () => {
 
     // ② 进歌单：新歌单是空的。
     await page.getByText('E2E 歌单').click();
-    await expect(page.getByText('这里还没有歌')).toBeVisible();
+    await expect(page.getByText('这个歌单还是空的')).toBeVisible();
 
     // ③ 从曲库把第一首加进去。
     await page.goto('/library');
@@ -46,7 +46,7 @@ test.describe('流程 5 · 歌单', () => {
     await page.getByText('E2E 歌单').click();
     // 断言「空态消失」而不是具体歌名：歌单行的渲染可能带序号/封面，
     // 用歌名精确匹配会把测试绑死在排版上。
-    await expect(page.getByText('这里还没有歌')).toHaveCount(0);
+    await expect(page.getByText('这个歌单还是空的')).toHaveCount(0);
 
   });
 });

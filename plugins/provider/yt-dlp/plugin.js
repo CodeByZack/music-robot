@@ -22,6 +22,9 @@
 // 可选环境变量：
 //   MR_YTDLP_BIN      默认 yt-dlp
 //   MR_YTDLP_COOKIES  浏览器导出的 cookies.txt（B 站风控 412 时传它）
+//
+// 和二进制一样，cookies 也认**插件目录里的 `bin/cookies.txt`**：NAS 上给服务进程
+// 加环境变量要改启动脚本，把文件丢进 bin/ 明显更省事（2026-12 用户 412 后加的）。
 'use strict';
 
 const fs = require('fs');
@@ -34,8 +37,12 @@ const { execFileSync } = require('child_process');
 const BUNDLED = path.join(__dirname, 'bin', 'yt-dlp');
 const BIN =
   process.env.MR_YTDLP_BIN || (fs.existsSync(BUNDLED) ? BUNDLED : 'yt-dlp');
-const COOKIES = process.env.MR_YTDLP_COOKIES || '';
 // B 站风控（HTTP 412）时最省事的解法：直接借浏览器里的登录态。
+// 优先级：环境变量 > 插件目录 bin/cookies.txt >（不传）。
+const BUNDLED_COOKIES = path.join(__dirname, 'bin', 'cookies.txt');
+const COOKIES =
+  process.env.MR_YTDLP_COOKIES ||
+  (fs.existsSync(BUNDLED_COOKIES) ? BUNDLED_COOKIES : '');
 const COOKIES_BROWSER = process.env.MR_YTDLP_COOKIES_FROM_BROWSER || '';
 // B 站会对默认 UA 做风控（HTTP 412）。带一个正经 Chrome UA 就能过 —— 实测。
 const UA =
