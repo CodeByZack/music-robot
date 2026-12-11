@@ -301,7 +301,21 @@ export default function SongTable({
           {songs.map((s, i) => (
             <tr
               key={`${s.id}-${i}`}
-              onClick={() => player.playList(songs, i)}
+              onClick={(e) => {
+                /*
+                 * **别让 portal 里的点击算成「点行播歌」**。
+                 *
+                 * 弹窗（添加到歌单 / 标记有问题）和菜单都 portal 到 body，但 React 的
+                 * 合成事件仍按**组件树**冒泡 —— 它们是挂在 <tr> 里的，点弹窗的 ✕ 会冒到
+                 * 这一行，于是「关掉弹窗」顺带把歌播了（用户 2026-12-11 截图反馈）。
+                 *
+                 * 菜单那半边早就在 dropdown-menu.tsx 里逐项 stopPropagation 了，但那种
+                 * 补法每个新弹窗都要记得补一次。这里改判「事件源到底在不在本行 DOM 里」，
+                 * portal 出来的东西自然不在，一劳永逸。
+                 */
+                if (!e.currentTarget.contains(e.target as Node)) return;
+                player.playList(songs, i);
+              }}
               draggable={onReorder ? true : undefined}
               onDragStart={
                 onReorder

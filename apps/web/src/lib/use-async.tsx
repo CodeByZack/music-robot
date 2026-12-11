@@ -24,9 +24,27 @@ export interface AsyncState<T> {
  * 抄五遍迟早有一处忘记处理卸载。
  *
  * `deps` 变化会重取；`fn` 请在调用处用 useCallback 固定，否则会无限循环。
+ *
+ * ## 缓存（2026-12-11）
+ *
+ * 传了 `cacheKey` 就**跨挂载**复用上一次的结果 —— 用户反馈：「从首页点进播放页，
+ * 再返回时首页所有图片都会刷一下」。原因是重新挂载时 `data` 回到 `null`，先渲染
+ * 一屏骨架再把封面全部挂回来，视觉上就是闪一下。
+ *
+ * 给这类「纯读、切走频繁」的页面一个键（如 `home:recent`），回来第一帧就是上次
+ * 的内容，后台照常静默重取。**只缓存成功的结果**；键由调用处拼，别写死。
  */
-export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []): AsyncState<T> {
-  const [data, setData] = useState<T | null>(null);
+const RESULT_CACHE = new Map<string, unknown>();
+
+export function useAsync<T>(
+  fn: () => Promise<T>,
+  deps: unknown[] = [],
+  /** 给了就参与缓存：命中时首帧直接用缓存值（不显示骨架），随后照常重取。 */
+  cacheKey?: string,
+): AsyncState<T> {
+  const [data, setData] = useState<T | null>(() =>
+    cacheKey ? ((RESULT_CACHE.get(cacheKey) as T | undefined) ?? null) : null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [nonce, setNonce] = useState(0);
@@ -37,7 +55,9 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []): AsyncSt
     setError(null);
     fn()
       .then((v) => {
-        if (alive) setData(v);
+        if (!alive) return;
+        if (cacheKey) RESULT_CACHE.set(cacheKey, v);
+        setData(v);
       })
       .catch((e) => {
         if (alive) setError(messageOf(e));

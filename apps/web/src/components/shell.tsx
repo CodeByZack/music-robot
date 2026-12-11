@@ -131,7 +131,9 @@ function SideNav() {
             onClick={onNavigate}
             className={({ isActive }) =>
               [
-                'flex items-center rounded-md py-2.5 text-sm transition-colors',
+                'flex items-center rounded-md transition-colors',
+                // 窄屏抽屉是整屏的主入口，14px 太小（用户 2026-12-11：「侧边栏的字太小了」）
+                isMobile ? 'py-3 text-base' : 'py-2.5 text-sm',
                 rail ? 'justify-center' : 'gap-3 px-3',
                 isActive
                   ? 'bg-sidebar-accent text-sidebar-accent-foreground'
@@ -139,7 +141,7 @@ function SideNav() {
               ].join(' ')
             }
           >
-            <item.Icon className="size-4.5 shrink-0" aria-hidden />
+            <item.Icon className={['shrink-0', isMobile ? 'size-5' : 'size-4.5'].join(' ')} aria-hidden />
             {!rail && <span>{item.label}</span>}
           </NavLink>
         ))}
@@ -185,6 +187,8 @@ type PlaylistValues = z.infer<typeof playlistSchema>;
 
 function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
   const location = useLocation();
+  // 窄屏抽屉里整套字号放大一号，和主导航保持一致（2026-12-11）
+  const { isMobile } = useSidebar();
   // 歌单列表接口自己是全量返回的（歌单是用户自己攒的，量级小），直接拿。
   const list = useAsync<{ items: Playlist[]; total: number }>(
     useCallback(() => api.playlists.list(), []),
@@ -233,7 +237,10 @@ function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
           onClick={onNavigate}
           title={"我的歌单（" + total + "）"}
           aria-label={"我的歌单，共 " + total + " 个"}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          className={[
+            'flex min-w-0 flex-1 items-center gap-2 rounded-md px-3 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground',
+            isMobile ? 'py-2.5 text-base' : 'py-2 text-sm',
+          ].join(' ')}
         >
           <span className="min-w-0 flex-1 truncate">我的歌单</span>
         </Link>
@@ -248,11 +255,12 @@ function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
           onClick={onNavigate}
           title="收藏"
           className={[
-            'flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors',
+            'flex items-center gap-3 rounded-md px-3 transition-colors',
+            isMobile ? 'py-2.5 text-base' : 'py-2 text-sm',
             favActive ? 'bg-[rgba(255,255,255,.055)] text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
           ].join(' ')}
         >
-          <HeartIcon className="size-4.5 shrink-0" />
+          <HeartIcon className={['shrink-0', isMobile ? 'size-5' : 'size-4.5'].join(' ')} />
           <span className="min-w-0 truncate">收藏</span>
         </Link>
         {items.map((pl) => {
@@ -264,12 +272,13 @@ function PlaylistNav({ onNavigate }: { onNavigate?: () => void }) {
               onClick={onNavigate}
               title={pl.name}
               className={[
-                'flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors',
+                'flex items-center gap-3 rounded-md px-3 transition-colors',
+                isMobile ? 'py-2.5 text-base' : 'py-2 text-sm',
                 active ? 'bg-[rgba(255,255,255,.055)] text-foreground' : 'text-muted-foreground hover:bg-accent hover:text-foreground',
               ].join(' ')}
             >
               {/* 参考图里每行左边都有一枚列表图标，用同一枚 */}
-              <ListMusicIcon className="size-4.5 shrink-0 text-foreground/40" aria-hidden />
+              <ListMusicIcon className={['shrink-0 text-foreground/40', isMobile ? 'size-5' : 'size-4.5'].join(' ')} aria-hidden />
               <span className="min-w-0 truncate">{pl.name}</span>
             </Link>
           );

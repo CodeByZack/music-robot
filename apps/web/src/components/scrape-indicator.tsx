@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import type { Job } from '@music-robot/core';
 import { api } from '@/lib/client.ts';
 import { useSession } from '@/lib/session.tsx';
+import { useSidebar } from '@/components/ui/sidebar.tsx';
 
 /**
  * 侧边栏底部的**活动指示器**：扫描与刮削共用一条。
@@ -19,6 +20,9 @@ import { useSession } from '@/lib/session.tsx';
  */
 export function ScrapeIndicator({ rail }: { rail: boolean }) {
   const { user } = useSession();
+  // 窄屏抽屉里跟着主导航放大一号（2026-12-11 用户：「侧边栏的字太小了」）
+  const { isMobile } = useSidebar();
+  const sizeCls = isMobile ? 'text-base' : 'text-sm';
   const [job, setJob] = useState<Job | null>(null);
   const [done, setDone] = useState<{ kind: Job['kind']; ok: number; total: number } | null>(null);
 
@@ -86,7 +90,7 @@ export function ScrapeIndicator({ rail }: { rail: boolean }) {
     >
       {job ? (
         <>
-          <span className="block truncate text-sm text-foreground/70">
+          <span className={['block truncate text-foreground/70', sizeCls].join(' ')}>
             {rail ? finished : `${label}中 ${finished}/${total || '?'}`}
           </span>
           <span className="mt-1 block h-[3px] overflow-hidden rounded-full bg-foreground/12">
@@ -97,7 +101,7 @@ export function ScrapeIndicator({ rail }: { rail: boolean }) {
           </span>
         </>
       ) : (
-        <span className="block truncate text-sm text-muted-foreground">
+        <span className={['block truncate text-muted-foreground', sizeCls].join(' ')}>
           {rail ? '✓' : `✓ ${done!.kind === 'scan' ? '扫描' : '刮削'}完成 ${done!.ok}/${done!.total}`}
         </span>
       )}

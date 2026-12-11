@@ -223,6 +223,26 @@
       "dependencies": [],
       "status": "pending",
       "evidence": "2026-12-11 用户讨论：'算了 目前先keep 这样就行了…之后处理这个插件的问题'。当前 workaround：install_dep_apps=nodejs_v24 + cmd/main PATH 注入 + bin/yt-dlp 手动放 aarch64 ELF + cookies.txt 手动放插件目录。"
+    },
+    {
+      "id": "feat-025",
+      "name": "窄屏使用体验修整（实测反馈 5 项）",
+      "description": "用户这几天在手机浏览器上实际使用后提的 5 件事：①从首页进播放页再返回，首页封面会闪一下（像是重新取数）；②播放页那对「封面 / 歌词」tab 去掉，改成点封面看歌词、点歌词回封面；③窄屏歌词布局太靠下、上下渐隐不对称；④窄屏侧边栏（抽屉）字号太小；⑤窄屏 toast 要显示在顶部，别压在底部播放条上。",
+      "dependencies": [
+        "feat-004"
+      ],
+      "status": "done",
+      "evidence": "①lib/use-async.tsx 加可选 cacheKey（跨挂载复用结果，命中时不显示骨架），home.tsx 三处取数带上 home:recent / home:history / home:stats:<tz>；Playwright 把 /api/library、/api/history 人为延迟 1.5s 之后切回首页，120ms 时 main 内已有 1 张封面、0 个骨架（改之前是 0 图 + 一屏骨架）。②pages/now.tsx 删掉 Tabs（封面/歌词），封面改成按钮（窄屏才有 aria-label「显示歌词」），歌词栏整体可点回封面，桌面不受影响（DESKTOP COVER BTN COUNT 0）。③窄屏歌词栏改成 max-[900px]:h-[calc(100dvh-56px)] 独占整屏、外层不再滚；渐隐改对称 transparent 0 → black 18% → black 82% → transparent 100%；上下留白 8%/46% 改成 42%/42%；切到歌词时 rAF 后重新居中（当前行实测 y=385 / 视口 844）。④shell.tsx 抽屉内导航 14→16px、图标 4.5→5、行高 2.5→3，PlaylistNav 与 ScrapeIndicator 同步（实测 getComputedStyle fontSize = 16px）。⑤ui/toast.tsx 窄屏（<=900）view 移到底部→顶部、单条改 top 锚定并让 --peek 取负使多条向下堆叠（实测 toast box y=12，视口 844）。验证：./harness/init.sh --quick 通过；临时 Playwright 脚本在 390×844 与 1440×900 下截图核对（脚本跑完已删除，未入库）；正式 e2e 未跑（阶段策略）。"
+    },
+    {
+      "id": "feat-026",
+      "name": "弹窗关闭按钮穿透到曲目行（点 ✕ 顺带播歌）",
+      "description": "窄屏上点「添加到歌单」弹窗的 ✕ 关掉弹窗，结果下面那一行的歌开始播放。根因：弹窗 portal 到 body，但 React 合成事件仍按组件树冒泡 —— 弹窗挂在 <tr> 里，而 <tr onClick> 是「点行 = 播放」。菜单那半边早先在 dropdown-menu.tsx 里逐项 stopPropagation 兜住了，弹窗没兜。",
+      "dependencies": [
+        "feat-004"
+      ],
+      "status": "done",
+      "evidence": "song-table.tsx 的行 onClick 改判「事件源在不在本行 DOM 里」（e.currentTarget.contains(e.target)），portal 出来的点击自然不在，一次堵住所有弹窗/菜单；比逐个 stopPropagation 更抗以后新增。Playwright（390×844）：登录→音乐库→行内菜单→添加到歌单→点 ✕，播放中记录 BEFORE 0 / AFTER 0（改之前会变成 1）；随后点行本身 AFTER 1（行点击没被改坏）。./harness/init.sh --quick 通过；临时脚本跑完已删。"
     }
   ]
 }

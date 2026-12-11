@@ -33,8 +33,10 @@ export default function HomePage() {
   const recent = useCallback(() => api.library.list({ page_size: 12 }), []);
   // 多要一些行：下面按歌曲去重之后还要凑够 6 行（同一首连听几遍很常见）
   const history = useCallback(() => api.history.list({ limit: 30 }), []);
-  const rec = useAsync<PageOf<Song>>(recent);
-  const hist = useAsync<HistoryPage>(history);
+  // 带缓存键：从播放页切回来时**先用上次的结果渲染**，别先闪一屏骨架
+  // （用户 2026-12-11：「首页所有图片都会刷一下」）。后台照常重取。
+  const rec = useAsync<PageOf<Song>>(recent, [], 'home:recent');
+  const hist = useAsync<HistoryPage>(history, [], 'home:history');
 
   /**
    * 「最近播放」按**歌曲**去重，保留最近那一次。
@@ -67,6 +69,8 @@ export default function HomePage() {
   const stat = useAsync(
     () => api.history.stats({ days: 30, top: 1, tz_offset_minutes: tz }),
     [tz],
+    // 缓存键带时区：同一份数据在不同时区下「最近 30 天」的切法不一样
+    'home:stats:' + tz,
   );
   const totals = stat.data?.totals;
   const activeDays = stat.data?.daily?.length ?? 0;

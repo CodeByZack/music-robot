@@ -19,7 +19,7 @@ import {
   XIcon,
 } from 'lucide-react';
 import { Button } from '@/components/button.tsx';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs.tsx';
+import { useIsMobile } from '@/hooks/use-mobile.ts';
 import { NextGlyph, PauseGlyph, PlayGlyph, PrevGlyph } from '@/components/transport-icons.tsx';
 
 type SongWithLyrics = Song & { lyrics?: string | null; timed_lyrics?: string | null };
@@ -156,10 +156,14 @@ export default function NowPage() {
   const p = usePlayer();
   /**
    * 窄屏（<900px）下封面和歌词**不能同时铺开** —— 竖着堆要滚很久，
-   * 而且封面巨大、歌词只剩一条缝。所以窄屏只显示一栏，顶上给个切换。
+   * 而且封面巨大、歌词只剩一条缝。所以窄屏只显示一栏。
    * 桌面两栏并排，这个状态不起作用。
+   *
+   * 2026-12-11：去掉顶上那对「封面 / 歌词」tab（用户要求）。切换改成
+   * **点封面 → 看歌词，点歌词 → 回封面**，少一行控件，屏幕留给内容。
    */
   const [pane, setPane] = useState<'cover' | 'lyrics'>('cover');
+  const isMobile = useIsMobile();
   const [queueOpen, setQueueOpen] = useState(false);
   const songId = p.song?.id;
   const load = useCallback(
@@ -247,6 +251,19 @@ export default function NowPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeLine]);
 
+  /**
+   * 窄屏从封面切到歌词时，把当前行重新居中。
+   *
+   * 歌词栏在此之前是 `display:none`，容器量不到高度，`scrollTop` 是个旧值；
+   * 等一帧让它先拿到尺寸再居中，否则第一眼会停在第一句上。
+   */
+  useEffect(() => {
+    if (pane !== 'lyrics') return;
+    const id = window.requestAnimationFrame(() => centerActive());
+    return () => window.cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pane]);
+
   /** 用户手动滚歌词后，停手 2 秒自动回到当前行（否则一滚走就再也跟不上）。 */
   const followTimer = useRef<number | null>(null);
   function onLyricsScroll() {
@@ -309,18 +326,21 @@ export default function NowPage() {
           </div>
         </div>
       ) : (
-        <div className="relative z-10 flex min-h-0 flex-1 flex-col overflow-auto">
-          {/* 窄屏的封面 / 歌词 切换 */}
-          <div className="flex shrink-0 justify-center min-[901px]:hidden">
-            <Tabs value={pane} onValueChange={(v: string) => setPane(v as 'cover' | 'lyrics')}>
-              <TabsList>
-                <TabsTrigger value="cover">封面</TabsTrigger>
-                <TabsTrigger value="lyrics">歌词</TabsTrigger>
-              </TabsList>
-            </Tabs>
-          </div>
-
-          <div className="mx-auto grid w-full max-w-[900px] flex-1 grid-cols-1 items-center gap-10 px-6 pt-6 pb-16 min-[901px]:grid-cols-[380px_470px] min-[901px]:justify-center min-[901px]:gap-12 min-[901px]:px-0 min-[901px]:pt-10 min-[901px]:pb-28">
+        <div
+          className={[
+            'relative z-10 flex min-h-0 flex-1 flex-col overflow-auto',
+            // 窄屏看歌词时歌词自己占满一屏、自己滚 —— 外层再滚就会出现两个滚动条，
+            // 还会把歌词顶到下面去（用户 2026-12-11 截图）。
+            pane === 'lyrics' ? 'max-[900px]:overflow-hidden' : '',
+          ].join(' ')}
+        >
+          <div
+            className={[
+              'mx-auto grid w-full max-w-[900px] flex-1 grid-cols-1 items-center gap-10 px-6 pt-6 pb-16 min-[901px]:grid-cols-[380px_470px] min-[901px]:justify-center min-[901px]:gap-12 min-[901px]:px-0 min-[901px]:pt-10 min-[901px]:pb-28',
+              // 歌词占满屏时不能留上下 padding，否则总高超出视口。
+              pane === 'lyrics' ? 'max-[900px]:gap-0 max-[900px]:pt-0 max-[900px]:pb-0' : '',
+            ].join(' ')}
+          >
             {/* ── 左：封面 + 标题 + 进度 + 控制 ── */}
             <div
               className={[
@@ -334,12 +354,23 @@ export default function NowPage() {
                   aria-hidden
                   className="absolute -inset-10 rounded-full bg-[radial-gradient(closest-side,rgba(255,255,255,.14),transparent)] blur-2xl"
                 />
-                <Cover
-                  id={p.song.id}
-                  className="relative size-[210px] shadow-[0_26px_70px_-18px_rgba(0,0,0,.95)] ring-1 ring-white/15 min-[901px]:size-[330px]"
-                  rounded="rounded-2xl"
-                  glyphClass="text-7xl"
-                />
+                {/* 窄屏：**点封面切到歌词**（2026-12-11 用户：去掉那对 tab）。
+                    桌面两栏并排，点它不该有任何事，所以 onClick 里再判断 isMobile。 */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isMobile) setPane('lyrics');
+                  }}
+                  aria-label={isMobile ? '显示歌词' : undefined}
+                  className={['relative block rounded-2xl', isMobile ? 'cursor-pointer' : 'cursor-default'].join(' ')}
+                >
+                  <Cover
+                    id={p.song.id}
+                    className="relative size-[210px] shadow-[0_26px_70px_-18px_rgba(0,0,0,.95)] ring-1 ring-white/15 min-[901px]:size-[330px]"
+                    rounded="rounded-2xl"
+                    glyphClass="text-7xl"
+                  />
+                </button>
               </div>
 
               <div className="mt-6 w-full text-center">
@@ -362,6 +393,10 @@ export default function NowPage() {
                     <span className="text-xs text-foreground/40 tabular-nums">{clock(p.song.duration_ms)}</span>
                   ) : null}
                 </div>
+                {/* 去掉 tab 之后，「歌词在哪」需要一句提示，否则要靠猜 */}
+                {isMobile && lines.length > 0 && (
+                  <p className="mt-3 text-xs text-foreground/35">轻点封面看歌词</p>
+                )}
               </div>
 
               {/* 进度：悬停才出滑块，静止时是一条干净的细线 */}
@@ -465,25 +500,33 @@ export default function NowPage() {
               </div>
             </div>
 
-            {/* ── 右：歌词。点一行可以跳到那一句（很多播放器都这么做） ── */}
+            {/* ── 右：歌词。点一行可以跳到那一句（很多播放器都这么做） ──
+                窄屏下这一栏**占满整屏**，点它任意位置回到封面（2026-12-11 用户要求，
+                替代原来那对「封面 / 歌词」tab）。 */}
             <div
               className={[
                 'flex min-h-0 w-full flex-col min-[901px]:h-[62vh] min-[901px]:justify-center',
-                pane === 'lyrics' ? '' : 'max-[900px]:hidden',
+                // 以前窄屏没有高度约束，靠外层滚动，歌词被顶到下面、上下渐隐还不对称。
+                'max-[900px]:h-[calc(100dvh-56px)]',
+                pane === 'lyrics' ? 'max-[900px]:cursor-pointer' : 'max-[900px]:hidden',
               ].join(' ')}
+              onClick={() => {
+                if (isMobile && pane === 'lyrics') setPane('cover');
+              }}
             >
               <div
                 ref={lyricsRef}
                 onScroll={onLyricsScroll}
-                className="min-h-0 flex-1 overflow-auto pr-4 [mask-image:linear-gradient(to_bottom,transparent_0%,transparent_2%,black_26%,black_74%,transparent_98%,transparent_100%)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                className="min-h-0 flex-1 overflow-auto pr-4 [mask-image:linear-gradient(to_bottom,transparent_0%,black_18%,black_82%,transparent_100%)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
               >
                 {lines.length === 0 ? (
                   <p className="text-sm text-muted-foreground">这首歌没有内嵌歌词。</p>
                 ) : (
                   <>
-                    {/* 上下垫半屏空白：第一句 / 最后一句也能滚到正中，
-                        否则开头的当前行会贴在渐隐区里被压暗。 */}
-                    <div className="h-[8%] shrink-0" aria-hidden />
+                    {/* 上下**对称**垫 ~半屏空白：第一句 / 最后一句也能滚到正中。
+                        以前是 8% / 46% 不对称，配上不对称的渐隐，开头的词会贴在
+                        淡出区上（用户 2026-12-11 截图：「底部淡入淡出和上面不对称」）。 */}
+                    <div className="h-[42%] shrink-0" aria-hidden />
                     {lines.map((line, i) => (
                     <button
                       key={i}
@@ -502,7 +545,7 @@ export default function NowPage() {
                       {line.text || '♪'}
                     </button>
                     ))}
-                    <div className="h-[46%] shrink-0" aria-hidden />
+                    <div className="h-[42%] shrink-0" aria-hidden />
                   </>
                 )}
               </div>

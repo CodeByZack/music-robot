@@ -256,3 +256,26 @@ cmd / wizard / app/ui / build-fpk.sh。差别是 music-robot 是**单二进制**
 从 vite dev server 拉 `favorites.tsx` / `playlist.tsx` 的转换产物，能匹配到新文案（说明模块在 dev 下正常编译）。
 **未做**：e2e 未跑（阶段策略）、UI 未手动点（本机没有可登录账号）。
 
+
+## 2026-12-11 · 窄屏实测反馈 5 项（feat-025，worktree `fix-web-mobile-polish`）
+
+用户在手机上用了两天，提了 5 条，全在 web 端：
+
+| # | 现象 | 根因 | 改法 |
+|---|---|---|---|
+| ① | 首页 → 播放页 → 返回，封面「刷一下」 | 路由切走时页面卸载，回来 data 回到 null → 先渲染一屏骨架 → 封面全部重新挂载 | useAsync 加可选 cacheKey（跨挂载复用结果），首页三处取数带上键 |
+| ② | 播放页那对「封面 / 歌词」tab 多余 | — | 删掉，改点封面看歌词、点歌词回封面（桌面无效） |
+| ③ | 窄屏歌词太靠下、上下渐隐不对称 | 歌词栏没有高度约束、靠外层滚动；渐隐 2%→26%→74%→98%，上下留白 8%/46% 都不对称 | 窄屏独占 100dvh-56px、外层不滚；渐隐与留白都改成对称；切页时 rAF 后重新居中 |
+| ④ | 窄屏抽屉字号太小 | 导航 14px（桌面尺寸） | 抽屉内 16px + 图标 5 + 行高 3；歌单区与刮削指示器同步 |
+| ⑤ | 窄屏 toast 在底部，被播放条压 | Viewport 固定在 bottom | 窄屏改 top-3，单条改顶部锚定、--peek 取负让多条向下堆 |
+
+**证据**（临时 Playwright 脚本，390×844 / 1440×900，跑完已删除）：
+
+- 把 /api/library、/api/history 人为延迟 1.5s，切回首页 120ms 时 main img = 1、.animate-pulse = 0（改之前是一屏骨架）
+- 抽屉导航 getComputedStyle().fontSize = 16px
+- 歌词当前行 y = 385（视口 844，居中）
+- toast box y = 12（顶部），宽 358
+- 桌面 button[aria-label=显示歌词] 计数 = 0（没有被移动端逻辑污染）
+
+./harness/init.sh --quick 通过；正式 e2e 未跑（阶段策略）。
+
