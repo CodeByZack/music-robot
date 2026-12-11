@@ -26,6 +26,23 @@ import { fmtDuration } from '@/pages/stats.tsx';
  */
 
 
+/**
+ * 按时段问好。
+ *
+ * 2026-12-11 用户反馈：这句一直是「晚上好」—— 之前确实是写死的字符串。
+ * 分档按中文习惯来，凌晨（0–5）单独一档，别把半夜也叫「早上好」。
+ */
+function greeting(now = new Date()): string {
+  const h = now.getHours();
+  if (h < 5) return '夜深了';
+  if (h < 9) return '早上好';
+  if (h < 11) return '上午好';
+  if (h < 13) return '中午好';
+  if (h < 18) return '下午好';
+  if (h < 23) return '晚上好';
+  return '夜深了';
+}
+
 export default function HomePage() {
   const { user } = useSession();
   const player = usePlayer();
@@ -79,7 +96,7 @@ export default function HomePage() {
     <Page>
       <div className="pt-4 pb-5">
         <h1 className="text-2xl leading-8 font-semibold tracking-[-.2px] max-[640px]:text-xl">
-          {user ? `${user.username}，晚上好` : '晚上好'}
+          {user ? `${user.username}，${greeting()}` : greeting()}
         </h1>
         <div className="mt-1 text-sm text-muted-foreground">
           {rec.data ? `${rec.data.total} 首歌曲` : '读取中…'}
