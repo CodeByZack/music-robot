@@ -190,8 +190,10 @@ export default function HomeScreen() {
         </View>
         )}
 
-        {loading ? <Skeleton rows={6} /> : null}
-
+        {loading ? (
+          <HomeSkeleton />
+        ) : (
+          <>
         <View style={styles.section}>
           <SectionHeader
             title="最近播放"
@@ -265,9 +267,32 @@ export default function HomeScreen() {
           )}
         </View>
 
+          </>
+        )}
         <View style={{ height: 24 }} />
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+function HomeSkeleton() {
+  const styles = useThemedStyles(createStyles);
+  return (
+    <View>
+      <View style={styles.skeletonSection}>
+        <View style={styles.skeletonHeading} />
+        <View style={styles.skeletonCards}>
+          {[0, 1, 2].map((key) => (
+            <View key={key} style={styles.recentSkeleton}>
+              <View style={styles.recentSkeletonCover} />
+              <View style={[styles.skeletonText, { width: '82%' }]} />
+              <View style={[styles.skeletonText, { width: '55%', opacity: 0.6 }]} />
+            </View>
+          ))}
+        </View>
+      </View>
+      <Skeleton rows={4} />
+    </View>
   );
 }
 
@@ -301,6 +326,12 @@ const createStyles = (colors: ThemeColors) =>
   },
   quickFill: { flex: 1, padding: 14, justifyContent: 'space-between' },
   quickSkeleton: { flex: 1, height: 126, borderRadius: 18, backgroundColor: colors.card },
+  skeletonSection: { paddingHorizontal: 20, marginBottom: 28 },
+  skeletonHeading: { width: 96, height: 20, borderRadius: 6, backgroundColor: colors.card, marginBottom: 14 },
+  skeletonCards: { flexDirection: 'row', gap: 12, overflow: 'hidden' },
+  recentSkeleton: { width: 132 },
+  recentSkeletonCover: { width: 132, height: 132, borderRadius: radius.lg, backgroundColor: colors.card },
+  skeletonText: { height: 10, borderRadius: 4, backgroundColor: colors.card, marginTop: 9 },
   quickTileLight: { borderColor: 'rgba(60,60,67,0.10)' },
   quickIconLight: { backgroundColor: 'rgba(255,255,255,0.55)' },
   quickTitleLight: { color: '#242019' },
