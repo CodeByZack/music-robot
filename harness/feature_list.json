@@ -1,7 +1,7 @@
 {
   "project": "music-robot",
   "updated": "2026-12-13",
-  "active_feature": "feat-016",
+  "active_feature": "feat-029",
   "legend": {
     "status": [
       "done",
@@ -160,11 +160,13 @@
     },
     {
       "id": "feat-017",
-      "name": "Windows 支持（移植 Unix-only 层）",
-      "description": "让项目能在 Windows 编译并运行：plugin sandbox 的 pre_exec/setrlimit/prctl 降级为 no-op 并在日志说明；watcher 换成轮询实现；文件权限与符号链接按平台分支；补齐 Windows 下的路径与信号处理。共 12 个文件、139 处 Unix 专属调用。",
-      "dependencies": [],
-      "status": "not-started",
-      "evidence": "实测：cargo zigbuild --target x86_64-pc-windows-gnu 报 28 个编译错误（CommandExt::pre_exec / setrlimit / libc 等）"
+      "name": "插件机制调研：不再有 sandbox / 不依赖 Node / 跨平台",
+      "description": "调研并决定插件子系统往哪走（原 feat-021「插件运行时依赖 Node.js 24」已并入本条）：①还要不要沙箱 —— 若插件不再当作「不可信子进程」，sandbox.rs 里 Unix 专有的 pre_exec / setrlimit×6 / prctl(NO_NEW_PRIVS/PDEATHSIG) 共 36 处可整块删掉，Windows 上最硬的坎（没有 pre_exec）随之消失；②运行时依赖 —— 现在唯一外部依赖是 Node.js（fpk 用 install_dep_apps=nodejs_v24 + cmd/main 注入 /var/apps/nodejs_v*/target/bin）。自带运行时 / 改内置 / 允许插件自带二进制三种路线的取舍，与 feat-024 同源；③跨平台 —— 真正挡住 Windows 的不是沙箱：已停用的 inotify 监听（watch.rs + inotify_poc.rs，约 84 处）是死代码，直接删；剩下约 20 处里大半是测试里的 Unix API（0o000 权限、软链、geteuid），加 cfg 即可。",
+      "dependencies": [
+        "feat-016"
+      ],
+      "status": "pending",
+      "evidence": "历史背景：①原 feat-017 —— Windows 交叉编译 28 个错误 / 12 个文件 139 处 Unix 专属调用；②原 feat-021 —— install_dep_apps=nodejs_v24、cmd/main glob 注入 PATH、插件入口只收 .js 均已落地，实测 init.sh --quick、cargo test --lib plugin:: 141 passed、plugin_e2e 2 passed，NAS 装包后 6 插件全加载（同一套 manifest，可视为已验）。2026-12-13 复核口径：watcher 监听**已停用**（cli/serve.rs 里没有启动代码；只有 suppress::SelfWriteRegistry 还在用，且它是纯 Rust 跨平台），所以 139 处实际拆成 沙箱 36 + 死监听 84 + 其余约 20（大半是测试）。若不做沙箱并删掉死监听，Windows 支持约 1 天量级（删死代码半天 + 测试加 cfg 两小时 + 进程树用 Job Object 半天）。"
     },
     {
       "id": "feat-018",
@@ -187,14 +189,14 @@
       "evidence": "apps/web/src/components/ui/dropdown-menu.tsx：新增 stopRowClick，Menu.Popup 内 Menu.Item 与 Menu.LinkItem（含 render 的 Link）都拦掉冒泡；trigger 原有拦截保留。pnpm -C apps/web typecheck 通过；未跑 e2e / 未手动点（阶段策略，本机未起实例）。"
     },
     {
-      "id": "feat-021",
-      "name": "插件运行时依赖（Node.js 24）",
-      "description": "NAS 上插件起不来（启动插件进程失败：No such file or directory (os error 2)）：.js 插件被推断成 [node, 脚本]，而飞牛把 Node 运行时只装在 /var/apps/nodejs_v24/target/bin，不进系统 PATH。fpk manifest 声明 install_dep_apps=nodejs_v24，cmd/main 启动时按 /var/apps/nodejs_v*/target/bin 注入 PATH；插件入口同时收口为只收 .js。",
+      "id": "feat-020",
+      "name": "移动端页面设计（Expo 消费端 v1）",
+      "description": "设计并实现 11 屏消费端：连接/登录、首页、曲库、专辑、歌手、搜索、播放页、队列、歌单、收藏/历史、我的；管理/扫描/刮削留在 PC。Expo SDK 58 工程已落地，iPhone 16 Pro 模拟器构建通过。",
       "dependencies": [
-        "feat-016"
+        "feat-009"
       ],
-      "status": "in-progress",
-      "evidence": "deploy/fpk/manifest 加 install_dep_apps = nodejs_v24 + desc 改文案；deploy/fpk/cmd/main start_app() 加 glob PATH 注入；src/plugin/registry.rs（扫描 / find_entry / 新增 non_js_plugins_are_skipped_with_a_reason 用例）、src/server/plugin_admin.rs（ALLOWED_EXTS 只剩 js）、apps/web/src/components/add-plugin-dialog.tsx（accept=.js）、README + deploy/fpk/README 同步；删 plugins/examples/example.py 与 example.sh。实测：./harness/init.sh --quick 通过；cargo test --no-run 通过；cargo test --lib plugin:: 141 passed；cargo test --test plugin_e2e 2 passed；bash -n deploy/fpk/cmd/main 通过；/tmp/fake_nodejs 模拟 glob 验证 PATH 注入有/无 node 两种分支；重启 dev.sh 后 /healthz 200、6 插件全加载。未做：未打 fpk、未在真 NAS 安装验证（install_dep_apps 依据 media-robot 同名 manifest）；全量 cargo test 与 e2e 未跑（阶段策略）。"
+      "status": "done",
+      "evidence": "设计：docs/mobile-design.md + docs/mobile-prototype/（19 张原型截图）。实现：apps/mobile（Expo 58 / RN 0.88 / Expo Router / StyleSheet），11 条路由接真 API；后端 POST /api/auth/refresh + cargo test refresh_issues_token 1 passed；core auth.refresh。JS：pnpm -C apps/mobile typecheck 通过；expo export ios/web 通过；Playwright 390×844 登录→首页→曲库→专辑→播放页→歌词→队列→搜索→我的，无运行时错误。原生：xcodebuild Build Succeeded，iPhone 16 Pro (iOS 18.3) 实际启动；登录页、首页真实封面、播放页截图在 apps/mobile/screenshots/ios/；播放中观察到 0:08/3:36 与暂停键。为锁屏的 Mac 临时加过 __DEV__ 自动登录/播放钩子，截图后已删除。锁屏控制、后台播放、真实键盘输入登录未手动验证；e2e 未跑（阶段策略）。"
     },
     {
       "id": "feat-022",
@@ -261,6 +263,16 @@
       ],
       "status": "done",
       "evidence": "新增 apps/web/src/lib/lyrics.ts（parseLrc + plainLyricLines）与 lyrics-types.ts：支持两段/三段式、一行多时间戳、CRLF、顺手洗掉 [ar:…] 这类元数据；now.tsx 与 player-bar.tsx 都改用它（原来两份各写一套）。浏览器内直接调模块验证：`[0:00:41]`→41000、`[00:12.34]`→12340、`[00:12.00][01:20.00]副歌`→两条、[ar:]/[ti:] 被丢弃、plain 兜底保留 [副歌]、CRLF 正常。另用 Playwright 走真流程：PATCH 某首歌的 lyrics 成三段式 → 播放 → 播放页歌词区文本为「你曾记得 / 乱了分寸的心动 / 怎么只有这首歌 / 会让你轻声合」，不含 `[0:0`。./harness/init.sh --quick 通过；临时脚本已删。"
+    },
+    {
+      "id": "feat-029",
+      "name": "移动端页面标准落地",
+      "description": "按 docs/music-app-standards 的页面标准重构移动端 11 页：全局壳、首页/曲库/搜索、专辑/歌手/歌单/收藏历史/我的、播放页与队列。本轮不改后端，数据缺口用客户端派生或省略；搜索分组/最近添加/歌手热度均按真实数据边界处理。",
+      "dependencies": [
+        "feat-020"
+      ],
+      "status": "in-progress",
+      "evidence": "2026-12-12 用户选定 A（Apple/TIDAL）并要求所有页面重做。已完成主题/共用组件/首页hero/曲库/搜索/专辑/歌手/歌单/收藏/我的/队列/连接/播放页的 A 向视觉重构；新增 ScreenHeader、HeroScaffold；播放页信息控制贴底、扁平控制区、18px 进度点。typecheck、./harness/init.sh --quick、expo export ios+android 通过；首页/搜索/播放页实机截图。未逐页点检专辑/歌手/歌单/收藏/队列/连接；Android 原生未跑；cargo test/e2e 未跑（阶段策略）。 2026-12-13：首页「最近添加」改为最近入库歌曲列表（前6首），不再展示专辑；删除未用的 RecentAlbumCard/deriveRecentAlbums。 2026-12-13：首页 Hero 改为优先当前播放曲（点开播放页），无 current 才回退历史第一首并标「最近播放」。 2026-12-13：首页按 docs/home-structure/index.html 落地，去掉 Hero，加随便听听/我喜欢的音乐两张快捷卡，最近添加保持歌曲列表。 2026-12-13：首页快捷卡配色压成低饱和深绿灰/酒红灰，加细边，和黑灰内容统一。 2026-12-13：收藏与历史/我的歌单大标题页补返回按钮（ScreenHeader onBack + DetailScreen large）。 2026-12-13：移除所有播放触发的自动跳播放页；新增 MiniPlayer→播放页封面共享过渡（PlayerTransitionProvider）。 2026-12-13：删除所有播放自动跳页；MiniPlayer→player 改为实际 stage transform 缩放过渡（非 native shared element），无重复 overlay。 2026-12-13：启用 Reanimated 4.8.1 实验性 sharedTransitionTag（Mini 封面↔播放页封面），加入 reanimated/worklets 直接依赖；删除自建过渡。 2026-12-13：iOS Light/Dark/System 主题落地（DynamicColorIOS + Appearance + Me 切换 + 持久化），主壳/播放器/详情已适配；截图 02-home-light/dark、03-player-light。"
     },
     {
       "id": "feat-030",
