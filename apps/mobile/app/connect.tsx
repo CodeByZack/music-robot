@@ -80,28 +80,30 @@ export default function ConnectScreen() {
           <Text style={styles.title}>music-robot</Text>
           <Text style={styles.sub}>连接你的音乐库</Text>
 
-          <Text style={styles.fieldLabel}>服务器地址</Text>
-          <View style={styles.schemeRow}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: scheme === 'http' }}
-              onPress={() => setScheme('http')}
-              style={[styles.schemeOption, scheme === 'http' && styles.schemeOptionOn]}
-            >
-              <Text style={[styles.schemeOptionText, scheme === 'http' && styles.schemeOptionTextOn]}>
-                http://
-              </Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: scheme === 'https' }}
-              onPress={() => setScheme('https')}
-              style={[styles.schemeOption, scheme === 'https' && styles.schemeOptionOn]}
-            >
-              <Text style={[styles.schemeOptionText, scheme === 'https' && styles.schemeOptionTextOn]}>
-                https://
-              </Text>
-            </Pressable>
+          <View style={styles.fieldHeader}>
+            <Text style={styles.fieldLabel}>服务器地址</Text>
+            <View style={styles.schemeTags}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: scheme === 'http' }}
+                onPress={() => setScheme('http')}
+                style={[styles.schemeTag, scheme === 'http' && styles.schemeTagOn]}
+              >
+                <Text style={[styles.schemeTagText, scheme === 'http' && styles.schemeTagTextOn]}>
+                  http://
+                </Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: scheme === 'https' }}
+                onPress={() => setScheme('https')}
+                style={[styles.schemeTag, scheme === 'https' && styles.schemeTagOn]}
+              >
+                <Text style={[styles.schemeTagText, scheme === 'https' && styles.schemeTagTextOn]}>
+                  https://
+                </Text>
+              </Pressable>
+            </View>
           </View>
           <TextInput
             value={server}
@@ -157,21 +159,30 @@ const createStyles = (colors: ThemeColors) =>
     logo: { width: 92, height: 92, borderRadius: 24, marginBottom: 22 },
     title: { color: colors.fg, fontSize: 30, lineHeight: 36, fontWeight: '700', letterSpacing: -0.6 },
     sub: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 5, marginBottom: 22 },
-    fieldLabel: { color: colors.muted, fontSize: 12, lineHeight: 16, marginBottom: 7 },
-    schemeRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
-    schemeOption: {
-      height: 38,
-      paddingHorizontal: 14,
+    fieldHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 8,
+    },
+    fieldLabel: { color: colors.muted, fontSize: 12, lineHeight: 16 },
+    schemeTags: {
+      flexDirection: 'row',
       borderRadius: radius.full,
-      backgroundColor: colors.card,
       borderWidth: 1,
       borderColor: colors.border,
+      overflow: 'hidden',
+      backgroundColor: colors.card,
+    },
+    schemeTag: {
+      height: 26,
+      paddingHorizontal: 11,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    schemeOptionOn: { backgroundColor: colors.primary, borderColor: colors.primary },
-    schemeOptionText: { color: colors.muted, fontSize: 14, fontWeight: '500' },
-    schemeOptionTextOn: { color: colors.primaryFg, fontWeight: '600' },
+    schemeTagOn: { backgroundColor: colors.secondary },
+    schemeTagText: { color: colors.muted, fontSize: 12, fontWeight: '500' },
+    schemeTagTextOn: { color: colors.fg, fontWeight: '600' },
     serverInput: {
       height: 48,
       borderRadius: radius.lg,
