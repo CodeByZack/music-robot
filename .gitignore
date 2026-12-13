@@ -44,6 +44,7 @@ env.local
 # ── 前端（apps/ packages/）────────────────────────────────
 node_modules/
 .pnpm-store/
+apps/mobile/release/
 dist/
 .expo/
 web-build/
