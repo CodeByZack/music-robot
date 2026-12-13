@@ -124,7 +124,6 @@ export default function HomeScreen() {
         />
 
         {error ? <ErrorState message={error} onRetry={songs.reload} /> : null}
-        {loading ? <Skeleton rows={6} /> : null}
 
         {songs.data && songs.data.total === 0 ? (
           <EmptyState
@@ -135,6 +134,12 @@ export default function HomeScreen() {
           />
         ) : null}
 
+        {loading ? (
+          <View style={styles.quickRow}>
+            <View style={styles.quickSkeleton} />
+            <View style={styles.quickSkeleton} />
+          </View>
+        ) : (
         <View style={styles.quickRow}>
           <Pressable
             accessibilityRole="button"
@@ -183,6 +188,9 @@ export default function HomeScreen() {
             </LinearGradient>
           </Pressable>
         </View>
+        )}
+
+        {loading ? <Skeleton rows={6} /> : null}
 
         <View style={styles.section}>
           <SectionHeader
@@ -292,6 +300,7 @@ const createStyles = (colors: ThemeColors) =>
     borderColor: 'rgba(255,255,255,0.08)',
   },
   quickFill: { flex: 1, padding: 14, justifyContent: 'space-between' },
+  quickSkeleton: { flex: 1, height: 126, borderRadius: 18, backgroundColor: colors.card },
   quickTileLight: { borderColor: 'rgba(60,60,67,0.10)' },
   quickIconLight: { backgroundColor: 'rgba(255,255,255,0.55)' },
   quickTitleLight: { color: '#242019' },
