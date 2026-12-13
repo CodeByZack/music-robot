@@ -261,6 +261,16 @@
       ],
       "status": "done",
       "evidence": "新增 apps/web/src/lib/lyrics.ts（parseLrc + plainLyricLines）与 lyrics-types.ts：支持两段/三段式、一行多时间戳、CRLF、顺手洗掉 [ar:…] 这类元数据；now.tsx 与 player-bar.tsx 都改用它（原来两份各写一套）。浏览器内直接调模块验证：`[0:00:41]`→41000、`[00:12.34]`→12340、`[00:12.00][01:20.00]副歌`→两条、[ar:]/[ti:] 被丢弃、plain 兜底保留 [副歌]、CRLF 正常。另用 Playwright 走真流程：PATCH 某首歌的 lyrics 成三段式 → 播放 → 播放页歌词区文本为「你曾记得 / 乱了分寸的心动 / 怎么只有这首歌 / 会让你轻声合」，不含 `[0:0`。./harness/init.sh --quick 通过；临时脚本已删。"
+    },
+    {
+      "id": "feat-030",
+      "name": "点「接受并入库」后请求仍挂在待处理（文件已进库、候选没结算）",
+      "description": "用户截图：一首歌点过「接受并入库」，曲库里也有，但请求仍是「待确认」、候选卡还在（试听显示 0:00 / 0:00）。根因是 approve 的顺序：先把文件 rename 进曲库，再去抢扫描锁；曲库正在扫描时这里返回 409「稍等几秒再点」，但文件**已经搬走了** —— staging 空、候选试听 404、候选仍 Review、请求仍 pending，下一次自动扫描把歌收进库，于是「明明入库了还挂在这」。再点一次会报「候选文件已经不在了」，点不动也删不掉。",
+      "dependencies": [
+        "feat-016"
+      ],
+      "status": "done",
+      "evidence": "src/server/routes/fetch.rs：把 claim_scan 提到 rename 之前（拿不到锁就整件事没发生，返回 409 可重试）；新增 find_existing_dest + 自愈分支 —— 候选文件不在、但目标位置已有这首（含 -2/-3 撞名后缀）时，按那份文件把账结掉（approved + attach_song + done）。新增 recovery_tests::finds_plain_then_suffixed_dest：空目录不命中、优先无后缀、能找回 -2 后缀。实测：cargo test --lib server::routes::fetch 3 passed；cargo build 通过；./harness/init.sh --quick 通过。未做：没有构造「扫描进行中」的并发场景做端到端复现（拿锁路径靠代码顺序保证）。"
     }
   ]
 }

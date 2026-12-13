@@ -348,10 +348,32 @@ fn safe_path_component(raw: &str) -> String {
     trimmed.chars().take(80).collect::<String>().trim().to_string()
 }
 
+/// 目标目录里「这首歌可能已经在了」的路径：`歌 - 歌手.ext`、`歌 - 歌手-2.ext` …
+///
+/// 只服务于 approve 的**半成品自愈**（文件已进库、请求没结算）。不做模糊匹配：
+/// 文件名是按命名规则生成的，按规则枚举就够，乱猜反而会认领别人的歌。
+fn find_existing_dest(dir: &Path, name: &str) -> Option<PathBuf> {
+    let base = dir.join(name);
+    if base.exists() {
+        return Some(base);
+    }
+    let stem = Path::new(name).file_stem()?.to_string_lossy().into_owned();
+    let ext = Path::new(name)
+        .extension()
+        .map(|s| format!(".{}", s.to_string_lossy()))
+        .unwrap_or_default();
+    (2..=20)
+        .map(|n| dir.join(format!("{stem}-{n}{ext}")))
+        .find(|p| p.exists())
+}
+
 /// POST /api/candidates/{id}/approve —— 入库。
 ///
-/// 步骤：move 进曲库根 → 扫描（入库）→ 按路径找回 song_id → 关联请求 → done。
-/// 这是整条链里**唯一**会动曲库的动作。
+/// 步骤：**先拿扫描锁** → move 进曲库根 → 扫描（入库）→ 按路径找回 song_id →
+/// 关联请求 → done。这是整条链里**唯一**会动曲库的动作。
+///
+/// 锁必须在动文件之前拿：拿不到（曲库正在扫描）时返回 409，此时**什么都没发生**，
+/// 用户重试即可。顺序反过来会留下「文件已进库、请求还 pending」的死结（2026-12-13）。
 pub async fn approve(
     _admin: AdminUser,
     State(state): State<AppState>,
@@ -373,11 +395,6 @@ pub async fn approve(
         .map(|p| p.to_string_lossy().into_owned())
         .ok_or_else(|| ApiError::internal("没有生效的曲库根，无法入库"))?;
     let src = PathBuf::from(&candidate.file_path);
-    if !src.exists() {
-        return Err(ApiError::bad_request(
-            "候选文件已经不在了（可能被清理过），请重新点「搜索下载」",
-        ));
-    }
     // 入库命名：<歌手>/<歌曲> - <歌手>.<ext>（用户 2026-11-15：下载回来的
     // 文件名是 1794392751834-BV1qD4y1U7fs 这种，要按歌手归目录、文件名叫「歌曲 - 歌手」）
     let ext = src
@@ -421,32 +438,49 @@ pub async fn approve(
             n += 1;
         }
     }
-    tokio::task::spawn_blocking({
-        let src = src.clone();
-        let dest = dest.clone();
-        move || std::fs::rename(&src, &dest)
-    })
-    .await
-    .map_err(|e| ApiError::internal(format!("移动文件任务失败：{e}")))?
-    .map_err(|e| ApiError::internal(format!("移动文件失败：{e}")))?;
+    // ⚠️ **先拿扫描锁，再动文件**（2026-12-13 用户截图后改的顺序）。
+    //
+    // 以前是先 rename 再 claim_scan：曲库正在扫描时（两千多首的库很常见）这里会
+    // 409「稍等几秒再点」，可文件**已经搬进曲库了**。留下的残局是：
+    //   · staging 里没文件了 → 候选试听 404（界面 0:00 / 0:00）
+    //   · 候选仍是 Review、请求仍是 pending → 永远挂在「待处理」里
+    //   · 曲库那边下一次自动扫描把歌收进去 → 「明明入库了，请求还在这儿」
+    //   · 再点一次报「候选文件已经不在了」→ 点不动也删不掉
+    // 先拿锁：拿不到就整件事没发生，用户重试即可。
+    let (guard, _progress) = crate::server::auto_scan::claim_scan(&state)
+        .map_err(|_| ApiError::conflict("曲库正在扫描，稍等几秒再点「接受并入库」"))?;
+
+    // 半成品自愈：`src` 不在了，但目标位置上有这首歌 —— 那是旧顺序留下的
+    // 「文件已进库、请求没结算」。这时别再报错，按那个路径把账结掉。
+    let dest = if src.exists() {
+        let move_src = src.clone();
+        let move_dest = dest.clone();
+        tokio::task::spawn_blocking(move || std::fs::rename(&move_src, &move_dest))
+            .await
+            .map_err(|e| ApiError::internal(format!("移动文件任务失败：{e}")))?
+            .map_err(|e| ApiError::internal(format!("移动文件失败：{e}")))?;
+        // 文件搬走之后，staging 里这个请求的目录就空了 —— 顺手清掉（删不掉就留着，不影响功能）
+        if let Some(dir) = src.parent() {
+            let _ = std::fs::remove_dir(dir);
+        }
+        dest
+    } else {
+        find_existing_dest(&dest_dir, &name).ok_or_else(|| {
+            ApiError::bad_request(
+                "候选文件已经不在了（可能被清理过）。点「拒绝」清掉这条，再重新点「搜索下载」",
+            )
+        })?
+    };
 
     // ⚠️ 必须用 **canonicalize 之后**的路径去查歌：扫描入库存的是规范路径，
     //    而 dest 可能是 /tmp/... 这种软链前缀（macOS 的 /tmp → /private/tmp），
     //    直接拿它查会「入库成功但找不回 song_id」（实测踩到）。
-    // 文件搬走之后，staging 里这个请求的目录就空了 —— 顺手清掉（删不掉就留着，不影响功能）
-    if let Some(dir) = src.parent() {
-        let _ = std::fs::remove_dir(dir);
-    }
-
     let dest_str = std::fs::canonicalize(&dest)
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| dest.to_string_lossy().into_owned());
 
-    // 扫描入库：必须走**同一把扫描锁**。不走的话会和自动扫描 / 手动扫描同时跑，
-    // 两个扫描抢 songs.file_path 的唯一索引，其中一方直接失败（"UNIQUE constraint"），
-    // 表现就是「有时入库报扫描失败」。拿不到锁时如实返回 409，让人重试。
-    let (guard, _progress) = crate::server::auto_scan::claim_scan(&state)
-        .map_err(|_| ApiError::conflict("曲库正在扫描，稍等几秒再点「接受并入库」"))?;
+    // 扫描入库：扫描锁已经在上面拿到了（不走同一把的话，两个扫描会抢
+    // songs.file_path 的唯一索引，其中一方直接 UNIQUE constraint 失败）。
     let library = Arc::clone(&state.library);
     // 用 run_catching_panic 收尾：它会把这次「临时扫描」在任务表里标成 done/failed。
     // 直接 drop(guard) 会被当成「异常退出」—— 每接受一首歌就写一条 ERROR 日志，
@@ -757,6 +791,33 @@ pub async fn update_candidate_tags(
         .ok();
     let tags = meta.as_ref().map(tags_json).unwrap_or(serde_json::Value::Null);
     Ok(Json(json!({ "ok": true, "tags": tags })))
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::find_existing_dest;
+    use std::fs;
+
+    /// 半成品自愈要靠它找回「上次已经搬进曲库的那份文件」。
+    #[test]
+    fn finds_plain_then_suffixed_dest() {
+        let dir = std::env::temp_dir().join(format!("mr-approve-{}", std::process::id()));
+        let _ = fs::create_dir_all(&dir);
+        let name = "遥远的她 - 张学友.mp3";
+        assert!(find_existing_dest(&dir, name).is_none(), "目录空时不该凭空命中");
+
+        // 旧顺序搬文件时若撞名，落的是 -2 后缀
+        fs::write(dir.join("遥远的她 - 张学友-2.mp3"), b"x").unwrap();
+        let hit = find_existing_dest(&dir, name).unwrap();
+        assert_eq!(hit.file_name().unwrap(), "遥远的她 - 张学友-2.mp3");
+
+        // 无后缀那份在的时候优先它
+        fs::write(dir.join(name), b"x").unwrap();
+        let hit2 = find_existing_dest(&dir, name).unwrap();
+        assert_eq!(hit2.file_name().unwrap(), "遥远的她 - 张学友.mp3");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 #[cfg(test)]
