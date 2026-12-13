@@ -31,6 +31,18 @@ export function authHeaders(token: string | null): Record<string, string> {
   return token ? { Authorization: 'Bearer ' + token } : {};
 }
 
+/** Synchronously check the already-downloaded cover file. */
+export function getCachedCoverUri(songId: number): string | null {
+  try {
+    const dir = new Directory(Paths.cache, 'covers');
+    const file = new File(dir, songId + '.jpg');
+    if (file.exists && (file.size ?? 0) > 0) return file.uri;
+  } catch {
+    /* cache is best-effort */
+  }
+  return null;
+}
+
 /**
  * 锁屏封面需要 file:// URI（系统拿不到我们的 Authorization 头）。
  * 下载失败就返回 null，锁屏只是没有封面，不阻塞播放。

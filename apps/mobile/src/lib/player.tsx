@@ -254,7 +254,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         playlist.addListener('playlistStatusUpdate', (status: AudioPlaylistStatus) => {
           // 旧 playlist 的 pause/destroy 事件可能晚到；只认当前这一个。
           if (playlistRef.current !== playlist) return;
-          setPlaying(status.playing);
+          // While CDN/Tunnel buffering, keep the optimistic icon from a tap.
+          if (!status.isBuffering || status.playing) setPlaying(status.playing);
           setBuffering(status.isBuffering);
           setPositionMs(status.currentTime * 1000);
           positionRef.current = status.currentTime * 1000;
@@ -359,8 +360,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const toggle = useCallback(() => {
     const playlist = playlistRef.current;
     if (!playlist) return;
-    if (playing) playlist.pause();
-    else playlist.play();
+    const next = !playing;
+    // Optimistic UI: slow tunnel can take seconds before native status arrives.
+    setPlaying(next);
+    if (next) playlist.play();
+    else playlist.pause();
   }, [playing]);
 
   const next = useCallback(() => {

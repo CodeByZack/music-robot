@@ -2,7 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Image, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useSession } from '@/lib/session';
-import { authHeaders, cacheCover, getCoverCacheVersion, mediaUrl, subscribeCoverCache } from '@/lib/media';
+import { authHeaders, cacheCover, getCachedCoverUri, getCoverCacheVersion, mediaUrl, subscribeCoverCache } from '@/lib/media';
 import { useThemedStyles, type ThemeColors } from '@/lib/theme-mode';
 import { coverPalette } from '@/theme';
 
@@ -29,7 +29,9 @@ export function Cover({
 }) {
   const { serverUrl, token } = useSession();
   const [failed, setFailed] = useState(false);
-  const [cachedUri, setCachedUri] = useState<string | null>(null);
+  const [cachedUri, setCachedUri] = useState<string | null>(() =>
+    cache ? getCachedCoverUri(coverSongId ?? id) : null,
+  );
   const cacheVersion = useSyncExternalStore(subscribeCoverCache, getCoverCacheVersion, getCoverCacheVersion);
   const styles = useThemedStyles(createStyles);
 
@@ -47,9 +49,13 @@ export function Cover({
   useEffect(() => {
     if (!cache || !serverUrl || !coverId) return;
     let alive = true;
-    void cacheCover(serverUrl, token, coverId).then((local) => {
-      if (alive && local) setCachedUri(local);
-    });
+    const local = getCachedCoverUri(coverId);
+    if (local) setCachedUri(local);
+    else {
+      void cacheCover(serverUrl, token, coverId).then((downloaded) => {
+        if (alive && downloaded) setCachedUri(downloaded);
+      });
+    }
     return () => {
       alive = false;
     };
@@ -63,11 +69,13 @@ export function Cover({
         end={{ x: 1, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
-      <View style={styles.center}>
-        <Text style={{ color: 'rgba(255,255,255,0.45)', fontWeight: '500', fontSize: (size ?? 44) * 0.4 }}>
-          {initial || '♪'}
-        </Text>
-      </View>
+      {!cache || initial ? (
+        <View style={styles.center}>
+          <Text style={{ color: 'rgba(255,255,255,0.45)', fontWeight: '500', fontSize: (size ?? 44) * 0.4 }}>
+            {initial || '♪'}
+          </Text>
+        </View>
+      ) : null}
       {uri && !failed ? (
         <Image
           source={cachedUri ? { uri: cachedUri } : { uri, headers: authHeaders(token) }}
