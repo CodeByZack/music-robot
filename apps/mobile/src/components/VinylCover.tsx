@@ -85,7 +85,7 @@ export function VinylCover({
       <View style={styles.labelCenter} pointerEvents="box-none">
         <View style={{ width: label, height: label, borderRadius: label / 2, overflow: 'hidden' }}>
           <Animated.View style={{ width: label, height: label, transform: [{ rotate }] }}>
-            <Cover id={songId} size={label} borderRadius={label / 2} label="" />
+            <Cover id={songId} size={label} borderRadius={label / 2} label="" cache />
           </Animated.View>
         </View>
       </View>

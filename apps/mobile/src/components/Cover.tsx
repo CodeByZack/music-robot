@@ -37,8 +37,8 @@ export function Cover({
 
   useEffect(() => {
     setFailed(false);
-    setCachedUri(null);
-  }, [id, cacheVersion]);
+    setCachedUri(cache ? getCachedCoverUri(coverSongId ?? id) : null);
+  }, [cache, cacheVersion, coverSongId, id]);
 
   const coverId = coverSongId ?? (coverSongId === null ? null : id);
   const remoteUri = serverUrl && coverId ? mediaUrl(serverUrl, '/api/songs/' + coverId + '/cover') : null;
