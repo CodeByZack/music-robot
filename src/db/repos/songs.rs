@@ -33,6 +33,8 @@ pub struct ArtistSummary {
     pub song_count: i64,
     /// 该歌手出现过的专辑数（去重）
     pub album_count: i64,
+    /// 用作头像的代表曲目 id（当前取该歌手最早的一首）
+    pub cover_song_id: Option<i64>,
 }
 
 /// 歌手列表，按曲目数降序（同数目按名字，保证分页稳定）。
@@ -44,7 +46,8 @@ pub fn list_artists(
     let mut stmt = conn.prepare(
         "SELECT artists AS name,
                 COUNT(*) AS song_count,
-                COUNT(DISTINCT album_id) AS album_count
+                COUNT(DISTINCT album_id) AS album_count,
+                MIN(id) AS cover_song_id
            FROM songs
           WHERE deleted_at IS NULL AND artists IS NOT NULL AND TRIM(artists) <> ''
           GROUP BY artists
@@ -58,6 +61,7 @@ pub fn list_artists(
             name: row.get("name")?,
             song_count: row.get("song_count")?,
             album_count: row.get("album_count")?,
+            cover_song_id: row.get("cover_song_id")?,
         });
     }
     Ok(out)

@@ -36,6 +36,16 @@ resize 512 icon-512.png
 resize 512 icon-maskable-512.png
 resize 180 apple-touch-icon.png
 
+# ── Expo / 手机端图标（1024 母版）──
+MOBILE="apps/mobile/assets"
+mkdir -p "$MOBILE"
+sips -z 1024 1024 "$MASTER" --out "$MOBILE/icon.png" >/dev/null
+sips -z 1024 1024 "$MASTER" --out "$MOBILE/android-icon-foreground.png" >/dev/null
+sips -z 512 512 "$MASTER" --out "$MOBILE/splash-icon.png" >/dev/null
+echo "  $MOBILE/icon.png  (1024×1024)"
+echo "  $MOBILE/android-icon-foreground.png  (1024×1024)"
+echo "  $MOBILE/splash-icon.png  (512×512)"
+
 # ── fnOS fpk 图标（64 / 256，圆角 + 透明角）──
 # 飞牛要求图标主体是圆角矩形，不要直角满铺；母版是满幅方图，这里用 Pillow 补圆角。
 # 产物已入库，只有换 logo 才需要重跑；没装 Pillow 时跳过并提示，不阻塞其它图标。

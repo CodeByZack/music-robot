@@ -111,6 +111,8 @@ pub fn build_router(state: AppState) -> AppRouter {
     // 响应体是 S14 的统一形状 { error: { code, message, details } }。
     let protected = Router::new()
         .route("/api/auth/me", get(auth::me))
+        // 滑动续期：有效令牌换新令牌，手机端不用每天重登。
+        .route("/api/auth/refresh", post(auth::refresh))
         // S16+ 管理端路由的占位：用来验证「普通用户访问管理路由是 403」这条 UT。
         .route("/api/admin/ping", get(auth::admin_ping))
         // 建号唯一入口：`/api/auth/register` 只在库空时可用（初始化引导），

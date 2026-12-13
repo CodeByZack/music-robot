@@ -70,6 +70,13 @@ export function createApi(http: Http) {
       /** 登录。同时下发 `mr_media` cookie（`<audio>`/`<img>` 靠它鉴权）。 */
       login: (username: string, password: string) =>
         http.post<LoginResponse>('/api/auth/login', { username, password }),
+      /**
+       * 滑动续期：用当前有效令牌换一张新令牌（有效期重新起算）。
+       *
+       * 移动端在启动 / 回前台 / 收到 401 时调用；旧版服务端没有这条路由时会 404，
+       * 调用方按「不可用」降级即可。仅登录用户可用。
+       */
+      refresh: () => http.post<LoginResponse>('/api/auth/refresh'),
       /** 清媒体 cookie。**不要求令牌**（过期后更需要能登出）。 */
       logout: () => http.post<{ ok: boolean }>('/api/auth/logout'),
       me: () => http.get<{ user: User }>('/api/auth/me'),

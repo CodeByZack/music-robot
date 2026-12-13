@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Music App 页面标准 · music-robot</title><link rel="stylesheet" href="app.css"></head>
+<body><div class="board">
+<div class="kicker">music-robot · page standards · 2026-12-12</div>
+<h1>先定「页面标准」，再谈视觉细节</h1>
+<p class="lede">拆了 Apple Music、Spotify、网易云、QQ 音乐、TIDAL 的官方截图，按「这个页面要完成什么任务」归纳成 9 条页面标准。不是让每个页面都长得一样，而是让用户在每个页面都知道：第一眼该看什么、下一步能做什么。</p>
+
+<div class="section-head"><h2>00 / 全局壳</h2><span>所有页面共享</span></div>
+<div class="shell">
+  <div>
+    <h3>4 个 Tab + 常驻 Mini Player + 全屏播放页</h3>
+    <p><b>Tab</b>：首页 / 曲库 / 搜索 / 我的，固定 4 个，不放管理入口。图标 + 10px 文字，选中态只变亮，不换布局。</p>
+    <p><b>Mini Player</b>：56px，封面 40、标题/歌手、播放/暂停、下一首；点击进入全屏播放页。Tab 页保留各自滚动位置。</p>
+    <p><b>层级</b>：详情页 push；队列是唯一的半屏 sheet；播放页是全屏 push，不是 sheet。</p>
+    <p><b>状态</b>：所有列表都有骨架、空态、错误重试；下拉刷新；触控目标 ≥44。</p>
+  </div>
+  <div class="shell-diagram">
+    <div class="mini-phone">
+      <div><div class="mini-head">首页 / 晚上好</div><div class="mini-block"></div><div class="mini-row"><div class="mini-block"></div><div class="mini-block"></div></div><div class="mini-block" style="height:32px"></div></div>
+      <div><div class="mini-now"><i></i><span>正在播放 · 再见莫妮卡</span></div><div class="mini-tabs"><span>首页</span><span>曲库</span><span>搜索</span><span>我的</span></div></div>
+    </div>
+    <div class="mini-phone" style="height:330px;width:160px">
+      <div><div class="mini-head">曲库 / 歌曲</div><div class="mini-block" style="height:30px"></div><div class="mini-block" style="height:56px"></div><div class="mini-block" style="height:56px"></div></div>
+      <div><div class="mini-tabs"><span>首页</span><span>曲库</span><span>搜索</span><span>我的</span></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="section-head"><h2>01 / 9 个页面标准</h2><span>结构优先，样式后置</span></div>
+<div class="grid">
+  <section class="page"><div class="page-head"><h3>首页</h3><span class="job">回来继续听</span></div>
+    <div class="page-body"><img class="refthumb" src="refs/apple-home.jpg" alt="Apple Music home"><ul>
+      <li><b>问候 + 一句统计</b>：共 N 首 / 听过 M 次</li><li><b>最近播放</b> 132 横滑，永远第一块</li><li><b>最近添加</b> 2 列 × 4 张</li><li><b>我的歌单</b> 104 横滑，空态给入口</li><li>每块都有「全部」；不要堆运营 banner</li>
+    </ul></div><div class="foot">参考：Apple Music 首页 —— 先最近播放，再编辑推荐；我们的首页只做「继续听 + 最近入库」。</div></section>
+
+  <section class="page"><div class="page-head"><h3>曲库</h3><span class="job">找已知的歌</span></div>
+    <div class="page-body"><img class="refthumb" src="refs/spotify-library.jpg" alt="Spotify library"><ul>
+      <li><b>3 个分段</b>：歌曲 / 专辑 / 歌手</li><li>排序是文字控件，不占一整行</li><li>歌曲行 64；专辑 2 列 173；歌手行 64</li><li>分段吸顶，滚动加载下一页</li><li>空态写清楚「去电脑扫描」</li>
+    </ul></div><div class="foot">参考：Spotify Library —— 分段 + 排序 + 高密度列表；不把「搜索」塞进曲库，搜索是全局 Tab。</div></section>
+
+  <section class="page"><div class="page-head"><h3>搜索</h3><span class="job">找不知道的歌</span></div>
+    <div class="page-body"><img class="refthumb" src="refs/spotify-search.jpg" alt="Spotify search"><ul>
+      <li>顶部搜索框；空态是最近搜索 + 常听歌手</li><li>250ms 防抖，最少 2 个字符</li><li>结果分组：歌曲 / 专辑 / 歌手</li><li>点歌曲直接播，点专辑/歌手进详情</li><li>清空按钮 + 取消，键盘不挡结果</li>
+    </ul></div><div class="foot">参考：Spotify Search —— 空态不空白，用最近与推荐填满；结果按类型分组，不混成一条长列表。</div></section>
+
+  <section class="page"><div class="page-head"><h3>专辑详情</h3><span class="job">听完整张</span></div>
+    <div class="page-body"><img class="refthumb" src="refs/tidal-album.jpg" alt="TIDAL album"><ul>
+      <li>封面 208 居中，标题/歌手/年份/曲数</li><li>两个主操作：播放全部 + 随机</li><li>曲目行带序号/时长，当前曲高亮</li><li>底部常驻 Mini Player</li><li>不做长简介、不做社交</li>
+    </ul></div><div class="foot">参考：TIDAL 专辑页 —— 封面、信息、主按钮、曲目四段；我们的封面 208，信息只留必要字段。</div></section>
+
+  <section class="page"><div class="page-head"><h3>歌手详情</h3><span class="job">按人听</span></div>
+    <div class="page-body"><img class="refthumb" src="refs/qq-artist.jpg" alt="QQ Music artist"><ul>
+      <li>圆形头像 116；名字 + 歌曲/专辑数</li><li>播放全部；热门 5 首；专辑横滑</li><li>没有简介就不留空白区</li><li>不做关注 / 粉丝数 / 动态</li><li>点专辑进专辑页，不在本页展开</li>
+    </ul></div><div class="foot">参考：QQ 音乐歌手页 —— 头像 + 热门 + 专辑；我们把「关注/动态」全部裁掉，只留播放路径。</div></section>
+
+  <section class="page"><div class="page-head"><h3>歌单详情</h3><span class="job">听一组</span></div>
+    <div class="page-body"><img class="refthumb" src="refs/apple-playlist.jpg" alt="Apple Music playlist"><ul>
+      <li>封面 132 横排 + 名称/描述/曲数</li><li>播放全部 + 随机</li><li>曲目行；歌单空态给「去曲库添加」</li><li>创建入口只在歌单列表页</li><li>重排/删除后置，不在 v1</li>
+    </ul></div><div class="foot">参考：Apple Music 歌单 —— 横向 hero 比居中大封面更省首屏；我们保持 132 横排。</div></section>
+
+  <section class="page"><div class="page-head"><h3>收藏 / 历史</h3><span class="job">回访</span></div>
+    <div class="page-body"><img class="refthumb" src="refs/spotify-library.jpg" alt="Spotify liked songs"><ul>
+      <li>分段：收藏 / 最近播放</li><li>收藏行右侧心形，点击直接取消</li><li>历史按天分组：今天/昨天/更早</li><li>每行带播放时间；全部播放</li><li>空态各给一个「去曲库」动作</li>
+    </ul></div><div class="foot">参考：Spotify 的 Liked Songs —— 收藏是独立列表；历史用时间分组，而不是混在歌曲列表里。</div></section>
+
+  <section class="page"><div class="page-head"><h3>我的</h3><span class="job">账号与连接</span></div>
+    <div class="page-body"><img class="refthumb" src="refs/netease-profile.jpg" alt="NetEase profile"><ul>
+      <li>头像/用户名/角色/连接状态</li><li>服务器地址 + 切换（不用先退出）</li><li>缓存清理、关于、版本</li><li>退出登录单独一组，红色</li><li>不放扫描/刮削/用户管理</li>
+    </ul></div><div class="foot">参考：网易云「我的」—— 账号、资料、设置分组；我们的「我的」是运维页，不是社交页。</div></section>
+
+  <section class="page"><div class="page-head"><h3>播放页</h3><span class="job">沉浸听</span></div>
+    <div class="page-body"><img class="refthumb" src="refs/apple-player.jpg" alt="Apple Music player"><ul>
+      <li>全屏 push，不是 sheet；封面/模糊背景是主角</li><li>点封面进歌词，点歌词任意处回封面</li><li>信息与控制贴底，不堆四行</li><li>歌词全屏无卡片，当前行高亮滚动</li><li>不加社交、评论、分享按钮</li>
+    </ul></div><div class="foot">参考：Apple Music 播放页 —— 大封面 + 底部控制；歌词是独立模式，不是卡片。</div></section>
+</div>
+
+<div class="section-head"><h2>02 / 页面系统规则</h2><span>跨页面统一</span></div>
+<div class="system">
+  <div class="sys"><h3>尺寸与密度</h3><p>行高 64；首页横卡 132；歌单卡 104；专辑格 173；封面 1:1；触控 ≥44；页面左右 16。</p></div>
+  <div class="sys"><h3>字体层级</h3><p>24 页面标题 / 18 区块标题 / 14 行标题 / 12 辅助 / 11 说明。只保留一个强调色，其他用灰阶层级。</p></div>
+  <div class="sys"><h3>状态</h3><p>首屏骨架；空态有动作；错误可重试；下拉刷新；离线/502 不伪装成空数据。</p></div>
+  <div class="sys"><h3>动效</h3><p>页面 push 250ms；歌词/封面 180ms 淡入；按钮按压 0.7 透明度；不做无意义弹跳。</p></div>
+</div>
+
+<div class="gaps"><h3>我们现在的差距</h3><p>11 个页面都已经有，但「首页像列表、曲库像后台、播放页像模板」。这份标准里最需要补的是：首页编辑感、曲库排序/分段吸顶、搜索空态、播放页的视觉主角。先定播放页方向，再按这 9 条逐页改，不一次性重写。</p></div>
+
+<div class="sources">参考截图：Apple Music（apps.apple.com/us/app/id1108187390）、Spotify（apps.apple.com/us/app/id324684580）、TIDAL（apps.apple.com/us/app/id913943275）、QQ 音乐（apps.apple.com/cn/app/id414603431）、网易云音乐（apps.apple.com/cn/app/id590338362）。参考图仅用于布局研究。</div>
+</div></body></html>

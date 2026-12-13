@@ -33,10 +33,13 @@ HTTP ─┘        ↑
 | 歌单 · 播放历史 · 收藏 · 设置 | ✅ |
 | 点歌请求 | ✅ |
 | **Web 前端（Vite + React，16 个页面跑真数据）** | ✅ |
+| 移动端（Expo，消费端 11 屏） | ✅ 11 屏接真 API；iOS 模拟器构建 / 首页 / 播放页已跑通 |
 | 文件整理（按标签重命名 / 移动） | ❌ 未开始 |
 | 发布工程（本地打包 / Makefile / Logo / 飞牛 fpk） | ✅ |
 
 > 发布还剩 GitHub Actions / Releases 与 fpk 应用签名（feat-016）；本地打包、产物结构与校验见 [`deploy/README.md`](deploy/README.md)，飞牛打包见 [`deploy/fpk/README.md`](deploy/fpk/README.md)。
+> 移动端代码在 [`apps/mobile`](apps/mobile)（Expo SDK 58 + Expo Router）；设计见
+> [`docs/mobile-design.md`](docs/mobile-design.md)（可交互原型 + 19 张截图）。
 
 ### 一个已知缺口（不是 bug）
 

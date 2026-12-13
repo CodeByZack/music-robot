@@ -25,14 +25,15 @@ music-robot/
 │   ├── cli/                   # read / write / blank / scan / doctor / wash / serve
 │   └── watcher/               # 文件监听（只有 Linux 编译实际循环）
 ├── apps/
-│   └── web/                   # PC 端界面（Vite + React + Tailwind + shadcn）
-│       ├── ARCHITECTURE.md    # ★ 页面 / 组件 / 状态的文件地图
-│       └── src/
-│           ├── pages/         # 16 个页面（含 settings/ 与 tag-edit/ 子目录）
-│           ├── components/    # 31 个自研组件 —— 样式定制都在这层
-│           │   └── ui/        # 22 个 shadcn 底层组件 —— 尽量不改
-│           ├── lib/           # 请求封装、播放器、分页缓存
-│           └── adapters/      # 浏览器平台实现（音频、令牌）
+│   ├── web/                   # PC 端界面（Vite + React + Tailwind + shadcn）
+│   │   ├── ARCHITECTURE.md    # ★ 页面 / 组件 / 状态的文件地图
+│   │   └── src/
+│   │       ├── pages/         # 16 个页面（含 settings/ 与 tag-edit/ 子目录）
+│   │       ├── components/    # 31 个自研组件 —— 样式定制都在这层
+│   │       │   └── ui/        # 22 个 shadcn 底层组件 —— 尽量不改
+│   │       ├── lib/           # 请求封装、播放器、分页缓存
+│   │       └── adapters/      # 浏览器平台实现（音频、令牌）
+│   └── mobile/                # Expo 手机端（11 屏；见 apps/mobile/ARCHITECTURE.md）
 ├── packages/
 │   └── core/                  # 两端共用的 TS（零依赖、零构建）
 │       ├── ARCHITECTURE.md    # ★ 边界：这里不出现宿主 API
@@ -41,7 +42,7 @@ music-robot/
 ├── deploy/                    # 发布产物（不入库）+ fpk/ 飞牛应用包源码
 ├── plugins/                   # 子进程插件：scraper / provider / examples
 ├── tests/                     # 11 个 Rust 集成测试（依赖 fixtures/）
-├── docs/                      # design.md（界面规则）+ 架构画布
+├── docs/                      # design.md（界面规则）+ mobile-design.md + 架构画布
 └── scripts/                   # dev.sh / package.sh / icons.sh + 手工小工具
 ```
 
@@ -108,6 +109,7 @@ cd apps/web && npx playwright test   # e2e —— 仅用户要求时
 | 怎么跑、现状数字、已知缺口 | [README.md](README.md) |
 | 某一层怎么组织的、文件都干嘛 | `src/ARCHITECTURE.md`、`apps/web/ARCHITECTURE.md`、`packages/core/ARCHITECTURE.md` |
 | 界面规则（令牌 / 组件 / 布局 / 动效） | [docs/design.md](docs/design.md) |
+| 移动端页面怎么设计 / 点开看原型 | [docs/mobile-design.md](docs/mobile-design.md) · `docs/mobile-prototype/` |
 | 架构、数据库、插件协议、28 步计划 | [docs/music-server-architecture.excalidraw](docs/music-server-architecture.excalidraw) |
 | 当前做到哪、下个会话怎么接 | `harness/feature_list.json`、`harness/progress.md` |
 | 依赖为什么引 | Cargo.toml 的逐条注释 |

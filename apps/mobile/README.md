@@ -1,27 +1,63 @@
-# apps/mobile —— 手机端（**尚未开始**）
+# music-robot mobile
 
-这里现在是**空壳**，故意不装任何东西。
+Expo SDK 58 / React Native 0.88 的消费端 App：连接自建音乐库，浏览、搜索、播放、收藏、歌单与历史。
 
-## 真开工那天做什么
+**状态：11 屏已接真 API；JS bundle / Web 点测通过，iPhone 16 Pro 模拟器构建与启动通过
+（登录页 / 首页 / 播放页截图在 `screenshots/ios/`）。** 设计稿与交互原型见
+[`docs/mobile-design.md`](../../docs/mobile-design.md) 和 [`docs/mobile-prototype/`](../../docs/mobile-prototype/)。
 
-```sh
-npx create-expo-app@latest apps/mobile   # 装之前先问用户（NAS 资源有限）
+## 跑起来
+
+需要 Node 20+、pnpm、Xcode（iOS）或 Android Studio。首次会 `prebuild` 生成 `ios/` / `android/`，
+这两个目录是 CNG 产物，**不入库**。
+
+```bash
+pnpm install
+cp apps/mobile/.env.example apps/mobile/.env.local   # 改 EXPO_PUBLIC_DEFAULT_SERVER_URL
+pnpm -C apps/mobile ios        # expo run:ios，后台播放 / 锁屏需要 dev build
+pnpm -C apps/mobile android    # expo run:android
 ```
 
-然后：
+Expo Go 不够：`expo-audio` 的后台播放和锁屏控制依赖 config plugin，必须 dev build。
 
-- `app/` 用 Expo Router 文件路由
-- `src/adapters/` 加 `token-store.native.ts` / `audio.native.ts` —— **这是唯一需要新写的接缝**
-- 消费 `@music-robot/core`，**一行逻辑都不用改**
-- 样式层届时时点再评估（NativeWind 5.x 届时可能已 stable；组件库别现在定 —— gluestack 半年内就从 universal 转向 native-only 了）
+## 验证
 
-## 页面砍一半
+```bash
+pnpm -C apps/mobile typecheck
+cd apps/mobile && npx expo export --platform ios --platform android
+```
 
-手机是**消费端**，不是管理端。只做：曲库 / 搜索 / 专辑 / 歌手 / 播放 / 歌单 / 收藏 / 历史 / 点歌 / 断点续播。
+## 结构
 
-**不做**：`scan` / `scrape` / `jobs` / `admin` —— 扫描刮削建号留在 PC。
+```
+app/                      expo-router 路由（文件即页面）
+  (app)/(tabs)/           首页 / 曲库 / 搜索 / 我的
+  (app)/player.tsx        全屏播放器（歌词覆盖封面）
+  (app)/queue.tsx         队列半屏 modal
+  (app)/album|artist|...  详情页
+src/
+  theme.ts                颜色 / 字号 / 间距（hex，React Native 不支持 oklch）
+  lib/session.tsx         登录、SecureStore、401 → /api/auth/refresh → 重试
+  lib/player.tsx          QueueState（core）↔ AudioPlaylist（expo-audio）
+  lib/queries.ts          一次性读取 / 分页列表 hooks
+  components/             壳、封面、行、弹层、播放器控件
+  adapters/               SecureStore TokenStore 适配
+```
 
-## 开工前要先补的后端项
+## 几条不能破的约定
 
-`token_expiry_hours` 默认 **24 小时**且**没有 refresh 接口**（只有 login/register/me）。
-Web 上天天重登还能忍，**手机上天天输密码不能忍**。要么调大有效期，要么加 refresh token。
+- **服务地址来自用户输入**，不要写死 IP；`.env.local` 只做默认值。
+- **媒体请求带 Authorization 头**（`expo-audio` source.headers / RN `Image` source.headers），
+  不依赖 Web 的 `mr_media` cookie。
+- **队列真源在 `@music-robot/core` 的 QueueState**；AudioPlaylist 只负责出声，
+  `trackChanged` 再把 cursor 同步回来。
+- **歌词只有纯文本时不要伪装逐行同步**：`timed_lyrics` 为空就显示可滚动纯文本。
+- 旧服务端没有 `/api/auth/refresh`（404）：移动端按不可用降级，不要因此把用户踢下线。
+- 深色是唯一主题，颜色只从 `src/theme.ts` 取。
+
+## 已知限制
+
+- 移动端只做消费端；扫描、刮削、改标签、用户管理仍在 Web。
+- 不做离线下载。
+- 音乐库没有「点歌」入口（v1 范围外）。
+- 后端需要手机能访问到的地址；局域网 HTTP 已通过 iOS ATS / Android cleartext 放行。

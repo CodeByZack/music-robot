@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>播放页布局调研 · music-robot</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="board">
+  <div class="kicker">music-robot · mobile player study · 2026-12-11</div>
+  <h1>播放页不该只是「封面 + 四行信息」</h1>
+  <p class="lede">先对齐主流音乐 App 的页面骨架，再决定我们怎么排。下面 6 张是 App Store 官方截图（非重绘），按「视觉主角 + 控制区位置」拆解；再给 3 个可落地的布局方向，先选方向，不讨论图标和动效细节。</p>
+
+  <div class="section-head"><h2>01 / 参考截图</h2><span>App Store 官方素材</span></div>
+  <div class="refs">
+    <figure class="ref"><img src="refs/apple-player.jpg" alt="Apple Music player"><h3>Apple Music · 播放</h3><p>大封面 + 模糊背景，信息贴底，控制区留白多；歌词单独全屏。</p></figure>
+    <figure class="ref"><img src="refs/apple-lyrics.jpg" alt="Apple Music lyrics"><h3>Apple Music · 歌词</h3><p>歌词直接铺在封面上，无卡片；当前行与背景对比明确。</p></figure>
+    <figure class="ref"><img src="refs/netease-player.jpg" alt="NetEase player"><h3>网易云音乐 · 黑胶</h3><p>唱片 / 唱臂作为主角，社交动作行，控制区在底部。</p></figure>
+    <figure class="ref"><img src="refs/qq-player.jpg" alt="QQ Music player"><h3>QQ 音乐 · 全屏</h3><p>封面铺满整页，标题压在图片底部；高对比、强氛围。</p></figure>
+    <figure class="ref"><img src="refs/tidal-player.jpg" alt="TIDAL player"><h3>TIDAL · 极简</h3><p>封面全屏 + 少量控制，信息几乎不占独立区域。</p></figure>
+    <figure class="ref"><img src="refs/spotify-player.jpg" alt="Spotify player"><h3>Spotify · 全屏媒体</h3><p>视频 / 封面占满，标题与交互悬浮在底部，控制按钮集中一格。</p></figure>
+  </div>
+
+  <div class="section-head"><h2>02 / 三个方向</h2><span>先选骨架，细节后置</span></div>
+  <div class="options">
+    <section class="option">
+      <div class="option-top"><div><h3>A · Gallery</h3><div class="tag">稳妥 / 高级</div></div><span class="caption">APPLE · TIDAL</span></div>
+      <p>封面是唯一主角，模糊背景托住整页；信息与进度在封面下方，控制键收在底部。最不容易出错，也最接近我们现在的结构。</p>
+      <div class="phone-wrap"><div class="phone"><div class="screen">
+        <img class="bg" src="refs/cover.jpg" alt="">
+        <div class="scrim"></div>
+        <div class="status"><span>9:41</span><span>▮▮▮ ᯤ 100%</span></div><div class="island"></div>
+        <div class="topbar"><span class="chev">⌄</span><span class="caption">正在播放</span><span class="dots">•••</span></div>
+        <div class="a-inner">
+          <div class="a-art"><img class="cover-img" src="refs/cover.jpg" alt=""></div>
+          <div class="a-meta">
+            <div class="a-title">再见莫妮卡</div>
+            <div class="a-sub">张泽熙 · 单曲</div>
+            <span class="a-quality">FLAC 1089</span>
+          </div>
+          <div class="progress"><div class="track"></div><div class="times"><span>1:12</span><span>4:38</span></div></div>
+          <div class="controls"><span class="ctrl">≡</span><span class="ctrl">◀◀</span><span class="play">Ⅱ</span><span class="ctrl">▶▶</span><span class="ctrl">☷</span></div>
+          <div class="a-foot"><span>♡</span><span>⋯</span></div>
+        </div>
+      </div></div></div>
+    </section>
+
+    <section class="option">
+      <div class="option-top"><div><h3>B · Vinyl</h3><div class="tag">有记忆点</div></div><span class="caption">NETEASE · QQ</span></div>
+      <p>把封面变成一张唱片，唱臂、纹理和旋转给页面一个「物件」。信息与社交动作围绕唱片排，适合想摆脱模板感的版本。</p>
+      <div class="phone-wrap"><div class="phone"><div class="screen b-screen">
+        <div class="status"><span>9:41</span><span>▮▮▮ ᯤ 100%</span></div><div class="island"></div>
+        <div class="topbar"><span class="chev">⌄</span><span class="caption">正在播放</span><span class="dots">•••</span></div>
+        <div class="b-inner">
+          <div class="b-stage"><div class="disc"></div><div class="disc-label"><img class="cover-img" src="refs/cover.jpg" alt=""></div><div class="disc-hole"></div><div class="arm"></div></div>
+          <div class="b-meta"><div class="b-title">再见莫妮卡</div><div class="b-sub">张泽熙 · 单曲 · FLAC 1089</div></div>
+          <div class="b-actions"><span><b>♡</b>收藏</span><span><b>💬</b>评论</span><span><b>↗</b>分享</span></div>
+          <div class="b-controls"><div class="progress"><div class="track"></div><div class="times"><span>1:12</span><span>4:38</span></div></div><div class="b-foot"><span>⇄</span><span>◀◀</span><span class="play">Ⅱ</span><span>▶▶</span><span>☷</span></div></div>
+        </div>
+      </div></div></div>
+    </section>
+
+    <section class="option">
+      <div class="option-top"><div><h3>C · Immersive</h3><div class="tag">最大胆</div></div><span class="caption">QQ · SPOTIFY</span></div>
+      <p>封面铺满整屏，文字直接压在画面上，控制收进一块玻璃 Dock。最像「现在的主流」，但对封面质量和文字可读性要求最高。</p>
+      <div class="phone-wrap"><div class="phone"><div class="screen">
+        <img class="c-bg" src="refs/cover.jpg" alt="">
+        <div class="c-scrim"></div>
+        <div class="status"><span>9:41</span><span>▮▮▮ ᯤ 100%</span></div><div class="island"></div>
+        <div class="topbar"><span class="chev">⌄</span><span class="caption">正在播放</span><span class="dots">•••</span></div>
+        <div class="c-inner">
+          <div class="c-spacer"></div>
+          <div class="c-title">再见莫妮卡</div>
+          <div class="c-sub">张泽熙 · 单曲</div>
+          <div class="c-meta">FLAC 1089 · 320 kbps</div>
+          <div class="c-progress"><div class="track"></div><div class="times"><span>1:12</span><span>4:38</span></div></div>
+          <div class="c-dock"><span class="ctrl">≡</span><span class="ctrl">◀◀</span><span class="play">Ⅱ</span><span class="ctrl">▶▶</span><span class="ctrl">☷</span></div>
+        </div>
+        <div class="c-rail"><span>♡</span><span>≡</span><span>⋯</span></div>
+      </div></div></div>
+    </section>
+  </div>
+
+  <div class="note"><b>我的建议：</b>A 作为默认骨架最稳；B 和 C 都能摆脱「封面 + 四行字」的模板感，但 B 更像网易云，C 更像 QQ / Spotify。我们已经有全屏、模糊背景、点封面切歌词，换成 A 的代价最小；如果这次想做出辨识度，可以在 A 的骨架上加 B 的「唱片」或 C 的「玻璃 Dock」，而不是整页推倒。</div>
+  <div class="sources">参考截图来源：Apple Music（apps.apple.com/us/app/id1108187390）、网易云音乐（apps.apple.com/cn/app/id590338362）、QQ 音乐（apps.apple.com/cn/app/id414603431）、TIDAL（apps.apple.com/us/app/id913943275）、Spotify（apps.apple.com/us/app/id324684580）。封面为本地测试曲库素材。</div>
+</div>
+</body>
+</html>

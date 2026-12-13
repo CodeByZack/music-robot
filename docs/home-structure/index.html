@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>首页功能结构 · music-robot</title>
+<style>
+:root{--bg:#080808;--panel:#111;--line:rgba(255,255,255,.09);--fg:#fafafa;--muted:#8e8e93;--soft:#b8b8bd;--red:#ff5c5c}
+*{box-sizing:border-box}html,body{margin:0;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC","Helvetica Neue",sans-serif}
+body{padding:46px}
+.board{width:1504px;margin:0 auto}
+.kicker{font-size:11px;letter-spacing:.24em;color:#cfcfcf;text-transform:uppercase;margin-bottom:12px}
+h1{font-size:40px;line-height:1.1;letter-spacing:-.035em;margin:0 0 10px;font-weight:700}
+.lede{font-size:14px;line-height:1.7;color:var(--muted);max-width:920px;margin:0}
+.layout{display:grid;grid-template-columns:430px 1fr;gap:44px;margin-top:36px;align-items:start}
+.phone-wrap{position:relative;padding:10px 0 0 0}
+.phone{width:390px;height:970px;border-radius:48px;background:#1a1a1a;padding:9px;box-shadow:0 30px 80px rgba(0,0,0,.6),inset 0 0 0 1px rgba(255,255,255,.1);position:relative}
+.screen{width:100%;height:100%;border-radius:40px;overflow:hidden;background:#080808;position:relative}
+.status{height:48px;display:flex;align-items:center;justify-content:space-between;padding:0 22px;font-size:13px;font-weight:600}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:104px;height:28px;border-radius:20px;background:#000;z-index:5}
+.content{padding:0 20px}
+.head{padding:10px 0 22px}
+.greet{font-size:30px;line-height:36px;font-weight:700;letter-spacing:-.6px}
+.stats{font-size:13px;color:var(--muted);margin-top:5px}
+.quick{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:22px}
+.tile{height:108px;border-radius:18px;padding:14px;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between}
+.tile.random{background:linear-gradient(145deg,#174c43,#0e2a26 65%,#091413)}
+.tile.fav{background:linear-gradient(145deg,#5b1f35,#2a101b 65%,#160b10)}
+.tile .ico{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.14);font-size:17px}
+.tile .label{font-size:16px;font-weight:700;letter-spacing:-.2px}
+.tile .sub{font-size:11px;color:rgba(255,255,255,.58);margin-top:3px}
+.section{margin-bottom:20px}
+.section-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:12px}
+.section-head h2{font-size:20px;line-height:26px;font-weight:700;margin:0;letter-spacing:-.2px}
+.section-head span{font-size:13px;color:var(--muted)}
+.recent{display:flex;gap:12px;overflow:hidden}
+.recent-card{width:100px;flex:0 0 100px}
+.cover{width:100px;height:100px;border-radius:12px;background:linear-gradient(135deg,#8d3a53,#24111a);position:relative;overflow:hidden}
+.cover:after{content:"";position:absolute;inset:0;background:linear-gradient(160deg,rgba(255,255,255,.18),transparent 55%)}
+.recent-card .t{font-size:14px;font-weight:600;margin-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recent-card .s{font-size:12px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.songs{display:flex;flex-direction:column}
+.song{height:52px;display:flex;align-items:center;gap:12px}
+.song .c{width:40px;height:40px;border-radius:8px;background:linear-gradient(135deg,#3f3320,#17110b);flex:0 0 44px}
+.song .txt{flex:1;min-width:0}
+.song .tt{font-size:14px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.song .ss{font-size:12px;color:var(--muted);margin-top:2px}
+.song .d{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+.playlists{display:flex;gap:12px}
+.pl{width:80px}
+.pl .pc{width:80px;height:80px;border-radius:12px;background:linear-gradient(135deg,#343434,#151515)}
+.pl .pt{font-size:12px;color:var(--soft);margin-top:7px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini{position:absolute;left:0;right:0;bottom:58px;height:58px;background:#121212;border-top:1px solid rgba(255,255,255,.08);display:flex;align-items:center;gap:10px;padding:0 14px}
+.mini .mc{width:40px;height:40px;border-radius:7px;background:linear-gradient(135deg,#c48b2f,#241708)}
+.mini .mt{flex:1;min-width:0}
+.mini .mt b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mini .mt small{display:block;font-size:11px;color:var(--muted);margin-top:2px}
+.mini .ctrl{font-size:14px;color:#ddd;letter-spacing:8px}
+.tabs{position:absolute;left:0;right:0;bottom:0;height:58px;background:#080808;border-top:1px solid rgba(255,255,255,.08);display:flex;align-items:center;justify-content:space-around;font-size:9px;color:#777}
+.tab{display:flex;flex-direction:column;align-items:center;gap:3px}
+.tab i{font-style:normal;font-size:18px;line-height:18px;color:#9a9a9e}
+.tab.on{color:#fafafa}
+.tab.on i{color:#fafafa}
+
+.notes{display:flex;flex-direction:column;gap:14px}
+.note{display:grid;grid-template-columns:34px 1fr;gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.num{width:30px;height:30px;border-radius:50%;border:1px solid rgba(255,255,255,.18);display:grid;place-items:center;font-size:12px;color:#ddd}
+.note h3{font-size:15px;margin:0 0 5px;font-weight:650}
+.note p{font-size:12px;line-height:1.65;color:#a5a5aa;margin:0}
+.note p b{color:#e9e9ec;font-weight:600}
+.flow{margin-top:18px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+.flow h3{font-size:14px;margin:0 0 12px}
+.flow-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:#b6b6ba}
+.chip{border:1px solid rgba(255,255,255,.14);border-radius:999px;padding:6px 10px;background:#181818}
+.arrow{color:#666}
+.states{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:18px}
+.state{background:#101010;border:1px solid var(--line);border-radius:12px;padding:12px}
+.state b{display:block;font-size:11px;color:#ddd;margin-bottom:4px}
+.state span{font-size:11px;line-height:1.5;color:#8e8e93}
+.foot{margin-top:24px;border-top:1px solid var(--line);padding-top:14px;color:#6f6f73;font-size:11px;line-height:1.7}
+.badge{display:inline-block;font-size:10px;color:#bdbdc2;border:1px solid var(--line);border-radius:999px;padding:3px 7px;margin-left:6px;vertical-align:2px}
+</style></head>
+<body><div class="board">
+<div class="kicker">music-robot · home module map · 2026-12-13</div>
+<h1>首页按功能就这五块</h1>
+<p class="lede">Mini Player 负责「当前/上次播放」，首页不再放继续播放大卡。第一屏是「随便听听 / 我喜欢的音乐」两个动作，往下才是历史和入库。</p>
+
+<div class="layout">
+  <div class="phone-wrap">
+    <div class="phone"><div class="screen">
+      <div class="island"></div>
+      <div class="status"><span>9:41</span><span>▮▮▮ ᯤ 100%</span></div>
+      <div class="content">
+        <div class="head">
+          <div class="greet">上午好</div>
+          <div class="stats">共 2,579 首歌曲 · 听过 186 次</div>
+        </div>
+
+        <div class="quick">
+          <div class="tile random"><div class="ico">⤨</div><div><div class="label">随便听听</div><div class="sub">随机播放</div></div></div>
+          <div class="tile fav"><div class="ico">♡</div><div><div class="label">我喜欢的音乐</div><div class="sub">12 首收藏</div></div></div>
+        </div>
+
+        <div class="section">
+          <div class="section-head"><h2>最近播放</h2><span>全部</span></div>
+          <div class="recent">
+            <div class="recent-card"><div class="cover"></div><div class="t">You Are Not Alone</div><div class="s">Michael Jackson</div></div>
+            <div class="recent-card"><div class="cover" style="background:linear-gradient(135deg,#6b5b3a,#1b1510)"></div><div class="t">When the Light...</div><div class="s">Dirk Reichardt</div></div>
+            <div class="recent-card"><div class="cover" style="background:linear-gradient(135deg,#7d6a3c,#211b10)"></div><div class="t">云宫迅音</div><div class="s">许镜清</div></div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-head"><h2>最近添加</h2><span>全部</span></div>
+          <div class="songs">
+            <div class="song"><div class="c"></div><div class="txt"><div class="tt">再见莫妮卡</div><div class="ss">刘大拿 / 褚晨茜</div></div><div class="d">3:12</div></div>
+            <div class="song"><div class="c" style="background:linear-gradient(135deg,#7a2f4b,#1b0b12)"></div><div class="txt"><div class="tt">遥远的她</div><div class="ss">张学友</div></div><div class="d">4:20</div></div>
+            <div class="song"><div class="c" style="background:linear-gradient(135deg,#4c3b22,#161006)"></div><div class="txt"><div class="tt">给你们</div><div class="ss">张宇</div></div><div class="d">4:47</div></div>
+          </div>
+        </div>
+
+        <div class="section">
+          <div class="section-head"><h2>我的歌单</h2><span>全部</span></div>
+          <div class="playlists">
+            <div class="pl"><div class="pc"></div><div class="pt">夜晚开车</div></div>
+            <div class="pl"><div class="pc" style="background:linear-gradient(135deg,#3b2d45,#120d16)"></div><div class="pt">华语老歌</div></div>
+            <div class="pl"><div class="pc" style="background:linear-gradient(135deg,#263b3d,#0c1415)"></div><div class="pt">周日早晨</div></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mini"><div class="mc"></div><div class="mt"><b>二十岁的某一天 (Live)</b><small>花粥</small></div><div class="ctrl">▷ ▷|</div></div>
+      <div class="tabs">
+        <div class="tab on"><i>⌂</i><span>首页</span></div><div class="tab"><i>▤</i><span>曲库</span></div><div class="tab"><i>⌕</i><span>搜索</span></div><div class="tab"><i>◯</i><span>我的</span></div>
+      </div>
+    </div></div>
+  </div>
+
+  <div>
+    <div class="notes">
+      <div class="note"><div class="num">01</div><div><h3>顶部状态 <span class="badge">只读</span></h3><p>问候 + <b>共 N 首 / 听过 M 次</b>。负责“我的库大概多大”，不放操作、不放推荐。</p></div></div>
+      <div class="note"><div class="num">02</div><div><h3>两张快捷卡 <span class="badge">第一屏</span></h3><p><b>随便听听</b>：随机页 + shuffle 起播；<b>我喜欢的音乐</b>：显示收藏数，点击进收藏页。空库/空收藏也给明确状态。</p></div></div>
+      <div class="note"><div class="num">03</div><div><h3>最近播放 <span class="badge">历史</span></h3><p>history 去重，取 6 首；<b>不排除 Mini Player 当前曲</b>。点击从历史列表起播，全部进收藏/历史。</p></div></div>
+      <div class="note"><div class="num">04</div><div><h3>最近添加 <span class="badge">歌曲列表</span></h3><p>按 added_at 倒序取 6 首，只显示歌曲，不显示专辑。点击从这 6 首起播，全部进曲库歌曲。</p></div></div>
+      <div class="note"><div class="num">05</div><div><h3>我的歌单 <span class="badge">集合</span></h3><p>最近 4 个歌单横滑，不显示曲数。空态去新建，全部进歌单列表。</p></div></div>
+      <div class="note"><div class="num">06</div><div><h3>Mini Player <span class="badge">全局</span></h3><p>只负责当前/上次播放，固定在 Tab 上方。首页不再放「继续播放」大卡，避免和它抢位置。</p></div></div>
+    </div>
+
+    <div class="flow">
+      <h3>功能流</h3>
+      <div class="flow-row">
+        <span class="chip">首页</span><span class="arrow">→</span><span class="chip">随便听听</span><span class="arrow">→</span><span class="chip">播放页</span>
+      </div>
+      <div class="flow-row" style="margin-top:8px">
+        <span class="chip">首页</span><span class="arrow">→</span><span class="chip">我喜欢的音乐</span><span class="arrow">→</span><span class="chip">收藏页</span>
+        <span class="arrow">/</span><span class="chip">最近播放</span><span class="arrow">→</span><span class="chip">历史页</span>
+      </div>
+      <div class="flow-row" style="margin-top:8px">
+        <span class="chip">最近添加</span><span class="arrow">→</span><span class="chip">这 6 首队列</span>
+        <span class="arrow">/</span><span class="chip">我的歌单</span><span class="arrow">→</span><span class="chip">歌单列表</span>
+      </div>
+      <div class="states">
+        <div class="state"><b>加载</b><span>模块级骨架，不整页空白</span></div>
+        <div class="state"><b>空态</b><span>随机/收藏/历史各自给动作</span></div>
+        <div class="state"><b>错误</b><span>单模块重试，不拖垮整个首页</span></div>
+      </div>
+    </div>
+
+    <div class="foot">数据边界：随机播放暂用「随机页 + 客户端 shuffle」，没有推荐/播放热度；歌单没有 song_count，不显示曲数；收藏数来自 favorites.total。</div>
+  </div>
+</div>
+</div></body></html>

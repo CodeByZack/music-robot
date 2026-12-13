@@ -666,6 +666,7 @@ pub async fn artists_list(
                     "name": a.name,
                     "song_count": a.song_count,
                     "album_count": a.album_count,
+                    "cover_song_id": a.cover_song_id,
                 })
             })
             .collect::<Vec<_>>();

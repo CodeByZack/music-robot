@@ -383,6 +383,36 @@ pub async fn logout() -> Response {
     response
 }
 
+/// POST /api/auth/refresh —— 用当前有效令牌换一张新令牌（滑动续期）。
+///
+/// 只延长有效期，不扩大权限：用户仍按数据库里的当前行返回。
+/// 无 refresh token 表 / 不吊销旧令牌 —— JWT 无状态，旧令牌在过期前依然有效，
+/// 与 logout 的语义保持一致。
+pub async fn refresh(
+    State(state): State<AppState>,
+    AuthUser(user): AuthUser,
+) -> ApiResult<Json<Value>> {
+    // 空密钥在这里补一次检查：绝不能签出无签名令牌。
+    crate::server::auth::ensure_secret(&state.config.server.jwt_secret)?;
+    let token = sign_token(
+        &state.config.server.jwt_secret,
+        state.config.server.token_expiry_hours,
+        &user,
+    )?;
+    let expires_in = state
+        .config
+        .server
+        .token_expiry_hours
+        .saturating_mul(3600)
+        .min(i64::MAX as u64) as i64;
+    Ok(Json(json!({
+        "token": token,
+        "token_type": "Bearer",
+        "expires_in": expires_in,
+        "user": user_json(&user),
+    })))
+}
+
 /// GET /api/auth/me —— 当前登录用户。
 ///
 /// 用户信息取自中间件按 sub 查库得到的那一行，所以**降权 / 改名立即反映**，
@@ -577,6 +607,36 @@ mod tests {
         assert_eq!(body["user"]["username"], "alice");
         assert_eq!(body["user"]["role"], "admin");
         assert!(body["user"]["last_login"].as_i64().unwrap_or(0) > 0, "登录后要盖 last_login");
+    }
+
+    /// 有效令牌能换一张新令牌，并用新令牌继续访问；匿名 refresh 必须 401。
+    #[tokio::test]
+    async fn refresh_issues_token_for_logged_in_user_only() {
+        let (state, _temp) = test_state("s15-secret");
+        let token = token_for(&state, "alice", "s3cret-pw").await;
+
+        let (status, body) = call(
+            &state,
+            post_json_with_token("/api/auth/refresh", json!({}), &token),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "有效令牌应能续期：{body}");
+        assert_eq!(body["token_type"], "Bearer");
+        assert!(body["expires_in"].as_i64().unwrap_or(0) > 0);
+        assert_eq!(body["user"]["username"], "alice");
+        let refreshed = body["token"].as_str().expect("新 token 是字符串");
+
+        let (status, me) = call(&state, get_with_token("/api/auth/me", refreshed)).await;
+        assert_eq!(status, StatusCode::OK, "新令牌应可直接用：{me}");
+        assert_eq!(me["user"]["username"], "alice");
+
+        // 旧令牌在过期前依然有效（JWT 无状态，续期不吊销旧 token）。
+        let (status, _) = call(&state, get_with_token("/api/auth/me", &token)).await;
+        assert_eq!(status, StatusCode::OK);
+
+        // 不带令牌 → 中间件先拦，401。
+        let (status, _) = call(&state, post_json("/api/auth/refresh", json!({}))).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
 
     /// 验证：首个注册者是 admin；**库非空后公开注册关闭**，建号改由管理员发起。

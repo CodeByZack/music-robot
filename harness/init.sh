@@ -46,7 +46,7 @@ fi
 
 # ── 3. 前端依赖 ───────────────────────────────────────────
 step "前端依赖"
-if [ -d node_modules ] && [ -d apps/web/node_modules ]; then
+if [ -d node_modules ] && [ -d apps/web/node_modules ] && [ -d apps/mobile/node_modules ]; then
   echo "✓ 已安装"
 else
   echo "→ pnpm install --frozen-lockfile（只按 lockfile 装，不改版本）"
@@ -69,6 +69,9 @@ fi
 # ── 6. 前端类型检查 ───────────────────────────────────────
 step "前端类型检查"
 pnpm -C apps/web typecheck
+if [ -d apps/mobile ]; then
+  pnpm -C apps/mobile typecheck
+fi
 
 echo ""
 if [ "$QUICK" -eq 1 ]; then

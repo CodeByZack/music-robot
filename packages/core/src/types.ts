@@ -23,7 +23,7 @@ export interface User {
 export interface LoginResponse {
   token: string;
   token_type: string;
-  /** 有效期秒数。**目前后端没有 refresh 接口**，过期只能重新登录。 */
+  /** 令牌有效期秒数。`POST /api/auth/refresh` 用有效令牌换新令牌（重新起算）。 */
   expires_in: number;
   user: User;
 }
