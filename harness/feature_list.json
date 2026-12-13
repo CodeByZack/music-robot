@@ -160,13 +160,13 @@
     },
     {
       "id": "feat-017",
-      "name": "插件机制调研：不再有 sandbox / 不依赖 Node / 跨平台",
-      "description": "调研并决定插件子系统往哪走（原 feat-021「插件运行时依赖 Node.js 24」已并入本条）：①还要不要沙箱 —— 若插件不再当作「不可信子进程」，sandbox.rs 里 Unix 专有的 pre_exec / setrlimit×6 / prctl(NO_NEW_PRIVS/PDEATHSIG) 共 36 处可整块删掉，Windows 上最硬的坎（没有 pre_exec）随之消失；②运行时依赖 —— 现在唯一外部依赖是 Node.js（fpk 用 install_dep_apps=nodejs_v24 + cmd/main 注入 /var/apps/nodejs_v*/target/bin）。自带运行时 / 改内置 / 允许插件自带二进制三种路线的取舍，与 feat-024 同源；③跨平台 —— 真正挡住 Windows 的不是沙箱：已停用的 inotify 监听（watch.rs + inotify_poc.rs，约 84 处）是死代码，直接删；剩下约 20 处里大半是测试里的 Unix API（0o000 权限、软链、geteuid），加 cfg 即可。",
+      "name": "插件机制调研与重构",
+      "description": "分三步。①**调研**（先把账算清）：沙箱去留 —— 现在插件是「沙箱化不可信子进程」（pre_exec 里 setsid + setrlimit×6 + prctl NO_NEW_PRIVS/PDEATHSIG + 降权），若不再这样对待，sandbox.rs 的 36 处 Unix 专有调用可整块删，Windows 没有 pre_exec 的坎也随之消失，代价是插件以服务账号权限跑、内存/进程数/孤儿进程全靠宿主管；运行时 —— 唯一外部依赖是 Node.js（fpk 用 install_dep_apps=nodejs_v24，cmd/main 把 /var/apps/nodejs_v*/target/bin 注入 PATH），三条路：A 自带运行时（约 +40 MB）、B 内置进 Rust（爬虫重写，1-2 周）、C 允许插件自带二进制/资产；跨平台 —— 真正阻塞的不是沙箱，而是已停用的 inotify 监听（84 处死代码，删）与约 20 处测试里的 Unix API（cfg）。②**方案**（要落纸的决策）：插件 ABI 定为「可执行程序 + stdin/stdout 一行 JSON」（现在就是这样，JS 只是其中一种）；清单新增 runtime / assets 字段（urls + sha256 + 架构映射），宿主代下、校验、写入 plugins/bin；plugins/bin 进插件进程 PATH（先于系统 PATH）；外部工具（yt-dlp / ffmpeg / B站 cookies）统一走这条路；沙箱建议保留 Linux 的 rlimit+pdeathsig，Windows 用 Job Object 顶替进程树与随父退出。③**落地**（可拆三次提交）：删死监听（watch.rs / inotify_poc.rs，保留 suppress::SelfWriteRegistry）；资产机制 + 插件页状态/失败文案（yt-dlp 40 MB、ffmpeg、cookies）；运行时决策落地（自带 node 或内置）与 Windows 进程树/编译。",
       "dependencies": [
         "feat-016"
       ],
       "status": "pending",
-      "evidence": "历史背景：①原 feat-017 —— Windows 交叉编译 28 个错误 / 12 个文件 139 处 Unix 专属调用；②原 feat-021 —— install_dep_apps=nodejs_v24、cmd/main glob 注入 PATH、插件入口只收 .js 均已落地，实测 init.sh --quick、cargo test --lib plugin:: 141 passed、plugin_e2e 2 passed，NAS 装包后 6 插件全加载（同一套 manifest，可视为已验）。2026-12-13 复核口径：watcher 监听**已停用**（cli/serve.rs 里没有启动代码；只有 suppress::SelfWriteRegistry 还在用，且它是纯 Rust 跨平台），所以 139 处实际拆成 沙箱 36 + 死监听 84 + 其余约 20（大半是测试）。若不做沙箱并删掉死监听，Windows 支持约 1 天量级（删死代码半天 + 测试加 cfg 两小时 + 进程树用 Job Object 半天）。"
+      "evidence": "合并前的历史：①沙箱/跨平台（原 feat-017）—— Windows 交叉编译 28 个错误 / 12 个文件 139 处 Unix 专属调用；复核后拆成 沙箱 36 + 死监听 84 + 其余约 20（大半是测试）。②运行时（原 feat-021）—— install_dep_apps=nodejs_v24、cmd/main glob 注入 PATH、插件入口只收 .js 均已落地并实测（init.sh --quick、cargo test --lib plugin:: 141 passed、plugin_e2e 2 passed、NAS 装包后 6 插件全加载）。③资产（原 feat-024）—— 2026-12-11 用户决定先 keep；当前 workaround：手动把 aarch64 的 bin/yt-dlp 放进插件目录、cookies.txt 手动放。2026-12-13 复核：cli/serve.rs 里没有 watcher 启动代码（监听确已停用），只有 suppress::SelfWriteRegistry 仍在用且是纯 Rust 跨平台。若按 ② 的方案做，Windows 支持约 1 天量级（删死代码半天 + 测试加 cfg 两小时 + Job Object 半天）；③ 的资产机制约 2-3 天；运行时自带 node 约 1-2 天。"
     },
     {
       "id": "feat-018",
@@ -217,14 +217,6 @@
       ],
       "status": "done",
       "evidence": "apps/web/src/components/song-table.tsx 增加 empty 属性（默认仍是曲库文案）；favorites.tsx / playlist.tsx 传入各自文案；apps/web/e2e/flow-05-playlists.spec.ts 两处断言改为「这个歌单还是空的」。pnpm -C apps/web typecheck 通过；./harness/init.sh --quick 通过；curl vite dev 的 favorites.tsx / playlist.tsx 转换产物能匹配到新文案。e2e 与手动点未做（阶段策略 / 本机无可登录账号）。"
-    },
-    {
-      "id": "feat-024",
-      "name": "插件机制重构：去掉 node 依赖、资产自下发",
-      "description": "目标：fpk 不再依赖 fnOS 应用中心的 nodejs_v24；外部二进制（yt-dlp / ffmpeg）由宿主按架构代下。方案：①fpk 自带 node（+40 MB）或 Rust 重写内置爬虫（1-2 周）；②插件清单声明 assets（urls + sha256 + arch map），宿主在安装/首次使用时代下、校验、写入 plugins/bin/；③cmd/main 注入 plugins/bin 到 PATH（先于系统 PATH）。详见 2026-12-11 会话讨论。",
-      "dependencies": [],
-      "status": "pending",
-      "evidence": "2026-12-11 用户讨论：'算了 目前先keep 这样就行了…之后处理这个插件的问题'。当前 workaround：install_dep_apps=nodejs_v24 + cmd/main PATH 注入 + bin/yt-dlp 手动放 aarch64 ELF + cookies.txt 手动放插件目录。"
     },
     {
       "id": "feat-025",
