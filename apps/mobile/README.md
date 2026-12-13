@@ -13,7 +13,6 @@ Expo SDK 58 / React Native 0.88 的消费端 App：连接自建音乐库，浏�
 
 ```bash
 pnpm install
-cp apps/mobile/.env.example apps/mobile/.env.local   # 改 EXPO_PUBLIC_DEFAULT_SERVER_URL
 pnpm -C apps/mobile ios        # expo run:ios，后台播放 / 锁屏需要 dev build
 pnpm -C apps/mobile android    # expo run:android
 ```

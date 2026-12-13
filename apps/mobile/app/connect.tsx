@@ -4,39 +4,60 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
+import { ChevronDown } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { TextField } from '@/components/TextField';
 import { Button } from '@/components/Button';
 import { useSession } from '@/lib/session';
 import { messageOf } from '@/lib/format';
-import { DEFAULT_SERVER_URL } from '@/config';
 import { useTheme, useThemedStyles, type ThemeColors } from '@/lib/theme-mode';
+import { radius } from '@/theme';
+
+type Scheme = 'http' | 'https';
+
+function cleanHost(value: string): string {
+  return value.trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+}
 
 export default function ConnectScreen() {
   const router = useRouter();
-  const { login, token, serverUrl } = useSession();
+  const { login, token } = useSession();
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
-  const [server, setServer] = useState(serverUrl ?? DEFAULT_SERVER_URL ?? '');
+  const [scheme, setScheme] = useState<Scheme>('http');
+  const [server, setServer] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  function handleServerChange(value: string) {
+    const schemeMatch = value.match(/^(https?):\/\//i);
+    if (schemeMatch) setScheme(schemeMatch[1].toLowerCase() as Scheme);
+    setServer(cleanHost(value));
+  }
+
   if (token) return <Redirect href="/(app)/(tabs)" />;
 
   async function submit() {
     if (busy) return;
+    const host = cleanHost(server);
+    if (!host) {
+      setError('填一下服务器地址');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      await login(server, username, password);
+      await login(scheme + '://' + host, username, password);
       router.replace('/(app)/(tabs)');
     } catch (e) {
       setError(messageOf(e));
@@ -60,21 +81,36 @@ export default function ConnectScreen() {
           <Text style={styles.title}>music-robot</Text>
           <Text style={styles.sub}>连接你的音乐库</Text>
 
-          <TextField
-            label="服务器地址"
-            value={server}
-            onChangeText={setServer}
-            placeholder="192.168.1.10:8080"
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="url"
-            returnKeyType="next"
-          />
+          <Text style={styles.fieldLabel}>服务器地址</Text>
+          <View style={styles.serverRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={'协议 ' + scheme + '，点击切换'}
+              onPress={() => setScheme((current) => (current === 'http' ? 'https' : 'http'))}
+              style={({ pressed }) => [styles.scheme, pressed && { opacity: 0.65 }]}
+            >
+              <Text style={styles.schemeText}>{scheme}://</Text>
+              <ChevronDown size={13} color={colors.muted} strokeWidth={2} />
+            </Pressable>
+            <TextInput
+              value={server}
+              onChangeText={handleServerChange}
+              placeholder="服务器地址:端口"
+              placeholderTextColor={colors.muted}
+              selectionColor={colors.primary}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              returnKeyType="next"
+              style={styles.serverInput}
+            />
+          </View>
+
           <TextField
             label="用户名"
             value={username}
             onChangeText={setUsername}
-            placeholder="admin"
+            placeholder="请输入用户名"
             autoCapitalize="none"
             autoCorrect={false}
             textContentType="username"
@@ -84,7 +120,7 @@ export default function ConnectScreen() {
             label="密码"
             value={password}
             onChangeText={setPassword}
-            placeholder="••••••••"
+            placeholder="请输入密码"
             secureTextEntry
             textContentType="password"
             returnKeyType="go"
@@ -111,6 +147,33 @@ const createStyles = (colors: ThemeColors) =>
     logo: { width: 92, height: 92, borderRadius: 24, marginBottom: 22 },
     title: { color: colors.fg, fontSize: 30, lineHeight: 36, fontWeight: '700', letterSpacing: -0.6 },
     sub: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 5, marginBottom: 22 },
+    fieldLabel: { color: colors.muted, fontSize: 12, lineHeight: 16, marginBottom: 7 },
+    serverRow: { flexDirection: 'row', gap: 8 },
+    scheme: {
+      height: 48,
+      minWidth: 86,
+      paddingHorizontal: 12,
+      borderRadius: radius.lg,
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      flexDirection: 'row',
+      gap: 4,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    schemeText: { color: colors.fg, fontSize: 15, fontWeight: '600' },
+    serverInput: {
+      flex: 1,
+      height: 48,
+      borderRadius: radius.lg,
+      backgroundColor: colors.card,
+      borderWidth: 1,
+      borderColor: colors.border,
+      paddingHorizontal: 14,
+      color: colors.fg,
+      fontSize: 16,
+    },
     error: { color: colors.danger, fontSize: 12, lineHeight: 17, marginTop: 12 },
     login: { marginTop: 26 },
     spinner: { marginTop: 12 },

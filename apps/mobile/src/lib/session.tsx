@@ -136,7 +136,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (rawServerUrl: string, username: string, password: string) => {
       const server = normalizeServerUrl(rawServerUrl);
-      if (!server) throw new Error('服务器地址不对，试试 192.168.1.10:8080');
+      if (!server) throw new Error('服务器地址不对，检查协议和地址');
       const name = username.trim();
       if (!name) throw new Error('填一下用户名');
       if (!password) throw new Error('填一下密码');

@@ -1,8 +1,5 @@
 import Constants from 'expo-constants';
 
-/** 开发默认地址（EXPO_PUBLIC_DEFAULT_SERVER_URL 注入；NAS 地址不写死进代码）。 */
-export const DEFAULT_SERVER_URL = (process.env.EXPO_PUBLIC_DEFAULT_SERVER_URL ?? '').trim();
-
 export const APP_VERSION = Constants.expoConfig?.version ?? '0.1.0';
 
 /**
