@@ -12,7 +12,6 @@ import {
   View,
 } from 'react-native';
 import { Redirect, useRouter } from 'expo-router';
-import { ChevronDown } from 'lucide-react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { TextField } from '@/components/TextField';
 import { Button } from '@/components/Button';
@@ -82,29 +81,40 @@ export default function ConnectScreen() {
           <Text style={styles.sub}>连接你的音乐库</Text>
 
           <Text style={styles.fieldLabel}>服务器地址</Text>
-          <View style={styles.serverRow}>
+          <View style={styles.schemeRow}>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={'协议 ' + scheme + '，点击切换'}
-              onPress={() => setScheme((current) => (current === 'http' ? 'https' : 'http'))}
-              style={({ pressed }) => [styles.scheme, pressed && { opacity: 0.65 }]}
+              accessibilityState={{ selected: scheme === 'http' }}
+              onPress={() => setScheme('http')}
+              style={[styles.schemeOption, scheme === 'http' && styles.schemeOptionOn]}
             >
-              <Text style={styles.schemeText}>{scheme}://</Text>
-              <ChevronDown size={13} color={colors.muted} strokeWidth={2} />
+              <Text style={[styles.schemeOptionText, scheme === 'http' && styles.schemeOptionTextOn]}>
+                http://
+              </Text>
             </Pressable>
-            <TextInput
-              value={server}
-              onChangeText={handleServerChange}
-              placeholder="服务器地址:端口"
-              placeholderTextColor={colors.muted}
-              selectionColor={colors.primary}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              returnKeyType="next"
-              style={styles.serverInput}
-            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: scheme === 'https' }}
+              onPress={() => setScheme('https')}
+              style={[styles.schemeOption, scheme === 'https' && styles.schemeOptionOn]}
+            >
+              <Text style={[styles.schemeOptionText, scheme === 'https' && styles.schemeOptionTextOn]}>
+                https://
+              </Text>
+            </Pressable>
           </View>
+          <TextInput
+            value={server}
+            onChangeText={handleServerChange}
+            placeholder="服务器地址:端口"
+            placeholderTextColor={colors.muted}
+            selectionColor={colors.primary}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="url"
+            returnKeyType="next"
+            style={styles.serverInput}
+          />
 
           <TextField
             label="用户名"
@@ -148,23 +158,21 @@ const createStyles = (colors: ThemeColors) =>
     title: { color: colors.fg, fontSize: 30, lineHeight: 36, fontWeight: '700', letterSpacing: -0.6 },
     sub: { color: colors.muted, fontSize: 14, lineHeight: 20, marginTop: 5, marginBottom: 22 },
     fieldLabel: { color: colors.muted, fontSize: 12, lineHeight: 16, marginBottom: 7 },
-    serverRow: { flexDirection: 'row', gap: 8 },
-    scheme: {
-      height: 48,
-      minWidth: 86,
-      paddingHorizontal: 12,
-      borderRadius: radius.lg,
+    schemeRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
+    schemeOption: {
+      height: 38,
+      paddingHorizontal: 14,
+      borderRadius: radius.full,
       backgroundColor: colors.card,
       borderWidth: 1,
       borderColor: colors.border,
-      flexDirection: 'row',
-      gap: 4,
       alignItems: 'center',
       justifyContent: 'center',
     },
-    schemeText: { color: colors.fg, fontSize: 15, fontWeight: '600' },
+    schemeOptionOn: { backgroundColor: colors.primary, borderColor: colors.primary },
+    schemeOptionText: { color: colors.muted, fontSize: 14, fontWeight: '500' },
+    schemeOptionTextOn: { color: colors.primaryFg, fontWeight: '600' },
     serverInput: {
-      flex: 1,
       height: 48,
       borderRadius: radius.lg,
       backgroundColor: colors.card,
