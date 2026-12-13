@@ -143,8 +143,6 @@ export default function ConnectScreen() {
           <Button label="登录" onPress={submit} disabled={busy} style={styles.login} />
           {busy ? <ActivityIndicator color={colors.muted} style={styles.spinner} /> : null}
 
-          <Text style={styles.hint}>首次使用？请先在电脑上创建管理员账号</Text>
-          <Text style={[styles.hint, { marginTop: 2 }]}>音乐库由服务端管理，手机端只负责听</Text>
         </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -196,5 +194,4 @@ const createStyles = (colors: ThemeColors) =>
     error: { color: colors.danger, fontSize: 12, lineHeight: 17, marginTop: 12 },
     login: { marginTop: 26 },
     spinner: { marginTop: 12 },
-    hint: { color: colors.lyric, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 18 },
   });
