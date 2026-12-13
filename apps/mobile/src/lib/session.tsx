@@ -11,6 +11,7 @@ import { AppState } from 'react-native';
 import { ApiError, createApi, createHttp, type Api, type User } from '@music-robot/core';
 import { normalizeServerUrl } from '@/config';
 import { nativeTokenStore, primeToken } from '@/adapters/token-store.native';
+import { rememberServer } from '@/lib/server-store';
 import { getJson, removeKey, setJson } from '@/lib/storage';
 import { messageOf } from '@/lib/format';
 
@@ -150,6 +151,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       userRef.current = res.user;
       expiresRef.current = Date.now() + res.expires_in * 1000;
       nativeTokenStore.set(res.token);
+      void rememberServer(server);
       await persist(server, res.user);
       setState({
         ready: true,
@@ -167,6 +169,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     // 本地清态必须先行：离线/弱网时服务端登出可能长时间不返回，
     // 不能让退出登录/切换账号按钮看起来“点了没反应”。
     const api = state.api;
+    if (state.serverUrl) void rememberServer(state.serverUrl);
     handleUnauthorized();
     if (api) {
       void api.auth.logout().catch(() => {

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -19,6 +19,7 @@ import { useSession } from '@/lib/session';
 import { messageOf } from '@/lib/format';
 import { useTheme, useThemedStyles, type ThemeColors } from '@/lib/theme-mode';
 import { radius } from '@/theme';
+import { loadLastServer } from '@/lib/server-store';
 
 type Scheme = 'http' | 'https';
 
@@ -37,6 +38,14 @@ export default function ConnectScreen() {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void loadLastServer().then((saved) => {
+      if (!saved) return;
+      setScheme(saved.scheme);
+      setServer(saved.host);
+    });
+  }, []);
 
   function handleServerChange(value: string) {
     const schemeMatch = value.match(/^(https?):\/\//i);
