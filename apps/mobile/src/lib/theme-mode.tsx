@@ -17,8 +17,6 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 export type ResolvedScheme = 'light' | 'dark';
 
 const KEY = 'mr.theme-mode';
-const VERSION_KEY = 'mr.theme-version';
-const DEFAULT_DARK_VERSION = '2';
 
 type ContextValue = {
   mode: ThemeMode;
@@ -34,25 +32,11 @@ export function ThemeModeProvider({ children }: { children: ReactNode }) {
   const [mode, setModeState] = useState<ThemeMode>('dark');
 
   useEffect(() => {
-    void (async () => {
-      const version = await getJson<string>(VERSION_KEY, '0');
-      if (version !== DEFAULT_DARK_VERSION) {
-        // One-time migration: existing installs move to dark once; the user's
-        // later explicit light/system choice is preserved on subsequent launches.
-        setModeState('dark');
-        await Promise.all([
-          setJson(KEY, 'dark'),
-          setJson(VERSION_KEY, DEFAULT_DARK_VERSION),
-        ]);
-        return;
-      }
-      const saved = await getJson<ThemeMode>(KEY, 'dark');
+    void getJson<ThemeMode>(KEY, 'dark').then((saved) => {
       if (saved === 'light' || saved === 'dark' || saved === 'system') {
-        const next = saved === 'system' ? 'dark' : saved;
-        setModeState(next);
-        if (saved === 'system') void setJson(KEY, next);
+        setModeState(saved);
       }
-    })();
+    });
   }, []);
 
   const setMode = useCallback((next: ThemeMode) => {
