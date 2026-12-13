@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { useColorScheme } from 'react-native';
+import { Appearance, useColorScheme } from 'react-native';
 import { getJson, setJson } from '@/lib/storage';
 import { darkColors, lightColors, type ThemeColors } from '@/theme';
 
@@ -17,6 +17,8 @@ export type ThemeMode = 'system' | 'light' | 'dark';
 export type ResolvedScheme = 'light' | 'dark';
 
 const KEY = 'mr.theme-mode';
+const VERSION_KEY = 'mr.theme-version';
+const DEFAULT_DARK_VERSION = '2';
 
 type ContextValue = {
   mode: ThemeMode;
@@ -29,20 +31,40 @@ const ThemeModeContext = createContext<ContextValue | null>(null);
 
 export function ThemeModeProvider({ children }: { children: ReactNode }) {
   const systemScheme = useColorScheme();
-  const [mode, setModeState] = useState<ThemeMode>('system');
+  const [mode, setModeState] = useState<ThemeMode>('dark');
 
   useEffect(() => {
-    void getJson<ThemeMode>(KEY, 'system').then((saved) => {
-      if (saved === 'light' || saved === 'dark' || saved === 'system') {
-        setModeState(saved);
+    void (async () => {
+      const version = await getJson<string>(VERSION_KEY, '0');
+      if (version !== DEFAULT_DARK_VERSION) {
+        // One-time migration: existing installs move to dark once; the user's
+        // later explicit light/system choice is preserved on subsequent launches.
+        setModeState('dark');
+        await Promise.all([
+          setJson(KEY, 'dark'),
+          setJson(VERSION_KEY, DEFAULT_DARK_VERSION),
+        ]);
+        return;
       }
-    });
+      const saved = await getJson<ThemeMode>(KEY, 'dark');
+      if (saved === 'light' || saved === 'dark' || saved === 'system') {
+        const next = saved === 'system' ? 'dark' : saved;
+        setModeState(next);
+        if (saved === 'system') void setJson(KEY, next);
+      }
+    })();
   }, []);
 
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);
     void setJson(KEY, next);
   }, []);
+
+  useEffect(() => {
+    // Keep native status bar / alerts in sync with the JS palette. The content
+    // itself is styled by JS; this is only for system chrome.
+    Appearance.setColorScheme(mode === 'system' ? 'unspecified' : mode);
+  }, [mode]);
 
   const scheme: ResolvedScheme =
     mode === 'system' ? (systemScheme === 'light' ? 'light' : 'dark') : mode;

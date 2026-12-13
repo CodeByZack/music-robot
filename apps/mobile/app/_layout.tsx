@@ -1,6 +1,5 @@
-import { LogBox } from 'react-native';
+import { LogBox, StatusBar } from 'react-native';
 import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 
 LogBox.ignoreLogs(['Cannot update lock screen metadata']);
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -13,11 +12,12 @@ function ThemedNavigation() {
   const { colors, scheme } = useTheme();
   return (
     <>
-      <StatusBar style={scheme === 'light' ? 'dark' : 'light'} />
+      <StatusBar barStyle={scheme === 'light' ? 'dark-content' : 'light-content'} />
       <Stack
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: colors.bg },
+          statusBarStyle: scheme === 'light' ? 'dark' : 'light',
           animation: 'slide_from_right',
         }}
       >
