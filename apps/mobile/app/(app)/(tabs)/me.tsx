@@ -170,7 +170,6 @@ export default function MeScreen() {
           </Pressable>
         </View>
 
-        <Text style={styles.footer}>手机端只负责听歌；扫描、刮削、建号请在电脑上完成</Text>
         <View style={{ height: 24 }} />
       </ScrollView>
     </SafeAreaView>
@@ -270,7 +269,6 @@ const createStyles = (colors: ThemeColors) =>
   rowTitle: { color: colors.fg, fontSize: 15, lineHeight: 21, fontWeight: '500' },
   rowSub: { color: colors.muted, fontSize: 13, lineHeight: 18, marginTop: 2 },
   link: { color: colors.muted, fontSize: 13 },
-  footer: { color: colors.muted, fontSize: 12, lineHeight: 18, textAlign: 'center', marginTop: 8 },
   themeHeader: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 14, paddingBottom: 8 },
   themeOptions: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingBottom: 14 },
   themeOption: { flex: 1, height: 38, borderRadius: 999, borderWidth: 1, borderColor: colors.border, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
