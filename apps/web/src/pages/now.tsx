@@ -5,6 +5,8 @@ import Cover from '@/components/cover.tsx';
 import { api } from '@/lib/client.ts';
 import { useOverlayClose, useEscapeToClose } from '@/lib/use-overlay-close.ts';
 import { usePlayer } from '@/lib/player.tsx';
+import { parseLrc, plainLyricLines } from '@/lib/lyrics.ts';
+import type { LyricLine } from '@/lib/lyrics-types.ts';
 import { useAsync } from '@/lib/use-async.tsx';
 import {
   ChevronDownIcon,
@@ -24,30 +26,8 @@ import { NextGlyph, PauseGlyph, PlayGlyph, PrevGlyph } from '@/components/transp
 
 type SongWithLyrics = Song & { lyrics?: string | null; timed_lyrics?: string | null };
 
-/** 一行歌词：`ms` 为 -1 表示这行没有时间轴。 */
-interface LyricLine {
-  ms: number;
-  text: string;
-}
-
-/**
- * `[mm:ss]` / `[mm:ss.xx]` / `[m:ss.xxx]` 行解析成带时间轴的歌词。没有时间轴的行丢掉。
- *
- * ⚠️ **必须先收拾换行符**：库里的 LRC 大量是 CRLF（Windows 下载器写的），
- * 只 `split('\n')` 的话每行末尾都挂着一个 `\r` —— 而 JS 正则里的 `.` **不匹配 `\r`**
- * （它是行终止符），于是 `(.*)$` 永远匹配不上、整首歌词退回「裸文本」，
- * 页面上就是每行前面挂着一串 `[00:25.89]`（用户 2026-11-06 截图问「歌词咋回事」）。
- * 用 `split(/\r?\n/)` 一步解决，顺带吃掉行首 BOM。
- */
-function parseLrc(raw: string): LyricLine[] {
-  const out: LyricLine[] = [];
-  for (const line of raw.replace(/^\uFEFF/, '').split(/\r?\n/)) {
-    const m = /^\s*\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/.exec(line);
-    const text = m?.[3]?.trim();
-    if (m && text) out.push({ ms: Number(m[1]) * 60_000 + Math.round(Number(m[2]) * 1000), text });
-  }
-  return out;
-}
+// 解析在 lib/lyrics.ts：底部播放条用的是同一份，别再各写一套
+// （以前两份都只认 `[mm:ss]`，`[0:00:41]` 这种三段式就漏了 —— 2026-12-13 用户截图）。
 
 function clock(ms: number): string {
   if (!Number.isFinite(ms) || ms <= 0) return '0:00';
@@ -193,14 +173,11 @@ export default function NowPage() {
     const song = data?.song;
     const timed = parseLrc(song?.timed_lyrics ?? '');
     if (timed.length > 0) return timed;
+    // 扫描入库的行不拆字段（USLT 里就是 LRC 原样），所以这里再试一次
     const plain = parseLrc(song?.lyrics ?? '');
     if (plain.length > 0) return plain;
     // 确实没有时间轴：按行铺开，后面用播放进度等比推当前行
-    return (song?.lyrics ?? '')
-      .split('\n')
-      .map((t) => t.trim())
-      .filter(Boolean)
-      .map((text) => ({ ms: -1, text }));
+    return plainLyricLines(song?.lyrics ?? '');
   }, [data]);
 
   /**

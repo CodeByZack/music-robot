@@ -1,6 +1,6 @@
 {
   "project": "music-robot",
-  "updated": "2026-12-11",
+  "updated": "2026-12-13",
   "active_feature": "feat-016",
   "legend": {
     "status": [
@@ -251,6 +251,16 @@
       "dependencies": [],
       "status": "done",
       "evidence": "apps/web/src/pages/home.tsx 新增 greeting(now = new Date()) 并替换硬编码字符串。Playwright 用 page.clock.install 把系统时间固定到 7 个点逐个断言标题：03:00 夜深了 / 07:00 早上好 / 10:00 上午好 / 12:00 中午好 / 15:00 下午好 / 20:00 晚上好 / 23:30 夜深了，全部通过。./harness/init.sh --quick 通过；临时脚本跑完已删。"
+    },
+    {
+      "id": "feat-028",
+      "name": "三段式时间轴歌词（[h:mm:ss]）解析不了，方括号直接显示",
+      "description": "用户截图：歌词整片显示成 `[0:00:41]你曾记得`，高亮还是按进度等比猜的。根因是口径不一致 —— 后端 is_timestamp_tag 认 `[mm:ss]` 和 `[h:mm:ss]` 两种，前端 parseLrc 只认两段式；扫描入库这条路又不拆字段（USLT 里是什么就原样进 lyrics），于是三段式歌词在播放器里退化成「纯文本」。",
+      "dependencies": [
+        "feat-004"
+      ],
+      "status": "done",
+      "evidence": "新增 apps/web/src/lib/lyrics.ts（parseLrc + plainLyricLines）与 lyrics-types.ts：支持两段/三段式、一行多时间戳、CRLF、顺手洗掉 [ar:…] 这类元数据；now.tsx 与 player-bar.tsx 都改用它（原来两份各写一套）。浏览器内直接调模块验证：`[0:00:41]`→41000、`[00:12.34]`→12340、`[00:12.00][01:20.00]副歌`→两条、[ar:]/[ti:] 被丢弃、plain 兜底保留 [副歌]、CRLF 正常。另用 Playwright 走真流程：PATCH 某首歌的 lyrics 成三段式 → 播放 → 播放页歌词区文本为「你曾记得 / 乱了分寸的心动 / 怎么只有这首歌 / 会让你轻声合」，不含 `[0:0`。./harness/init.sh --quick 通过；临时脚本已删。"
     }
   ]
 }

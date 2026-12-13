@@ -5,6 +5,8 @@ import { Link, useLocation } from 'react-router';
 import Cover from '@/components/cover.tsx';
 import { api } from '@/lib/client.ts';
 import { usePlayer } from '@/lib/player.tsx';
+import { parseLrc, plainLyricLines } from '@/lib/lyrics.ts';
+import type { LyricLine } from '@/lib/lyrics-types.ts';
 import {
   ListMusicIcon,
   AlignJustifyIcon,
@@ -23,11 +25,6 @@ function clock(ms: number): string {
   return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
 }
 
-interface LyricLine {
-  ms: number;
-  text: string;
-}
-
 /** 这些行是歌词文件头/版权 credits，不是正在唱的词。 */
 function isCredit(text: string): boolean {
   const t = text.trim();
@@ -35,15 +32,12 @@ function isCredit(text: string): boolean {
   return /版权管理方|主题推广曲|电影《|^演唱\s*[:：]|^原唱\s*[:：]/.test(t);
 }
 
-/** 解析 `[mm:ss.xx]`；和全屏播放页同一套规则，CRLF 也要吃。 */
-function parseLrc(raw: string): LyricLine[] {
-  const out: LyricLine[] = [];
-  for (const line of raw.replace(/^\uFEFF/, '').split(/\r?\n/)) {
-    const m = /^\s*\[(\d+):(\d+(?:\.\d+)?)\]\s*(.*)$/.exec(line);
-    const text = m?.[3]?.trim();
-    if (m && text && !isCredit(text)) out.push({ ms: Number(m[1]) * 60_000 + Math.round(Number(m[2]) * 1000), text });
-  }
-  return out;
+/**
+ * 歌词行。解析交给 lib/lyrics.ts（和全屏播放页**必须是同一份**），
+ * 这里只负责把 `[ar:…]` 这类 credits / 元数据滤掉。
+ */
+function toLyricLines(raw: string): LyricLine[] {
+  return parseLrc(raw).filter((l) => !isCredit(l.text));
 }
 
 /** 当前那一行。有时间轴取真同步；没有就按进度等比猜。 */
@@ -159,20 +153,11 @@ export default function PlayerBar() {
       .song(song.id)
       .then(({ song: detail }) => {
         if (!alive) return;
-        const timed = parseLrc(detail.timed_lyrics ?? '');
-        const plain = parseLrc(detail.lyrics ?? '');
+        const timed = toLyricLines(detail.timed_lyrics ?? '');
+        const plain = toLyricLines(detail.lyrics ?? '');
         if (timed.length > 0) setLyricLines(timed);
         else if (plain.length > 0) setLyricLines(plain);
-        else {
-          setLyricLines(
-            (detail.lyrics ?? '')
-              .split(/\r?\n/)
-              .map((t) => t.trim())
-              .filter(Boolean)
-              .filter((text) => !isCredit(text))
-              .map((text) => ({ ms: -1, text })),
-          );
-        }
+        else setLyricLines(plainLyricLines(detail.lyrics ?? '').filter((l) => !isCredit(l.text)));
       })
       .catch(() => {
         if (alive) setLyricLines([]);

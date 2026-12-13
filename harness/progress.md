@@ -288,3 +288,21 @@ cmd / wizard / app/ui / build-fpk.sh。差别是 music-robot 是**单二进制**
 
 证据：Playwright `page.clock.install` 固定系统时间到 7 个点逐个断言标题文案，全通过。
 
+
+## 2026-12-13 · 歌词时间轴口径对齐（feat-028）
+
+用户截图：歌词显示成 `[0:00:41]你曾记得`，方括号裸露、高亮是猜的。
+
+**链路**：后端 `is_timestamp_tag` 认 `[mm:ss]` 和 `[h:mm:ss]`（QQ QRC 转出来的），
+刮削时会把带时间轴的歌词拆进 `timed_lyrics`；但**扫描入库不拆**（USLT 原样进 `lyrics`），
+而前端 `parseLrc` 只认两段式 → 三段式整首退化「纯文本」。
+
+**改法**：抽出 `apps/web/src/lib/lyrics.ts`，两段/三段、多时间戳、CRLF、元数据标签一起管；
+`now.tsx` 与 `player-bar.tsx` 共用（以前各写一份）。
+
+**证据**：浏览器内直接 import 模块做断言（41000 / 12340 / 多戳展开 / [ar:] 丢弃）；
+Playwright 走真流程把歌词 PATCH 成三段式后，播放页歌词区 4 行干净文本、不含 `[0:0`。
+
+**还没做的**：扫描入库时没有把「USLT 里的 LRC」拆进 `timed_lyrics` —— 现在靠前端兜住，
+但其它客户端（移动端）如果只读 `timed_lyrics` 就会拿不到时间轴。要修的话是 Rust 侧一行判断 + 一次重扫。
+
