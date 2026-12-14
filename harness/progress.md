@@ -1086,3 +1086,14 @@ cmd / wizard / app/ui / build-fpk.sh。差别是 music-robot 是**单二进制**
 - 离线退出/切换账号：logout 先本地清 token/会话，再 fire-and-forget 调服务端登出，弱网不会再卡在“没反应”。
 - 实机/模拟器验证：iOS Me 显示 174MB，cache/audio 有 3 个 flac（169MB）；typecheck、quick、expo export 通过。
 - 限制：当前正在播放的流不会中途切成本地文件；缓存从下次队列/重启生效。
+
+---
+
+## 2026-12-14 · harness 状态 skill 套件（.agents/skills）
+
+- 新增 4 个项目级 skill：`feat-list`（看列表/详情/next）、`feat-add`（自动 id + 校验依赖）、`feat-edit`（status / evidence / active）、`progress`（当前状态 + 最近记录）。
+- 共用零依赖 Node CLI：`.agents/skills/feat-list/scripts/harness.mjs` → `list / show / next / add / edit / progress`。
+- 放 `.agents/skills/`（进 git，DSH 会扫）；`.dsh/` 被 gitignore 且 worktree 里没有。
+- 验证：`node --check`；mktemp 临时副本上 list/show/next/progress、add/edit 的通过与拒绝路径（缺依赖 exit 1、done 无 evidence exit 1）、`--json` 可解析；DSH catalog 出现 4 个 skill；`./harness/init.sh --quick` 通过（编译 + web/mobile typecheck；cargo test/e2e 未跑，阶段策略）。
+- 已用新 CLI 记 feat-031（done，2026-12-14），`feature_list.json` updated 改成 2026-12-14。
+- 未做：progress.md 的 3 份重复头部块没清（progress 命令会去重读并告警）；要不要清待定。

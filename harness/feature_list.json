@@ -1,6 +1,6 @@
 {
   "project": "music-robot",
-  "updated": "2026-12-13",
+  "updated": "2026-12-14",
   "active_feature": "feat-029",
   "legend": {
     "status": [
@@ -275,6 +275,14 @@
       ],
       "status": "done",
       "evidence": "src/server/routes/fetch.rs：把 claim_scan 提到 rename 之前（拿不到锁就整件事没发生，返回 409 可重试）；新增 find_existing_dest + 自愈分支 —— 候选文件不在、但目标位置已有这首（含 -2/-3 撞名后缀）时，按那份文件把账结掉（approved + attach_song + done）。新增 recovery_tests::finds_plain_then_suffixed_dest：空目录不命中、优先无后缀、能找回 -2 后缀。实测：cargo test --lib server::routes::fetch 3 passed；cargo build 通过；./harness/init.sh --quick 通过。未做：没有构造「扫描进行中」的并发场景做端到端复现（拿锁路径靠代码顺序保证）。"
+    },
+    {
+      "id": "feat-031",
+      "name": "harness 状态 skill（feat-list / feat-add / feat-edit / progress）",
+      "description": "把 harness/feature_list.json 与 harness/progress.md 的常用操作做成 4 个项目级 skill（feat-list / feat-add / feat-edit / progress），放 .agents/skills/（可提交；.dsh/ 被 gitignore），共用零依赖 Node CLI：list / show / next / add / edit / progress。",
+      "dependencies": [],
+      "status": "done",
+      "evidence": "新增 .agents/skills/{feat-list,feat-add,feat-edit,progress}/SKILL.md，共用 .agents/skills/feat-list/scripts/harness.mjs（Node 零依赖 CLI）。验证：node --check 通过；mktemp 临时副本上 list/show/next/progress 通过；add→feat-031、缺依赖 exit1、done 无 evidence exit1、done+evidence / --active / --deps 清空 / --json 解析通过；嵌套目录调用能自动找到 feature_list；DSH catalog 已出现 4 个新 skill；./harness/init.sh --quick 通过（编译 + web/mobile typecheck；cargo test 与 e2e 未跑，阶段策略）。"
     }
   ]
 }
