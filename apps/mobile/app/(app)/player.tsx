@@ -51,7 +51,7 @@ export default function PlayerScreen() {
   const light = scheme === 'light';
   const song = player.current;
   const stageSize = Math.min(360, width - 32);
-  const lyricsTop = Math.max(56, Math.round(height * 0.09));
+  const lyricsTop = Math.max(112, Math.round(height * 0.145));
   const lyricsBottom = Math.max(112, Math.round(height * 0.17));
   const lyricsPadTop = Math.max(40, Math.round(height * 0.055));
   const lyricsPadBottom = Math.max(120, Math.round(height * 0.17));
