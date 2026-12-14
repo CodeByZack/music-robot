@@ -7,7 +7,9 @@ const DIR_NAME = 'audio';
 const INDEX_KEY = 'mr.audio-cache';
 const MAX_BYTES = 1.5 * 1024 * 1024 * 1024;
 
-type Entry = { id: number; file: string; bytes: number; lastUsed: number };
+type Entry = { id: number; file: string; bytes: number; lastUsed: number; title?: string; artists?: string; format?: string };
+
+export type CachedAudio = Entry;
 
 let index: Entry[] | null = null;
 let loading: Promise<Entry[]> | null = null;
@@ -87,7 +89,15 @@ async function record(song: Song, file: File) {
   recordChain = recordChain.then(async () => {
     const entries = await readIndex();
     const next = entries.filter((entry) => entry.id !== song.id);
-    next.push({ id: song.id, file: file.name, bytes: file.size ?? 0, lastUsed: Date.now() });
+    next.push({
+      id: song.id,
+      file: file.name,
+      bytes: file.size ?? 0,
+      lastUsed: Date.now(),
+      title: song.title ?? undefined,
+      artists: song.artists ?? undefined,
+      format: song.format ?? undefined,
+    });
     await writeIndex(await prune(next));
   });
   await recordChain;
@@ -132,4 +142,29 @@ export async function clearAudioCache(): Promise<void> {
     index = [];
     await setJson(INDEX_KEY, []);
   }
+}
+
+export async function listCachedAudio(): Promise<CachedAudio[]> {
+  const entries = await readIndex();
+  const stored = await getJson<{ songs?: Song[] }>('mr.queue', {});
+  const byId = new Map((stored.songs ?? []).map((song) => [song.id, song]));
+  return entries
+    .filter((entry) => {
+      try {
+        const file = new File(cacheDir(), entry.file);
+        return file.exists && (file.size ?? 0) > 0;
+      } catch {
+        return false;
+      }
+    })
+    .map((entry) => {
+      const song = byId.get(entry.id);
+      return {
+        ...entry,
+        title: entry.title ?? song?.title ?? undefined,
+        artists: entry.artists ?? song?.artists ?? undefined,
+        format: entry.format ?? song?.format ?? entry.file.split('.').pop(),
+      };
+    })
+    .sort((a, b) => b.lastUsed - a.lastUsed);
 }

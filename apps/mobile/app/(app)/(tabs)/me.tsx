@@ -3,11 +3,11 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Directory, File, Paths } from 'expo-file-system';
-import { ChevronRight, Info, LogOut, Monitor, Moon, Server, Sun, Trash2 } from 'lucide-react-native';
+import { ChevronRight, Info, ListMusic, LogOut, Monitor, Moon, Server, Sun, Trash2 } from 'lucide-react-native';
 import { useSession } from '@/lib/session';
 import { APP_VERSION } from '@/config';
 import { useToast } from '@/components/Toast';
-import { clearAudioCache, getAudioCacheSize } from '@/lib/audio-cache';
+import { clearAudioCache, getAudioCacheSize, listCachedAudio } from '@/lib/audio-cache';
 import { clearQueryCache, getQueryCacheBytes } from '@/lib/query-cache';
 import { bumpCoverCacheVersion } from '@/lib/media';
 import { radius } from '@/theme';
@@ -20,6 +20,7 @@ export default function MeScreen() {
   const { colors, mode, setMode } = useTheme();
   const styles = useThemedStyles(createStyles);
   const [cacheBytes, setCacheBytes] = useState(0);
+  const [cachedCount, setCachedCount] = useState(0);
 
   const refreshCacheSize = useCallback(async () => {
     let coversBytes = 0;
@@ -34,6 +35,8 @@ export default function MeScreen() {
     } catch {
       coversBytes = 0;
     }
+    const audioFiles = await listCachedAudio();
+    setCachedCount(audioFiles.length);
     setCacheBytes((await getAudioCacheSize()) + coversBytes + getQueryCacheBytes());
   }, []);
 
@@ -152,6 +155,13 @@ export default function MeScreen() {
             sub={cacheBytes > 0 ? '封面、音频与歌词 · ' + formatBytes(cacheBytes) : '封面、音频与歌词'}
             right="清理"
             onPress={confirmClear}
+          />
+          <InfoRow
+            icon={<ListMusic size={20} color={colors.muted} strokeWidth={1.8} />}
+            title="已缓存歌曲"
+            sub={cachedCount > 0 ? cachedCount + ' 首 · 点击查看' : '还没有缓存歌曲'}
+            right="查看"
+            onPress={() => router.push('/cache' as never)}
           />
           <InfoRow
             icon={<Info size={20} color={colors.muted} strokeWidth={1.8} />}
