@@ -32,7 +32,7 @@ import { EmptyState } from '@/components/States';
 import { PlayGlyph, PauseGlyph, PrevGlyph, NextGlyph } from '@/components/TransportIcons';
 import { usePlayer } from '@/lib/player';
 import { useApi, useSession } from '@/lib/session';
-import { authHeaders, mediaUrl } from '@/lib/media';
+import { authHeaders, getCachedCoverUri, mediaUrl } from '@/lib/media';
 import { useQuery } from '@/lib/queries';
 import { useToast } from '@/components/Toast';
 import { activeLrcIndex, parseLrc, plainLyrics } from '@/lib/lrc';
@@ -186,8 +186,10 @@ export default function PlayerScreen() {
     }
   }
 
-  const backdropUri =
-    serverUrl && song ? mediaUrl(serverUrl, '/api/songs/' + song.id + '/cover') : null;
+  const cachedBackdrop = song ? getCachedCoverUri(song.id) : null;
+  const backdropUri = cachedBackdrop
+    ?? (serverUrl && song ? mediaUrl(serverUrl, '/api/songs/' + song.id + '/cover') : null);
+  const backdropHeaders = cachedBackdrop ? undefined : authHeaders(token);
 
   const duration = player.durationMs || song?.duration_ms || 0;
   const position = dragMs ?? player.positionMs;
@@ -241,7 +243,7 @@ export default function PlayerScreen() {
     <View style={styles.root}>
       {backdropUri ? (
         <Image
-          source={{ uri: backdropUri, headers: authHeaders(token) }}
+          source={backdropHeaders ? { uri: backdropUri, headers: backdropHeaders } : { uri: backdropUri }}
           style={[styles.backdrop, light && { opacity: 0.82 }]}
           blurRadius={64}
           resizeMode="cover"
