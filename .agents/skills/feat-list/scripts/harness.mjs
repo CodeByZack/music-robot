@@ -99,6 +99,67 @@ function orderedCounts(data) {
   return order.filter((s) => c[s]).map((s) => s + ' ' + c[s]).join(' · ');
 }
 
+function displayWidth(value) {
+  let width = 0;
+  for (const ch of String(value)) {
+    const cp = ch.codePointAt(0);
+    const wide =
+      cp >= 0x1100 &&
+      (cp <= 0x115f ||
+        cp === 0x2329 || cp === 0x232a ||
+        (cp >= 0x2e80 && cp <= 0xa4cf) ||
+        (cp >= 0xac00 && cp <= 0xd7a3) ||
+        (cp >= 0xf900 && cp <= 0xfaff) ||
+        (cp >= 0xfe30 && cp <= 0xfe6f) ||
+        (cp >= 0xff00 && cp <= 0xff60) ||
+        (cp >= 0xffe0 && cp <= 0xffe6) ||
+        (cp >= 0x1f300 && cp <= 0x1faff));
+    width += wide ? 2 : 1;
+  }
+  return width;
+}
+
+function padDisplay(value, width) {
+  const text = String(value);
+  return text + ' '.repeat(Math.max(0, width - displayWidth(text)));
+}
+
+function printTable(headers, rows) {
+  const widths = headers.map((header, i) =>
+    Math.max(displayWidth(header), ...rows.map((row) => displayWidth(row[i]))),
+  );
+  const border = '  +' + widths.map((width) => '-'.repeat(width + 2)).join('+') + '+';
+  console.log(border);
+  console.log('  | ' + headers.map((header, i) => padDisplay(header, widths[i])).join(' | ') + ' |');
+  console.log(border);
+  for (const row of rows) {
+    console.log('  | ' + row.map((value, i) => padDisplay(value, widths[i])).join(' | ') + ' |');
+  }
+  console.log(border);
+}
+
+function featureTables(data, wanted) {
+  const legend = (data.legend && data.legend.status) || [];
+  const statuses = new Set(data.features.map((f) => f.status));
+  const order = [...legend, ...[...statuses].filter((s) => !legend.includes(s))];
+  const rowsFor = (states) =>
+    data.features
+      .filter((f) => states.includes(f.status) && (!wanted || f.status === wanted))
+      .map((f) => [f.id + (f.id === data.active_feature ? ' ★' : ''), f.status, f.name]);
+
+  const activeRows = rowsFor(order.filter((s) => s !== 'done'));
+  if (activeRows.length) {
+    console.log('\n未完成 (in-progress / not-started)：' + activeRows.length + ' 项');
+    printTable(['ID', '状态', '名称'], activeRows);
+  }
+  const doneRows = rowsFor(['done']);
+  if (doneRows.length) {
+    console.log('\n已完成：' + doneRows.length + ' 项');
+    printTable(['ID', '状态', '名称'], doneRows);
+  }
+  return { activeRows, doneRows, unknown: [...statuses].filter((s) => !legend.includes(s)) };
+}
+
 function cmdList(args) {
   const { opts } = parseFlags('list', args);
   const data = load();
@@ -112,21 +173,11 @@ function cmdList(args) {
   console.log('active: ' + data.active_feature + (active ? '  ' + active.name + ' (' + active.status + ')' : '  (找不到这个 id)'));
   console.log('计数: ' + orderedCounts(data));
 
-  const order = [...legend];
-  for (const s of unknown) order.push(s);
-  for (const s of Object.keys(counts(data))) if (!order.includes(s)) order.push(s);
-
+  const order = [...legend, ...unknown];
   const wanted = opts['--status'];
   if (wanted !== undefined && !order.includes(wanted)) fail('没有 status = ' + wanted + ' 的 feature');
 
-  for (const st of order) {
-    if (wanted !== undefined && st !== wanted) continue;
-    const list = data.features.filter((f) => f.status === st);
-    if (!list.length) continue;
-    console.log('');
-    console.log(st + ' (' + list.length + ')');
-    for (const f of list) console.log('  ' + f.id + '  ' + f.name);
-  }
+  featureTables(data, wanted);
   if (unknown.length) console.log('\n⚠ 不在 legend.status 的 status: ' + unknown.join(', '));
   if (data.legend && data.legend.rule) console.log('\n规则: ' + data.legend.rule);
 }
@@ -333,12 +384,15 @@ function cmdProgress(args) {
   console.log('计数: ' + orderedCounts(data));
   console.log('feature_list updated: ' + data.updated);
   console.log('');
+  featureTables(data);
+  console.log('');
   console.log('progress.md「当前状态」（可能是旧的，以 feature_list 为准）:');
   if (cur.length) for (const l of cur) console.log('  ' + l);
   else console.log('  （没找到「## 当前状态」）');
   console.log('');
   console.log('最近 ' + recent.length + ' 条记录（去重后共 ' + entries.length + ' 条，最新在前）:');
-  for (const e of recent) console.log('  ' + e.date + ' · ' + e.title);
+  if (recent.length) printTable(['日期', '记录'], recent.map((e) => [e.date, e.title]));
+  else console.log('  （没有记录）');
   if (headLines.length > 1) console.log('\n⚠ progress.md 有 ' + headLines.length + ' 份重复的头部块（行 ' + headLines.join(', ') + '）—— 脚本已去重');
   if (unknown.length) console.log('\n⚠ status 不在 legend: ' + unknown.join(', '));
 }
