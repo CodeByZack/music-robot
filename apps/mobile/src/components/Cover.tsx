@@ -30,14 +30,14 @@ export function Cover({
   const { serverUrl, token } = useSession();
   const [failed, setFailed] = useState(false);
   const [cachedUri, setCachedUri] = useState<string | null>(() =>
-    cache ? getCachedCoverUri(coverSongId ?? id) : null,
+    getCachedCoverUri(coverSongId ?? id),
   );
   const cacheVersion = useSyncExternalStore(subscribeCoverCache, getCoverCacheVersion, getCoverCacheVersion);
   const styles = useThemedStyles(createStyles);
 
   useEffect(() => {
     setFailed(false);
-    setCachedUri(cache ? getCachedCoverUri(coverSongId ?? id) : null);
+    setCachedUri(getCachedCoverUri(coverSongId ?? id));
   }, [cache, cacheVersion, coverSongId, id]);
 
   const coverId = coverSongId ?? (coverSongId === null ? null : id);
@@ -69,7 +69,7 @@ export function Cover({
         end={{ x: 1, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
-      {!cache || initial ? (
+      {!uri || failed ? (
         <View style={styles.center}>
           <Text style={{ color: 'rgba(255,255,255,0.45)', fontWeight: '500', fontSize: (size ?? 44) * 0.4 }}>
             {initial || '♪'}

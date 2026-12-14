@@ -67,6 +67,12 @@ export default function HomeScreen() {
   const loading = songs.loading && !songs.data;
   const error = songs.error ?? history.error ?? playlists.error;
 
+  useEffect(() => {
+    if (error && songs.data) {
+      toast(error || '连接不上服务器');
+    }
+  }, [error, songs.data, toast]);
+
   function playFrom(list: Song[], id: number) {
     player.playList(list, id);
   }
@@ -123,7 +129,7 @@ export default function HomeScreen() {
           }
         />
 
-        {error ? <ErrorState message={error} onRetry={songs.reload} /> : null}
+        {error && !songs.data ? <ErrorState message={error} onRetry={songs.reload} /> : null}
 
         {songs.data && songs.data.total === 0 ? (
           <EmptyState
@@ -139,7 +145,7 @@ export default function HomeScreen() {
             <View style={styles.quickSkeleton} />
             <View style={styles.quickSkeleton} />
           </View>
-        ) : (
+        ) : songs.data ? (
         <View style={styles.quickRow}>
           <Pressable
             accessibilityRole="button"
@@ -188,11 +194,11 @@ export default function HomeScreen() {
             </LinearGradient>
           </Pressable>
         </View>
-        )}
+        ) : null}
 
         {loading ? (
           <HomeSkeleton />
-        ) : (
+        ) : songs.data ? (
           <>
         <View style={styles.section}>
           <SectionHeader
@@ -268,7 +274,7 @@ export default function HomeScreen() {
         </View>
 
           </>
-        )}
+        ) : null}
         <View style={{ height: 24 }} />
       </ScrollView>
     </SafeAreaView>

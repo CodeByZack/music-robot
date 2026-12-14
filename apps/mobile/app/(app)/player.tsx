@@ -44,13 +44,18 @@ export default function PlayerScreen() {
   const { serverUrl, token } = useSession();
   const toast = useToast();
   const insets = useSafeAreaInsets();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
   const player = usePlayer();
   const { colors, scheme } = useTheme();
   const styles = useThemedStyles(createStyles);
   const light = scheme === 'light';
   const song = player.current;
   const stageSize = Math.min(360, width - 32);
+  const lyricsTop = Math.max(56, Math.round(height * 0.09));
+  const lyricsBottom = Math.max(112, Math.round(height * 0.17));
+  const lyricsPadTop = Math.max(40, Math.round(height * 0.055));
+  const lyricsPadBottom = Math.max(120, Math.round(height * 0.17));
+  const lyricsViewport = Math.max(120, height - lyricsTop - lyricsBottom - insets.top - insets.bottom);
 
   function closePlayer() {
     if (router.canGoBack()) {
@@ -110,8 +115,8 @@ export default function PlayerScreen() {
 
   useEffect(() => {
     if (!lyricsOpen || !timed || activeIndex < 0) return;
-    lyricRef.current?.scrollTo({ y: Math.max(0, activeIndex * 44 - stageSize / 2 + 24), animated: true });
-  }, [activeIndex, lyricsOpen, stageSize, timed]);
+    lyricRef.current?.scrollTo({ y: Math.max(0, activeIndex * 44 - lyricsViewport / 2 + 16), animated: true });
+  }, [activeIndex, lyricsOpen, lyricsViewport, timed]);
 
   function onLyricsTouchStart(event: any) {
     const { pageX, pageY } = event.nativeEvent;
@@ -312,7 +317,10 @@ export default function PlayerScreen() {
         </View>
       </View>
 
-          <Animated.View style={[styles.lyricsOverlay, { opacity: lyricsOpacity }]} pointerEvents={lyricsOpen ? 'auto' : 'none'}>
+          <Animated.View
+            style={[styles.lyricsOverlay, { top: lyricsTop, bottom: lyricsBottom, opacity: lyricsOpacity }]}
+            pointerEvents={lyricsOpen ? 'auto' : 'none'}
+          >
             <Animated.View pointerEvents="none" style={[styles.lyricsShade, { opacity: lyricsOpacity }]}>
               <LinearGradient
                 colors={light
@@ -327,7 +335,10 @@ export default function PlayerScreen() {
                 ref={lyricRef}
                 showsVerticalScrollIndicator={false}
                 style={styles.lyricsScroll}
-                contentContainerStyle={styles.lyricsContent}
+                contentContainerStyle={[
+                  styles.lyricsContent,
+                  { paddingTop: lyricsPadTop, paddingBottom: lyricsPadBottom },
+                ]}
                 onTouchStart={onLyricsTouchStart}
                 onTouchEnd={onLyricsTouchEnd}
                 onScrollBeginDrag={() => {
@@ -399,7 +410,7 @@ const createStyles = (colors: ThemeColors) =>
     backdrop: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0.9 },
     backdropDim: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.playerDim },
     backdropFade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 360 },
-    player: { flex: 1, paddingHorizontal: 20, paddingBottom: 8 },
+    player: { flex: 1, paddingHorizontal: 20, paddingBottom: 20 },
     top: { height: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', zIndex: 10 },
     topButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
     cap: { color: colors.muted, fontSize: 14, letterSpacing: 1.2 },
