@@ -64,7 +64,10 @@ export default function HomeScreen() {
     return out.slice(0, 6);
   }, [history.data]);
 
-  const loading = songs.loading && !songs.data;
+  // Library and history are separate requests. Wait for both before leaving the
+  // skeleton, otherwise the recent-play section flashes its empty state first.
+  const loading =
+    (songs.loading && !songs.data) || (history.loading && !history.data);
   const error = songs.error ?? history.error ?? playlists.error;
 
   useEffect(() => {
