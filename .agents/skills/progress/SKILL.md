@@ -27,7 +27,7 @@ node .agents/skills/feat-list/scripts/harness.mjs progress
 ## 注意
 
 - 「当前状态」段的日期可能比 `feature_list.json` 旧 —— 以 feature_list 为准，并提醒用户。
-- `progress.md` 目前有 3 份重复的头部块（L1 / L405 / L788）；脚本会去重读，别被吓到也别重贴。
+- `progress.md` 已去重成 1 份（2026-12-14）。如果脚本又报「多份重复头部」，说明又被拼重了——别重贴，先问用户。
 - **写记录**（会话结束）：在 `progress.md` 末尾追加一小节：
 
   ~~~markdown
