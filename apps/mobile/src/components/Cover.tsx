@@ -17,7 +17,7 @@ export function Cover({
   borderRadius = 8,
   label,
   style,
-  cache = false,
+  cache = true,
 }: {
   id: number;
   coverSongId?: number | null;

@@ -47,25 +47,35 @@ export function getCachedCoverUri(songId: number): string | null {
  * 锁屏封面需要 file:// URI（系统拿不到我们的 Authorization 头）。
  * 下载失败就返回 null，锁屏只是没有封面，不阻塞播放。
  */
-export async function cacheCover(
+const coverDownloads = new Map<number, Promise<string | null>>();
+
+export function cacheCover(
   serverUrl: string,
   token: string | null,
   songId: number,
 ): Promise<string | null> {
-  if (!token) return null;
-  try {
-    const dir = new Directory(Paths.cache, 'covers');
-    if (!dir.exists) dir.create();
-    const file = new File(dir, songId + '.jpg');
-    if (file.exists && (file.size ?? 0) > 0) return file.uri;
-    const response = await fetch(mediaUrl(serverUrl, '/api/songs/' + songId + '/cover'), {
-      headers: authHeaders(token),
-    });
-    if (!response.ok) return null;
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    file.write(bytes);
-    return file.uri;
-  } catch {
-    return null;
-  }
+  if (!token) return Promise.resolve(null);
+  const existing = coverDownloads.get(songId);
+  if (existing) return existing;
+  const task = (async () => {
+    try {
+      const dir = new Directory(Paths.cache, 'covers');
+      if (!dir.exists) dir.create();
+      const file = new File(dir, songId + '.jpg');
+      if (file.exists && (file.size ?? 0) > 0) return file.uri;
+      const response = await fetch(mediaUrl(serverUrl, '/api/songs/' + songId + '/cover'), {
+        headers: authHeaders(token),
+      });
+      if (!response.ok) return null;
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      file.write(bytes);
+      return file.uri;
+    } catch {
+      return null;
+    } finally {
+      coverDownloads.delete(songId);
+    }
+  })();
+  coverDownloads.set(songId, task);
+  return task;
 }
