@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { messageOf } from '@/lib/format';
+import { getQueryCache, hydrateQueryCache, setQueryCache } from '@/lib/query-cache';
 
 /** 一次性读取：key 变 / reload 时重跑，保留上一次数据直到新数据回来。 */
 export function useQuery<T>(key: string, fetcher: () => Promise<T>) {
-  const [data, setData] = useState<T | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cached = getQueryCache<T>(key);
+  const [data, setData] = useState<T | null>(cached ?? null);
+  const [loading, setLoading] = useState(cached === undefined);
+  const [validating, setValidating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const fetcherRef = useRef(fetcher);
@@ -12,19 +15,37 @@ export function useQuery<T>(key: string, fetcher: () => Promise<T>) {
 
   useEffect(() => {
     let alive = true;
-    setLoading(true);
+    const stale = getQueryCache<T>(key);
+    if (stale !== undefined) {
+      setData(stale);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
+    setValidating(true);
+    void hydrateQueryCache().then(() => {
+      if (!alive) return;
+      const hydrated = getQueryCache<T>(key);
+      if (hydrated !== undefined) {
+        setData(hydrated);
+        setLoading(false);
+      }
+    });
     fetcherRef
       .current()
       .then((value) => {
         if (!alive) return;
         setData(value);
+        setQueryCache(key, value);
         setLoading(false);
+        setValidating(false);
       })
       .catch((e) => {
         if (!alive) return;
         setError(messageOf(e));
         setLoading(false);
+        setValidating(false);
       });
     return () => {
       alive = false;
@@ -32,8 +53,10 @@ export function useQuery<T>(key: string, fetcher: () => Promise<T>) {
   }, [key, tick]);
 
   const reload = useCallback(() => setTick((value) => value + 1), []);
-  return { data, loading, error, reload };
+  return { data, loading, validating, error, reload };
 }
+
+type PagedStore<T> = { items: T[]; total: number; page: number };
 
 /**
  * 分页列表：第一页 + 追加。key 变化会清空重来。
@@ -43,11 +66,13 @@ export function usePaged<T>(
   key: string,
   fetchPage: (page: number) => Promise<{ items: T[]; total: number }>,
 ) {
-  const [items, setItems] = useState<T[]>([]);
-  const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
-  const [loading, setLoading] = useState(true);
+  const cached = getQueryCache<PagedStore<T>>(key);
+  const [items, setItems] = useState<T[]>(cached?.items ?? []);
+  const [page, setPage] = useState(cached?.page ?? 1);
+  const [total, setTotal] = useState(cached?.total ?? 0);
+  const [loading, setLoading] = useState(cached === undefined);
   const [loadingMore, setLoadingMore] = useState(false);
+  const itemsRef = useRef<T[]>(cached?.items ?? []);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const fetchRef = useRef(fetchPage);
@@ -58,15 +83,18 @@ export function usePaged<T>(
     async (nextPage: number, append: boolean) => {
       if (append) setLoadingMore(true);
       else {
-        setLoading(true);
+        if (getQueryCache(key) === undefined) setLoading(true);
         setError(null);
       }
       try {
         const res = await fetchRef.current(nextPage);
         if (!aliveRef.current) return;
-        setItems((prev) => (append ? [...prev, ...res.items] : res.items));
+        const nextItems = append ? [...itemsRef.current, ...res.items] : res.items;
+        itemsRef.current = nextItems;
+        setItems(nextItems);
         setPage(nextPage);
         setTotal(res.total);
+        setQueryCache<PagedStore<T>>(key, { items: nextItems, total: res.total, page: nextPage });
       } catch (e) {
         if (aliveRef.current) setError(messageOf(e));
       } finally {
@@ -76,14 +104,25 @@ export function usePaged<T>(
         }
       }
     },
-    [],
+    [key],
   );
 
   useEffect(() => {
     aliveRef.current = true;
-    setItems([]);
-    setPage(1);
-    setTotal(0);
+    const stale = getQueryCache<PagedStore<T>>(key);
+    if (stale) {
+      itemsRef.current = stale.items;
+      setItems(stale.items);
+      setPage(stale.page);
+      setTotal(stale.total);
+      setLoading(false);
+    } else {
+      itemsRef.current = [];
+      setItems([]);
+      setPage(1);
+      setTotal(0);
+      setLoading(true);
+    }
     void run(1, false);
     return () => {
       aliveRef.current = false;

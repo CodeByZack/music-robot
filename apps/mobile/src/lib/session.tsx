@@ -12,6 +12,7 @@ import { ApiError, createApi, createHttp, type Api, type User } from '@music-rob
 import { normalizeServerUrl } from '@/config';
 import { nativeTokenStore, primeToken } from '@/adapters/token-store.native';
 import { rememberServer } from '@/lib/server-store';
+import { clearQueryCache, hydrateQueryCache } from '@/lib/query-cache';
 import { getJson, removeKey, setJson } from '@/lib/storage';
 import { messageOf } from '@/lib/format';
 
@@ -79,6 +80,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   /** 401 的最终归宿：清会话。只有 refresh 也失败（或明确 401）才会走到这里。 */
   const handleUnauthorized = useCallback(() => {
+    clearQueryCache();
     tokenRef.current = null;
     serverRef.current = null;
     userRef.current = null;
@@ -143,6 +145,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       if (!password) throw new Error('填一下密码');
 
       nativeTokenStore.clear();
+      clearQueryCache();
       serverRef.current = server;
       tokenRef.current = null;
       const api = buildClient(server);
@@ -190,6 +193,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setState({ ...emptyState, ready: true });
         return;
       }
+      await hydrateQueryCache();
+      if (!alive) return;
       serverRef.current = server;
       tokenRef.current = token;
       userRef.current = stored.user;
