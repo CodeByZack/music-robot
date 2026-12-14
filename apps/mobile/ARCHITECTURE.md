@@ -37,6 +37,13 @@ fetch 负责 401 续期；页面只关心「成功 / 报错」。
 
 锁屏封面需要 file URI，`cacheCover` 下载到 cache 目录后交给 `updateLockScreenMetadata`。
 
+音频缓存：`audio-cache.ts` 把歌曲下载到 `cache/audio/<songId>.<format>`，当前 + 后两首预取，
+1.5GB LRU；队列构建时优先使用本地文件。封面缓存到 `cache/covers/<songId>.jpg`，
+所有 Cover 组件同步读本地文件并后台补缓存。
+
+查询缓存：`query-cache.ts` 对 `useQuery` / `usePaged` 做 SWR 持久缓存（最多 30 项），
+启动先展示旧数据、后台 revalidate；登录 / 退出 / 401 时清空。
+
 ## 路由
 
 ```
@@ -46,11 +53,12 @@ fetch 负责 401 续期；页面只关心「成功 / 报错」。
 /(app)/playlists | /(app)/playlist/[id] | /(app)/collection
 /(app)/player   全屏 card（从下往上推入，不是 sheet）
 /(app)/queue    transparent modal
+/(app)/cache    已缓存歌曲（封面 / 离线播放）
 ```
 
 `(app)/_layout` 做登录守卫；`connect` 在 group 外。
 
 ## 样式
 
-`src/theme.ts` 的 hex 令牌 + `StyleSheet.create`，不引 NativeWind；深色唯一主题。
-字体用系统字体（iOS SF / Android Roboto），不加载 woff2。
+`src/theme.ts` 的 hex 令牌 + `StyleSheet.create`，不引 NativeWind；JS ThemeProvider 支持
+light / dark / system，默认 dark。字体用系统字体（iOS SF / Android Roboto），不加载 woff2。

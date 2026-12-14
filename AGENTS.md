@@ -33,7 +33,7 @@ music-robot/
 │   │       │   └── ui/        # 22 个 shadcn 底层组件 —— 尽量不改
 │   │       ├── lib/           # 请求封装、播放器、分页缓存
 │   │       └── adapters/      # 浏览器平台实现（音频、令牌）
-│   └── mobile/                # Expo 手机端（11 屏；见 apps/mobile/ARCHITECTURE.md）
+│   └── mobile/                # Expo 手机端（13 屏；见 apps/mobile/ARCHITECTURE.md）
 ├── packages/
 │   └── core/                  # 两端共用的 TS（零依赖、零构建）
 │       ├── ARCHITECTURE.md    # ★ 边界：这里不出现宿主 API
