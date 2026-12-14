@@ -7,7 +7,19 @@ const DIR_NAME = 'audio';
 const INDEX_KEY = 'mr.audio-cache';
 const MAX_BYTES = 1.5 * 1024 * 1024 * 1024;
 
-type Entry = { id: number; file: string; bytes: number; lastUsed: number; title?: string; artists?: string; format?: string };
+type Entry = {
+  id: number;
+  file: string;
+  bytes: number;
+  lastUsed: number;
+  title?: string;
+  artists?: string;
+  format?: string;
+  album?: string | null;
+  album_id?: number | null;
+  duration_ms?: number | null;
+  bitrate_bps?: number | null;
+};
 
 export type CachedAudio = Entry;
 
@@ -97,6 +109,10 @@ async function record(song: Song, file: File) {
       title: song.title ?? undefined,
       artists: song.artists ?? undefined,
       format: song.format ?? undefined,
+      album: song.album ?? undefined,
+      album_id: song.album_id ?? undefined,
+      duration_ms: song.duration_ms ?? undefined,
+      bitrate_bps: song.bitrate_bps ?? undefined,
     });
     await writeIndex(await prune(next));
   });
@@ -164,6 +180,10 @@ export async function listCachedAudio(): Promise<CachedAudio[]> {
         title: entry.title ?? song?.title ?? undefined,
         artists: entry.artists ?? song?.artists ?? undefined,
         format: entry.format ?? song?.format ?? entry.file.split('.').pop(),
+        album: entry.album ?? song?.album ?? undefined,
+        album_id: entry.album_id ?? song?.album_id ?? undefined,
+        duration_ms: entry.duration_ms ?? song?.duration_ms ?? undefined,
+        bitrate_bps: entry.bitrate_bps ?? song?.bitrate_bps ?? undefined,
       };
     })
     .sort((a, b) => b.lastUsed - a.lastUsed);

@@ -3,24 +3,20 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Directory, File, Paths } from 'expo-file-system';
-import { ChevronRight, Info, ListMusic, LogOut, Monitor, Moon, Server, Sun, Trash2 } from 'lucide-react-native';
+import { ChevronRight, Info, LogOut, Monitor, Moon, Server, Sun, Trash2 } from 'lucide-react-native';
 import { useSession } from '@/lib/session';
 import { APP_VERSION } from '@/config';
-import { useToast } from '@/components/Toast';
-import { clearAudioCache, getAudioCacheSize, listCachedAudio } from '@/lib/audio-cache';
-import { clearQueryCache, getQueryCacheBytes } from '@/lib/query-cache';
-import { bumpCoverCacheVersion } from '@/lib/media';
+import { getAudioCacheSize, listCachedAudio } from '@/lib/audio-cache';
+import { getQueryCacheBytes } from '@/lib/query-cache';
 import { radius } from '@/theme';
 import { useTheme, useThemedStyles, type ThemeColors } from '@/lib/theme-mode';
 
 export default function MeScreen() {
   const router = useRouter();
-  const toast = useToast();
   const { user, serverUrl, logout } = useSession();
   const { colors, mode, setMode } = useTheme();
   const styles = useThemedStyles(createStyles);
   const [cacheBytes, setCacheBytes] = useState(0);
-  const [cachedCount, setCachedCount] = useState(0);
 
   const refreshCacheSize = useCallback(async () => {
     let coversBytes = 0;
@@ -35,8 +31,6 @@ export default function MeScreen() {
     } catch {
       coversBytes = 0;
     }
-    const audioFiles = await listCachedAudio();
-    setCachedCount(audioFiles.length);
     setCacheBytes((await getAudioCacheSize()) + coversBytes + getQueryCacheBytes());
   }, []);
 
@@ -49,27 +43,6 @@ export default function MeScreen() {
   useEffect(() => {
     void refreshCacheSize();
   }, [refreshCacheSize]);
-
-  async function clearCache() {
-    try {
-      const covers = new Directory(Paths.cache, 'covers');
-      if (covers.exists) covers.delete();
-      await clearAudioCache();
-      clearQueryCache();
-      bumpCoverCacheVersion();
-      setCacheBytes(0);
-      toast('缓存已清理');
-    } catch {
-      toast('清理失败，稍后再试');
-    }
-  }
-
-  function confirmClear() {
-    Alert.alert('清理缓存', '封面和已下载的歌曲会被清掉，下次打开重新加载。', [
-      { text: '取消', style: 'cancel' },
-      { text: '清理', onPress: () => void clearCache() },
-    ]);
-  }
 
   function confirmLogout() {
     Alert.alert('退出登录', '退出后需要重新输入密码。', [
@@ -153,13 +126,6 @@ export default function MeScreen() {
             icon={<Trash2 size={20} color={colors.muted} strokeWidth={1.8} />}
             title="缓存"
             sub={cacheBytes > 0 ? '封面、音频与歌词 · ' + formatBytes(cacheBytes) : '封面、音频与歌词'}
-            right="清理"
-            onPress={confirmClear}
-          />
-          <InfoRow
-            icon={<ListMusic size={20} color={colors.muted} strokeWidth={1.8} />}
-            title="已缓存歌曲"
-            sub={cachedCount > 0 ? cachedCount + ' 首 · 点击查看' : '还没有缓存歌曲'}
             right="查看"
             onPress={() => router.push('/cache' as never)}
           />
