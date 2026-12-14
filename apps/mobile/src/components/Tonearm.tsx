@@ -1,49 +1,46 @@
-import Svg, { Circle, G, Line, Rect } from 'react-native-svg';
+import Svg, { Circle, Line, Rect } from 'react-native-svg';
 
 /**
- * 唱臂 SVG 来自开源项目 subwave（MIT License, Parminder Klair）：
- * web/components/skins/platter/PlatterSkin.tsx
- * https://github.com/perminder-klair/subwave
- *
- * 只取了它的唱臂线条/配重/唱头几何，没有自己重画。
+ * 原创唱臂：顶部配重与支点、细直臂杆、末端唱头和唱针。
+ * 几何全部在这个组件里自绘，不依赖外部图形。
  */
 export function Tonearm({ size, light = false }: { size: number; light?: boolean }) {
-  const outline = light ? '#2a241e' : '#050505';
-  const core = light ? '#8d8981' : '#d8d3c7';
-  const metal = light ? '#3a342d' : '#242424';
-  const pivot = light ? '#b8b1a5' : '#cfc9bb';
+  const outline = light ? '#2f2922' : '#050505';
+  const armCore = light ? '#9d978d' : '#d8d3c7';
+  const weight = light ? '#3d3730' : '#262626';
+  const pivot = light ? '#bbb4a8' : '#d0cabd';
   return (
     <Svg
       width={size}
       height={size}
       viewBox="0 0 100 100"
       pointerEvents="none"
-      style={{ position: 'absolute', top: -size * 0.14, left: 0 }}
+      style={{ position: 'absolute', top: -size * 0.02, left: 0 }}
     >
-      {/* 复用 subwave 的几何，只整体旋转/缩放/平移到参考图的顶部中央支点。 */}
-      <G transform="translate(50 0) rotate(-111) scale(0.7) translate(-84 -15)">
-      {/* arm tube: dark outline + light metal core */}
-      <Line x1={84} y1={15} x2={30} y2={33} stroke={outline} strokeWidth={4.0} strokeLinecap="round" />
-      <Line x1={84} y1={15} x2={30} y2={33} stroke={core} strokeWidth={2.0} strokeLinecap="round" />
-      {/* counterweight past the pivot */}
-      <Rect x={85.5} y={11} width={11} height={6} rx={1} fill={metal} stroke={outline} strokeWidth={1.1} />
-      {/* pivot mount */}
-      <Circle cx={84} cy={15} r={5.0} fill={pivot} stroke={outline} strokeWidth={0.9} />
-      <Circle cx={84} cy={15} r={1.8} fill={outline} />
-      {/* headshell + cartridge */}
+      {/* counterweight, short tail and pivot housing at the top centre */}
+      <Rect x={45.5} y={0.8} width={9} height={7} rx={3.5} fill={weight} stroke={outline} strokeWidth={1} />
+      <Line x1={50} y1={7} x2={50} y2={11} stroke={outline} strokeWidth={3.2} />
+
+      {/* straight tube from the pivot to the headshell */}
+      <Line x1={50} y1={11} x2={85} y2={56} stroke={outline} strokeWidth={5} strokeLinecap="round" />
+      <Line x1={50} y1={11} x2={85} y2={56} stroke={armCore} strokeWidth={1.7} strokeLinecap="round" />
+      <Circle cx={50} cy={11} r={5} fill={pivot} stroke={outline} strokeWidth={0.9} />
+      <Circle cx={50} cy={11} r={1.7} fill={outline} />
+
+      {/* headshell aligned with the tube, with a small stylus below it */}
       <Rect
-        x={26}
-        y={30}
-        width={10}
-        height={6.8}
-        rx={0.8}
-        fill={metal}
+        x={80}
+        y={51}
+        width={9}
+        height={17}
+        rx={2}
+        fill={weight}
         stroke={outline}
-        strokeWidth={1.0}
-        transform="rotate(18 30 32.7)"
+        strokeWidth={1}
+        transform="rotate(-38 84.5 59.5)"
       />
-      {/* stylus */}
-      </G>
+      <Line x1={87.5} y1={65} x2={91} y2={71} stroke={armCore} strokeWidth={1.8} strokeLinecap="round" />
+      <Circle cx={91} cy={71} r={1.25} fill={pivot} stroke={outline} strokeWidth={0.5} />
     </Svg>
   );
 }
