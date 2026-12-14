@@ -1,5 +1,5 @@
 ---
-name: progress
+name: feat-progress
 description: 查看 music-robot 的当前进度——active feature、各状态计数、progress.md 的「当前状态」与最近记录。用户说「看下进度」「现在做到哪了」「最近做了什么」「该做什么了」时使用。
 ---
 
