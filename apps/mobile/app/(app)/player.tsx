@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  AppState,
   Image,
   Pressable,
   ScrollView,
@@ -10,7 +11,7 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import Slider from '@react-native-community/slider';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
@@ -79,6 +80,29 @@ export default function PlayerScreen() {
   const detail = useQuery('player-song:' + (song?.id ?? 0), () =>
     song ? api.library.song(song.id) : Promise.resolve(null),
   );
+  const firstPlayerFocus = useRef(true);
+  // Revalidate lyrics/song detail when the player returns to focus, when the
+  // app comes back from background, or when lyrics are opened. The stale
+  // detail stays visible until the fresh response arrives (SWR).
+  useFocusEffect(
+    useCallback(() => {
+      if (firstPlayerFocus.current) {
+        firstPlayerFocus.current = false;
+        return;
+      }
+      detail.reload();
+    }, [detail.reload]),
+  );
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') detail.reload();
+    });
+    return () => sub.remove();
+  }, [detail.reload]);
+  useEffect(() => {
+    if (lyricsOpen) detail.reload();
+  }, [detail.reload, lyricsOpen]);
+
   const favorites = useQuery('player-favorites', () => api.favorites.list());
   const favorite = !!song && !!favorites.data?.items.some((item) => item.id === song.id);
 

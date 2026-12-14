@@ -43,6 +43,19 @@ function persist(key: string, value: unknown): void {
     .catch(() => {});
 }
 
+export function getQueryCacheBytes(): number {
+  let bytes = 0;
+  for (const [key, value] of memory) {
+    if (!key.startsWith('player-song:')) continue;
+    try {
+      bytes += JSON.stringify(value).length;
+    } catch {
+      /* ignore unreadable cache value */
+    }
+  }
+  return bytes;
+}
+
 export function setQueryCache<T>(key: string, value: T): void {
   memory.set(key, value);
   persist(key, value);

@@ -8,6 +8,7 @@ import { useSession } from '@/lib/session';
 import { APP_VERSION } from '@/config';
 import { useToast } from '@/components/Toast';
 import { clearAudioCache, getAudioCacheSize } from '@/lib/audio-cache';
+import { clearQueryCache, getQueryCacheBytes } from '@/lib/query-cache';
 import { bumpCoverCacheVersion } from '@/lib/media';
 import { radius } from '@/theme';
 import { useTheme, useThemedStyles, type ThemeColors } from '@/lib/theme-mode';
@@ -33,7 +34,7 @@ export default function MeScreen() {
     } catch {
       coversBytes = 0;
     }
-    setCacheBytes((await getAudioCacheSize()) + coversBytes);
+    setCacheBytes((await getAudioCacheSize()) + coversBytes + getQueryCacheBytes());
   }, []);
 
   useFocusEffect(
@@ -51,6 +52,7 @@ export default function MeScreen() {
       const covers = new Directory(Paths.cache, 'covers');
       if (covers.exists) covers.delete();
       await clearAudioCache();
+      clearQueryCache();
       bumpCoverCacheVersion();
       setCacheBytes(0);
       toast('缓存已清理');
@@ -147,7 +149,7 @@ export default function MeScreen() {
           <InfoRow
             icon={<Trash2 size={20} color={colors.muted} strokeWidth={1.8} />}
             title="缓存"
-            sub={cacheBytes > 0 ? '封面与音频 · ' + formatBytes(cacheBytes) : '封面与音频'}
+            sub={cacheBytes > 0 ? '封面、音频与歌词 · ' + formatBytes(cacheBytes) : '封面、音频与歌词'}
             right="清理"
             onPress={confirmClear}
           />
