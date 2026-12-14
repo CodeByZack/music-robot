@@ -142,9 +142,18 @@ function featureTables(data, wanted) {
   const legend = (data.legend && data.legend.status) || [];
   const statuses = new Set(data.features.map((f) => f.status));
   const order = [...legend, ...[...statuses].filter((s) => !legend.includes(s))];
+  const statusRank = (status) =>
+    status === 'in-progress' ? 0 : status === 'not-started' ? 1 : status === 'blocked' ? 2 : 3;
+  const idNumber = (id) => Number(String(id).replace(/\D/g, '')) || 0;
   const rowsFor = (states) =>
     data.features
       .filter((f) => states.includes(f.status) && (!wanted || f.status === wanted))
+      .sort((a, b) => {
+        const byStatus = statusRank(a.status) - statusRank(b.status);
+        if (byStatus !== 0) return byStatus;
+        // feature_list has no per-item timestamp; higher feat ids are newer.
+        return idNumber(b.id) - idNumber(a.id);
+      })
       .map((f) => [f.id + (f.id === data.active_feature ? ' ★' : ''), f.status, f.name]);
 
   const activeRows = rowsFor(order.filter((s) => s !== 'done'));
