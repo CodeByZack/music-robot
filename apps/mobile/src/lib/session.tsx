@@ -195,25 +195,26 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       userRef.current = stored.user;
       expiresRef.current = stored.expiresAt || 0;
       const api = buildClient(server);
-      setState({ ...emptyState, ready: false, serverUrl: server, user: stored.user, token, api });
-      try {
-        const me = await api.auth.me();
-        if (!alive) return;
-        userRef.current = me.user;
-        await persist(server, me.user);
-        setState({
-          ready: true,
-          serverUrl: server,
-          user: me.user,
-          token: tokenRef.current,
-          api,
-          offline: false,
-        });
-      } catch (error) {
-        if (!alive) return;
-        if (error instanceof ApiError && error.status === 401) return;
-        setState((prev) => ({ ...prev, ready: true, offline: true }));
-      }
+      // Show the cached session immediately; /me validation runs in the
+      // background so a slow tunnel or offline start doesn't stall on a spinner.
+      setState({ ...emptyState, ready: true, serverUrl: server, user: stored.user, token, api });
+      void (async () => {
+        try {
+          const me = await api.auth.me();
+          if (!alive || tokenRef.current !== token) return;
+          userRef.current = me.user;
+          await persist(server, me.user);
+          setState((prev) =>
+            prev.token === token
+              ? { ...prev, ready: true, user: me.user, offline: false }
+              : prev,
+          );
+        } catch (error) {
+          if (!alive) return;
+          if (error instanceof ApiError && error.status === 401) return;
+          setState((prev) => (prev.token === token ? { ...prev, offline: true } : prev));
+        }
+      })();
     })();
     return () => {
       alive = false;
