@@ -165,7 +165,7 @@
       "dependencies": [
         "feat-016"
       ],
-      "status": "pending",
+      "status": "not-started",
       "evidence": "合并前的历史：①沙箱/跨平台（原 feat-017）—— Windows 交叉编译 28 个错误 / 12 个文件 139 处 Unix 专属调用；复核后拆成 沙箱 36 + 死监听 84 + 其余约 20（大半是测试）。②运行时（原 feat-021）—— install_dep_apps=nodejs_v24、cmd/main glob 注入 PATH、插件入口只收 .js 均已落地并实测（init.sh --quick、cargo test --lib plugin:: 141 passed、plugin_e2e 2 passed、NAS 装包后 6 插件全加载）。③资产（原 feat-024）—— 2026-12-11 用户决定先 keep；当前 workaround：手动把 aarch64 的 bin/yt-dlp 放进插件目录、cookies.txt 手动放。2026-12-13 复核：cli/serve.rs 里没有 watcher 启动代码（监听确已停用），只有 suppress::SelfWriteRegistry 仍在用且是纯 Rust 跨平台。若按 ② 的方案做，Windows 支持约 1 天量级（删死代码半天 + 测试加 cfg 两小时 + Job Object 半天）；③ 的资产机制约 2-3 天；运行时自带 node 约 1-2 天。"
     },
     {
